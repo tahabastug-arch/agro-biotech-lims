@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://lims.tahabastug.com/assets/og-card.png" alt="Agro-Biotech LIMS — GNU AGPL-3.0" width="100%" />
+</p>
+
 # Agro-Biotech LIMS (Sürüm 1.0.0-rc.6)
 
 **Lisans:** GNU Affero General Public License v3.0 (`AGPL-3.0-only`) — [LICENSE](./LICENSE) · [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt)  
@@ -9,6 +13,16 @@ Tarımsal biyoteknoloji ve çok disiplinli araştırma laboratuvarları için mo
 Platform iki dağıtım kipini destekler (sıfır R bağımlılığı; TypeScript + PostgreSQL tabanlı tanımlayıcı veri özeti, inline SVG grafikler ve R/SPSS/GraphPad/Python uyumlu `tidy` CSV/TSV dışa aktarımı):
 - **Docker / Web (Sunucu Üretim Dağıtımı):** Linux sunucuda `docker-compose.prod.yml` ile Caddy TLS ters vekili, Nginx statik arayüzü, `runtime-api` backend ve PostgreSQL konteynerleri.
 - **macOS arm64 Electron Masaüstü (`desktop/`):** Yerel PostgreSQL 16 veritabanını paketleyen tekil macOS arm64 masaüstü uygulaması (`npm run package:macos-arm64`).
+
+## Arayüz Önizlemesi / Interface Preview
+
+| Numune Yönetimi + Sağ Çekmece | ELN Bölünmüş Görünüm |
+| :---: | :---: |
+| ![Numune Yönetimi + Sağ Çekmece](https://lims.tahabastug.com/assets/screen-samples-drawer-light.png) | ![ELN Bölünmüş Görünüm](https://lims.tahabastug.com/assets/screen-eln-light.png) |
+| **Veri Özeti & SVG Grafikler — Açık Tema** | **Veri Özeti — Koyu Tema / Instrument Studio** |
+| ![Veri Özeti & SVG Grafikler — Açık Tema](https://lims.tahabastug.com/assets/screen-data-summary-light.png) | ![Veri Özeti — Koyu Tema / Instrument Studio](https://lims.tahabastug.com/assets/screen-data-summary-dark.png) |
+
+Tam galeri ve indirme sayfası: [https://lims.tahabastug.com](https://lims.tahabastug.com)
 
 ## 1. Mimari ve Modül Sınırları
 
