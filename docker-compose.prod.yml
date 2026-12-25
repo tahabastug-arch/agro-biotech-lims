@@ -1,0 +1,197 @@
+services:
+  postgres:
+    image: postgres:16.4-alpine
+    container_name: agro-lims-postgres-prod
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_SUPERUSER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD zorunludur}
+      POSTGRES_DB: ${POSTGRES_DB:-agro_lims_prod}
+      LIMS_OWNER_PASSWORD: ${LIMS_OWNER_PASSWORD:?LIMS_OWNER_PASSWORD zorunludur}
+      LIMS_APP_PASSWORD: ${LIMS_APP_PASSWORD:?LIMS_APP_PASSWORD zorunludur}
+    volumes:
+      - pgdata_prod:/var/lib/postgresql/data
+      - ./scripts/docker-init-db.sh:/docker-entrypoint-initdb.d/01-init-roles.sh:ro
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_SUPERUSER:-postgres} -d ${POSTGRES_DB:-agro_lims_prod}"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+    stop_grace_period: 30s
+
+  migrate:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime-api
+    container_name: agro-lims-migrate-prod
+    restart: "no"
+    command: ["node", "dist/db/migrate-cli.js"]
+    environment:
+      NODE_ENV: production
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS zorunludur}
+      DATABASE_APP_URL: postgres://lims_app:${LIMS_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-agro_lims_prod}
+      DATABASE_MIGRATE_URL: postgres://lims_owner:${LIMS_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-agro_lims_prod}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime-api
+    container_name: agro-lims-backend-prod
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: 4000
+      ENABLE_IN_PROCESS_WORKER: "false"
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS zorunludur}
+      TRUST_PROXY: ${TRUST_PROXY:-loopback,uniquelocal}
+      SESSION_COOKIE_NAME: ${SESSION_COOKIE_NAME:-lims_session}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-12}
+      SESSION_SECRET: ${SESSION_SECRET:?SESSION_SECRET zorunludur}
+      CSRF_SECRET: ${CSRF_SECRET:?CSRF_SECRET zorunludur}
+      DATABASE_APP_URL: postgres://lims_app:${LIMS_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-agro_lims_prod}
+      DATABASE_MIGRATE_URL: postgres://lims_owner:${LIMS_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-agro_lims_prod}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local_fs}
+      STORAGE_LOCAL_ROOT: /app/.storage
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+    volumes:
+      - storage_data_prod:/app/.storage
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+      - edge
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/v1/health/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: runtime-api
+    container_name: agro-lims-worker-prod
+    restart: unless-stopped
+    command: ["node", "dist/worker.js"]
+    healthcheck:
+      disable: true
+    environment:
+      NODE_ENV: production
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?ALLOWED_ORIGINS zorunludur}
+      DATABASE_APP_URL: postgres://lims_app:${LIMS_APP_PASSWORD}@postgres:5432/${POSTGRES_DB:-agro_lims_prod}
+      DATABASE_MIGRATE_URL: postgres://lims_owner:${LIMS_OWNER_PASSWORD}@postgres:5432/${POSTGRES_DB:-agro_lims_prod}
+      WORKER_POLL_INTERVAL_MS: ${WORKER_POLL_INTERVAL_MS:-3000}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-local_fs}
+      STORAGE_LOCAL_ROOT: /app/.storage
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-true}
+    volumes:
+      - storage_data_prod:/app/.storage
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - internal
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    cpus: "2.0"
+    mem_limit: 2g
+    pids_limit: 128
+    stop_grace_period: 45s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+    container_name: agro-lims-frontend-prod
+    restart: unless-stopped
+    networks:
+      - edge
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:rw,noexec,nosuid,size=64m
+      - /var/run:rw,noexec,nosuid,size=16m
+      - /tmp:rw,noexec,nosuid,size=16m
+    stop_grace_period: 15s
+
+  reverse-proxy:
+    image: caddy:2.8.4-alpine
+    container_name: agro-lims-caddy-prod
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN_NAME: ${DOMAIN_NAME:?DOMAIN_NAME zorunludur (ör. lims.kurumunuz.org)}
+      TLS_ACME_EMAIL: ${TLS_ACME_EMAIL:?TLS_ACME_EMAIL zorunludur}
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks:
+      - edge
+    stop_grace_period: 20s
+
+networks:
+  internal:
+    internal: true
+  edge:
+    driver: bridge
+
+volumes:
+  pgdata_prod:
+  storage_data_prod:
+  caddy_data:
+  caddy_config:

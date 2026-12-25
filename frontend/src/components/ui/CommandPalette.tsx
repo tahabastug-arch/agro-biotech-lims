@@ -1,0 +1,268 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { ThemeMode } from '../../hooks/useTheme.js';
+import type { ResolvedModuleNavItem } from '../../modules/moduleRegistry.js';
+import type { UserLabMembership } from '../../types/api.js';
+import { NavIcon, resolveSidebarGroup, SIDEBAR_GROUPS } from './SidebarNav.js';
+import { ROLE_LABELS } from './TopBar.js';
+
+export interface CommandPaletteProps {
+  open: boolean;
+  modules: ResolvedModuleNavItem[];
+  activeTabKey: string;
+  memberships: UserLabMembership[];
+  activeLabId: string;
+  theme: ThemeMode;
+  onClose: () => void;
+  onSelectModule: (tabKey: string) => void;
+  onSwitchLab: (labId: string) => void;
+  onToggleTheme: () => void;
+}
+
+interface PaletteItem {
+  id: string;
+  category: 'Modüller' | 'Laboratuvarlar' | 'Görünüm';
+  label: string;
+  hint?: string;
+  icon: string;
+  keywords: string;
+  isCurrent?: boolean;
+  onSelect: () => void;
+}
+
+const GROUP_LABEL_BY_KEY = new Map(SIDEBAR_GROUPS.map((g) => [g.key, g.label]));
+
+export const CommandPalette: React.FC<CommandPaletteProps> = ({
+  open,
+  modules,
+  activeTabKey,
+  memberships,
+  activeLabId,
+  theme,
+  onClose,
+  onSelectModule,
+  onSwitchLab,
+  onToggleTheme,
+}) => {
+  const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const list: PaletteItem[] = modules.map((mod) => {
+      const groupLabel = GROUP_LABEL_BY_KEY.get(resolveSidebarGroup(mod)) ?? '';
+      return {
+        id: `mod:${mod.tabKey}`,
+        category: 'Modüller',
+        label: mod.displayName,
+        hint: groupLabel,
+        icon: mod.icon,
+        keywords: `${mod.displayName} ${mod.tabKey} ${mod.moduleKey} ${groupLabel}`,
+        isCurrent: mod.tabKey === activeTabKey,
+        onSelect: () => {
+          onSelectModule(mod.tabKey);
+          onClose();
+        },
+      };
+    });
+
+    if (memberships.length > 1) {
+      for (const m of memberships) {
+        list.push({
+          id: `lab:${m.labId}`,
+          category: 'Laboratuvarlar',
+          label: `${m.labCode} — ${m.labName}`,
+          hint: ROLE_LABELS[m.role],
+          icon: 'microscope',
+          keywords: `${m.labCode} ${m.labName} ${m.department} laboratuvar lab`,
+          isCurrent: m.labId === activeLabId,
+          onSelect: () => {
+            if (m.labId !== activeLabId) {
+              onSwitchLab(m.labId);
+            }
+            onClose();
+          },
+        });
+      }
+    }
+
+    list.push({
+      id: 'action:toggle-theme',
+      category: 'Görünüm',
+      label:
+        theme === 'light'
+          ? 'Temayı Değiştir: Instrument Studio (Koyu)'
+          : 'Temayı Değiştir: Precision Lab (Açık)',
+      hint: theme === 'light' ? 'Koyu Mod' : 'Açık Mod',
+      icon: 'settings',
+      keywords: 'tema theme koyu dark acik light precision instrument studio',
+      onSelect: () => {
+        onToggleTheme();
+        onClose();
+      },
+    });
+
+    return list;
+  }, [
+    modules,
+    activeTabKey,
+    memberships,
+    activeLabId,
+    theme,
+    onSelectModule,
+    onSwitchLab,
+    onToggleTheme,
+    onClose,
+  ]);
+
+  const filteredItems = useMemo(() => {
+    const normalized = query.trim().toLocaleLowerCase('tr-TR');
+    if (!normalized) return items;
+    return items.filter(
+      (item) =>
+        item.label.toLocaleLowerCase('tr-TR').includes(normalized) ||
+        item.keywords.toLocaleLowerCase('tr-TR').includes(normalized)
+    );
+  }, [items, query]);
+
+  useEffect(() => {
+    if (open) {
+      setQuery('');
+      setActiveIndex(0);
+      if (inputRef.current && typeof inputRef.current.focus === 'function') {
+        inputRef.current.focus();
+      }
+    }
+  }, [open]);
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [query]);
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+        return;
+      }
+      if (filteredItems.length === 0) return;
+
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActiveIndex((prev) => (prev + 1) % filteredItems.length);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActiveIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        const selected = filteredItems[activeIndex] ?? filteredItems[0];
+        selected?.onSelect();
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', handleKeyDown);
+    }
+    return () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('keydown', handleKeyDown);
+      }
+    };
+  }, [open, filteredItems, activeIndex, onClose]);
+
+  if (!open) {
+    return null;
+  }
+
+  return (
+    <div
+      className="cmd-palette-backdrop"
+      data-testid="command-palette-backdrop"
+      onClick={onClose}
+    >
+      <div
+        className="cmd-palette-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Komut Paleti"
+        data-testid="command-palette"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="cmd-palette-search">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="7.25" cy="7.25" r="4.75" />
+            <path d="m13.75 13.75-3.1-3.1" />
+          </svg>
+          <input
+            ref={inputRef}
+            type="text"
+            className="cmd-palette-input"
+            data-testid="command-palette-input"
+            placeholder="Modül, laboratuvar veya tema ara..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <kbd className="cmd-palette-esc mono-code">ESC</kbd>
+        </div>
+
+        <div className="cmd-palette-list" role="listbox" aria-label="Komut Sonuçları">
+          {filteredItems.length === 0 ? (
+            <div className="cmd-palette-empty">Eşleşen modül veya komut bulunamadı.</div>
+          ) : (
+            filteredItems.map((item, idx) => {
+              const isHighlighted = idx === activeIndex;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isHighlighted}
+                  data-command-id={item.id}
+                  className={`cmd-palette-item${isHighlighted ? ' highlighted' : ''}`}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={item.onSelect}
+                >
+                  <span className="cmd-palette-item-left">
+                    <NavIcon name={item.icon} />
+                    <span className="cmd-palette-item-label">{item.label}</span>
+                  </span>
+                  <span className="cmd-palette-item-right">
+                    {item.isCurrent && <span className="cmd-palette-current">Aktif</span>}
+                    {item.hint && <span className="cmd-palette-hint">{item.hint}</span>}
+                    {item.category !== 'Modüller' && (
+                      <span className="cmd-palette-cat">{item.category}</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })
+          )}
+        </div>
+
+        <div className="cmd-palette-footer">
+          <span>
+            <kbd className="mono-code">↑↓</kbd> Gezin
+          </span>
+          <span>
+            <kbd className="mono-code">↵</kbd> Seç
+          </span>
+          <span>
+            <kbd className="mono-code">ESC</kbd> Kapat
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+};

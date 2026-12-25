@@ -1,0 +1,39 @@
+{
+  "name": "agro-biotech-lims",
+  "version": "1.0.0-rc.6",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "Agricultural Biotechnology Research & Laboratory Management Platform (Modular Monolith - Slice 1)",
+  "workspaces": [
+    "backend",
+    "frontend",
+    "desktop"
+  ],
+  "scripts": {
+    "db:local": "node --env-file-if-exists=.env scripts/local-pg.mjs",
+    "verify:stack": "node --env-file-if-exists=.env scripts/verify-dev-stack.mjs",
+    "db:migrate": "npm --workspace=backend run db:migrate",
+    "db:seed:dev": "npm --workspace=backend run db:seed:dev",
+    "seed:demo": "npm --workspace=backend run seed:demo",
+    "db:bootstrap-admin": "npm --workspace=backend run db:bootstrap-admin",
+    "typecheck": "npm --workspace=backend run typecheck && npm --workspace=frontend run typecheck && npm --workspace=desktop run typecheck",
+    "test": "npm --workspace=backend run test",
+    "test:desktop": "npm --workspace=desktop run test",
+    "bench:load": "npm --workspace=backend run bench:load",
+    "build": "npm --workspace=backend run build && npm --workspace=frontend run build && npm --workspace=desktop run build",
+    "notices:generate": "node scripts/generate-third-party-notices.mjs",
+    "notices:check": "node scripts/generate-third-party-notices.mjs --check",
+    "package:macos-arm64": "node desktop/scripts/bundle-macos-arm64.mjs",
+    "package:dmg:macos-arm64": "node desktop/scripts/package-dmg-macos-arm64.mjs",
+    "package:windows-offline": "bash scripts/package-windows-offline.sh",
+    "package:windows-offline:scripts": "bash scripts/package-windows-offline.sh --scripts-only",
+    "dev:backend": "npm --workspace=backend run dev",
+    "dev:frontend": "npm --workspace=frontend run dev"
+  },
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "devDependencies": {
+    "electron": "^45.3.3"
+  }
+}

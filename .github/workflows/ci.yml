@@ -1,0 +1,76 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Build, and Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.20.0"
+          cache: "npm"
+
+      - name: Install PostgreSQL 18 client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl ca-certificates gnupg lsb-release
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client-18
+          echo "PG_DUMP_BIN=/usr/lib/postgresql/18/bin/pg_dump" >> "$GITHUB_ENV"
+          echo "PG_RESTORE_BIN=/usr/lib/postgresql/18/bin/pg_restore" >> "$GITHUB_ENV"
+          echo "PG18_DUMP_BIN=/usr/lib/postgresql/18/bin/pg_dump" >> "$GITHUB_ENV"
+          echo "PG18_RESTORE_BIN=/usr/lib/postgresql/18/bin/pg_restore" >> "$GITHUB_ENV"
+          /usr/lib/postgresql/18/bin/pg_dump --version
+          /usr/lib/postgresql/18/bin/pg_restore --version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck (backend, frontend, desktop)
+        run: npm run typecheck
+
+      - name: Production build (backend, frontend, desktop)
+        run: npm run build
+
+      - name: Validate shell script syntax
+        run: |
+          bash -n \
+            scripts/backup.sh \
+            scripts/restore-verify.sh \
+            scripts/docker-init-db.sh \
+            scripts/deployment-preflight.sh \
+            scripts/ci-verify.sh \
+            scripts/release-verify.sh \
+            scripts/create-release-manifest.sh
+
+      - name: Run frontend tests
+        run: npm --workspace=frontend run test
+
+      - name: Run backend tests (unit, PostgreSQL RLS, API integration, PG 18 backup/restore)
+        run: npm test

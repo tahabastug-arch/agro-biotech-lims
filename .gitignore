@@ -1,0 +1,90 @@
+# Dependencies
+node_modules/
+
+# Build outputs & desktop bundles
+dist/
+backend/dist/
+frontend/dist/
+desktop/dist/
+dist-desktop/
+dist-windows-offline/
+
+# Environment & secret files (explicitly allow non-secret example templates)
+.env
+.env.*
+.env.local
+.env.production
+.env.*.local
+!.env.example
+!.env.production.example
+
+# Private keys, certificates & encrypted/secret files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.jks
+*.keystore
+*.enc
+*.age
+*.gpg
+*.asc
+credentials.enc
+secrets.json
+*.secret
+*.agrolims-license
+*.agrolims-sig
+license-keys/
+
+# Local database, runtime data & backups
+.pgdata/
+.storage/
+.backups/
+backups/
+*.dump
+*.bak
+*.backup
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Packaged installers & backup archives
+*.dmg
+*.pkg
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.tar.zst
+
+# Generated release checksum/manifest outputs (hash gitignored dist/ artifacts;
+# regenerated via scripts/create-release-manifest.sh from tagged builds)
+releases/
+
+# Test coverage, caches, logs & temporary/OS files
+coverage/
+.vite/
+.vite-temp/
+.vitest/
+.cache/
+*.tsbuildinfo
+tmp/
+.tmp/
+*.tmp
+*.swp
+*.swo
+*~
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+._*
+Thumbs.db

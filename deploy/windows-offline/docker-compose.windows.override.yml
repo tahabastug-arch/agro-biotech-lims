@@ -1,0 +1,20 @@
+services:
+  migrate:
+    image: agro-biotech-lims-backend:offline
+
+  backend:
+    image: agro-biotech-lims-backend:offline
+    volumes:
+      - storage_data_prod:/app/.storage
+
+  worker:
+    image: agro-biotech-lims-backend:offline
+
+  frontend:
+    image: agro-biotech-lims-frontend:offline
+
+  reverse-proxy:
+    volumes:
+      - ./deploy/windows-offline/Caddyfile.local:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config

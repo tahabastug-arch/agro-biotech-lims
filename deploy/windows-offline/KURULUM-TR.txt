@@ -1,0 +1,58 @@
+========================================================================
+AGRO-BIOTECH LIMS — WINDOWS 10/11 ÇEVRİMDIŞI KURULUM REHBERİ (5 DAKİKA)
+========================================================================
+
+1. ÖN GEREKSİNİM (YALNIZCA İLK SEFERDE)
+   Bilgisayarınızda bir konteyner motoru kurulu ve açık olmalıdır:
+   - ÖNERİLEN (Ücretsiz, kurumsal lisans engeli yok):
+     Rancher Desktop -> https://rancherdesktop.io
+     (Kurulumda "Container Engine: dockerd (moby)" seçeneğini seçin.)
+   - Alternatifler: Docker Desktop veya Podman Desktop.
+
+2. TEK TIKLA BAŞLATMA
+   a) Bu klasörü ZIP arşivinden çıkarın (masaüstü veya belgeler olabilir;
+      boşluklu veya Türkçe karakterli klasör adları desteklenir).
+   b) "baslat.bat" dosyasına çift tıklayın.
+   c) İlk açılışta:
+      - Güvenli rastgele parolalarla .env dosyası otomatik oluşturulur.
+      - images/ klasöründeki çevrimdışı imajlar (varsa) internetsiz yüklenir.
+      - Sistem GNU AGPL-3.0 açık kaynaklı, sınırsız yerel-öncelikli LIMS olarak
+        hazır hale gelir ve tarayıcıda https://agro.localhost adresi otomatik açılır.
+   d) İlk açılışta tarayıcı "Bağlantınız gizli değil" (Your connection is not
+      private) uyarısı gösterebilir. Bu durum internet olmadan çalışan yerel
+      HTTPS sertifikasından (Caddy tls internal) kaynaklanır; tamamen normal ve
+      güvenlidir. Tek seferlik olarak "Gelişmiş (Advanced)" -> "agro.localhost
+      sitesine ilerle" seçeneğiyle devam edin.
+
+3. DURDURMA VE YEDEKLEME
+   - Uygulamayı kapatmak için "durdur.bat" dosyasına çift tıklayın.
+     Veritabanı ve yüklediğiniz tüm dosyalar güvenle korunur.
+   - İstediğiniz zaman "yedekle.bat" dosyasına çift tıklayarak
+     backups/ klasörüne tarih-saat damgalı PostgreSQL yedeği alabilirsiniz.
+
+4. AÇIK KAYNAK LİSANSI (GNU AGPL-3.0) VE SINIRSIZ KULLANIM
+   Agro-Biotech LIMS, GNU Affero General Public License v3.0 (AGPL-3.0-only)
+   altında özgür ve açık kaynaklı yerel-öncelikli bir LIMS'tir.
+   - Tüm modüller, 14 bilimsel disiplin, QMS/CAPA, kullanıcı ve laboratuvar
+     sayısı herhangi bir lisans dosyası veya kota olmadan sınırsız çalışır.
+   - TypeScript + PostgreSQL tabanlı tanımlayıcı veri özeti, inline SVG
+     grafikler ve R/SPSS/GraphPad/Python uyumlu tidy CSV/TSV dışa aktarımı
+     harici R kurulumu olmadan doğrudan çalışır.
+   - Lisans metni ve üçüncü taraf açık kaynak bildirimleri için klasördeki
+     LICENSE ve THIRD_PARTY_NOTICES.txt dosyalarına veya uygulama içindeki
+     "Sistem Yönetimi" -> "İşletim" -> "Sürüm & Lisans" sekmesine bakın.
+   - Kaynak kod ve sürümler: https://github.com/tahabastug-arch/agro-biotech-lims
+   - Canlı vitrin:           https://lims.tahabastug.com
+
+5. SIK KARŞILAŞILAN 3 SORUN VE ÇÖZÜMÜ
+   - Sorun 1: Port 80 veya 443 çakışması (IIS, Skype, başka web sunucusu)
+     Çözüm: Windows'ta port 80/443 kullanan servisi durdurun veya
+     docker-compose.prod.yml içindeki reverse-proxy portlarını (ör. 8443:443)
+     değiştirip baslat.bat'ı yeniden çalıştırın.
+   - Sorun 2: Sanallaştırma (WSL2 / Hyper-V / VT-x) kapalı hatası
+     Çözüm: BIOS ayarlarından Intel VT-x veya AMD-V sanallaştırmayı açın ve
+     Windows'ta yönetici PowerShell ile "wsl --install" çalıştırıp yeniden başlatın.
+   - Sorun 3: Antivirüs veya Windows Güvenlik Duvarı engeli
+     Çözüm: İlk açılışta Windows Defender SmartScreen çıkarsa "Ek bilgi ->
+     Yine de çalıştır" seçin. Kurumsal güvenlik duvarı yerel 127.0.0.1 /
+     agro.localhost erişimini engelliyorsa bu klasörü güvenilir listeye ekleyin.

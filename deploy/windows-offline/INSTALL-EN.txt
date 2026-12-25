@@ -1,0 +1,57 @@
+========================================================================
+AGRO-BIOTECH LIMS — WINDOWS 10/11 OFFLINE INSTALLATION GUIDE (5 MINUTES)
+========================================================================
+
+1. PREREQUISITE (ONE-TIME SETUP)
+   A container engine must be installed and running on your PC:
+   - RECOMMENDED (Free, no corporate licensing fees):
+     Rancher Desktop -> https://rancherdesktop.io
+     (Select "Container Engine: dockerd (moby)" during setup.)
+   - Alternatives: Docker Desktop or Podman Desktop.
+
+2. ONE-CLICK START
+   a) Extract this ZIP archive to any folder (spaces and non-ASCII folder
+      names are fully supported).
+   b) Double-click "baslat.bat".
+   c) On first run:
+      - A cryptographically strong .env file is generated automatically.
+      - Offline container archives in images/ (if present) are loaded without
+        internet access.
+      - The platform starts as an unrestricted, local-first GNU AGPL-3.0
+        open-source LIMS and automatically opens https://agro.localhost in
+        your default browser.
+   d) On first open, your browser may display "Your connection is not private".
+      This is normal and safe: it is caused by Caddy's offline local HTTPS
+      certificate (tls internal) running strictly on your PC. Click "Advanced"
+      -> "Proceed to agro.localhost" once to continue.
+
+3. STOP & BACKUP
+   - Double-click "durdur.bat" to stop services safely. Your PostgreSQL data
+     and uploaded files (volumes) are preserved.
+   - Double-click "yedekle.bat" at any time to create a timestamped PostgreSQL
+     dump inside the local backups/ folder.
+
+4. OPEN-SOURCE LICENSE (GNU AGPL-3.0) & UNRESTRICTED USE
+   Agro-Biotech LIMS is free and open-source local-first LIMS software
+   licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only).
+   - All modules, 14 scientific disciplines, QMS/CAPA, users, and laboratories
+     are unconditionally unrestricted with no license file or quota limits.
+   - Zero-R-dependency descriptive data summaries (TypeScript + PostgreSQL),
+     inline SVG charts, and R/SPSS/GraphPad/Python-compatible tidy CSV/TSV
+     exports work out of the box.
+   - See LICENSE and THIRD_PARTY_NOTICES.txt in this folder, or open
+     "Sistem Yönetimi" (System Admin) -> "İşletim" (Ops) -> "Sürüm & Lisans"
+     inside the application.
+   - Source code & releases: https://github.com/tahabastug-arch/agro-biotech-lims
+   - Live showcase:          https://lims.tahabastug.com
+
+5. TOP 3 TROUBLESHOOTING ITEMS
+   - Port 80/443 conflict (IIS or another local web server):
+     Stop the conflicting service or remap reverse-proxy ports in
+     docker-compose.prod.yml, then re-run baslat.bat.
+   - Virtualization (WSL2 / Hyper-V / VT-x / AMD-V) disabled:
+     Enable CPU virtualization in BIOS and run "wsl --install" in an elevated
+     PowerShell, then reboot.
+   - Antivirus / Windows SmartScreen warning:
+     Click "More info" -> "Run anyway" if SmartScreen prompts on baslat.bat,
+     and allow local loopback access to agro.localhost in your firewall.

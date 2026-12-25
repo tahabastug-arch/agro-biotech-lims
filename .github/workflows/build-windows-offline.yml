@@ -1,0 +1,89 @@
+name: Build Windows Offline Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      scripts_only:
+        description: "Yalnızca betik/şablon paketlemesi yap (Docker imaj derlemeden hızlı smoke testi)"
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-offline:
+    name: Package Windows 10/11 Offline Bundle (linux/amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for full image build
+        if: ${{ !inputs.scripts_only }}
+        run: |
+          echo "=== Disk alanı (temizlik öncesi) ==="
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          echo "=== Disk alanı (temizlik sonrası) ==="
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Windows offline package
+        run: |
+          if [ "${{ inputs.scripts_only }}" = "true" ]; then
+            bash scripts/package-windows-offline.sh --scripts-only
+          else
+            bash scripts/package-windows-offline.sh --platform linux/amd64
+          fi
+
+      - name: Verify SHA-256 checksum and write step summary
+        run: |
+          set -euo pipefail
+          cd dist-windows-offline
+          SHA_FILE="$(ls -1 *.zip.sha256 | head -n 1)"
+          ZIP_FILE="${SHA_FILE%.sha256}"
+          sha256sum -c "${SHA_FILE}"
+
+          ZIP_BYTES="$(wc -c < "${ZIP_FILE}" | tr -d '[:space:]')"
+          ZIP_SHA="$(awk '{print $1}' "${SHA_FILE}")"
+          LIMIT_BYTES=2147483648
+
+          SIZE_MB="$(node -e "console.log((Number(process.argv[1]) / (1024 * 1024)).toFixed(2))" "${ZIP_BYTES}")"
+          SIZE_GB="$(node -e "console.log((Number(process.argv[1]) / (1024 * 1024 * 1024)).toFixed(3))" "${ZIP_BYTES}")"
+
+          if [ "${ZIP_BYTES}" -ge "${LIMIT_BYTES}" ]; then
+            LIMIT_STATUS="⚠️ GitHub Release 2 GB (${LIMIT_BYTES} bayt) sınırının ÜSTÜNDE"
+          else
+            LIMIT_STATUS="✅ GitHub Release 2 GB (${LIMIT_BYTES} bayt) sınırının ALTINDA"
+          fi
+
+          {
+            echo "## Windows 10/11 Çevrimdışı Paket Özeti"
+            echo ""
+            echo "| Alan | Değer |"
+            echo "| :--- | :--- |"
+            echo "| Mod | \`scripts_only=${{ inputs.scripts_only }}\` |"
+            echo "| Platform | \`linux/amd64\` |"
+            echo "| Dosya | \`${ZIP_FILE}\` |"
+            echo "| Boyut (Bayt) | \`${ZIP_BYTES}\` |"
+            echo "| Boyut (MB / GB) | \`${SIZE_MB} MB\` (\`${SIZE_GB} GB\`) |"
+            echo "| GitHub Release 2 GB Sınırı | ${LIMIT_STATUS} |"
+            echo "| SHA-256 | \`${ZIP_SHA}\` |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload Windows offline bundle artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-offline-bundle
+          path: |
+            dist-windows-offline/*.zip
+            dist-windows-offline/*.zip.sha256
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error

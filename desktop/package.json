@@ -1,0 +1,23 @@
+{
+  "name": "@agro-biotech-lims/desktop",
+  "version": "1.0.0-rc.6",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/copy-assets.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run tests"
+  },
+  "dependencies": {
+    "pg": "^8.13.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/pg": "^8.11.11",
+    "electron": "^42.0.1",
+    "typescript": "^5.7.3",
+    "vitest": "^5.1.0"
+  }
+}
