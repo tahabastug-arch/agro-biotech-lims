@@ -296,7 +296,7 @@ export function AdminSection({
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginTop: '1rem', marginBottom: '1rem' }}>
+      <div className="ui-tab-strip">
         {(
           [
             ['overview', 'Genel Bakış'],
@@ -316,7 +316,7 @@ export function AdminSection({
           <button
             key={key}
             type="button"
-            className={`module-tab-btn ${subTab === key ? 'active' : ''}`}
+            className={`ui-tab-pill ${subTab === key ? 'active' : ''}`}
             onClick={() => setSubTab(key)}
           >
             {label}

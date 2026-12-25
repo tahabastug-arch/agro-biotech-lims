@@ -660,17 +660,17 @@ export function InventorySection({
   const selectedLotInMovement = movementModalItem?.lots.find((l) => l.id === movementForm.lotId);
 
   return (
-    <section className="panel">
-      <div className="panel-header">
+    <section className="section-stack">
+      <div className="section-topbar">
         <div>
-          <h2>Laboratuvar Stok ve Sarf Malzeme Yönetimi</h2>
-          <p className="muted">
+          <h2 className="section-title">Laboratuvar Stok ve Sarf Malzeme Yönetimi</h2>
+          <p className="section-desc">
             Aktif Laboratuvar: <strong>{activeLab.name}</strong> ({activeLab.code}) — Lot bazlı
             izleme, atomik stok hareketleri ve depolama konumları.
           </p>
         </div>
         {canWrite ? (
-          <div className="action-row">
+          <div className="ui-action-row">
             <button type="button" className="btn-secondary" onClick={() => setLocationModalOpen(true)}>
               + Konum Ekle
             </button>
@@ -691,81 +691,81 @@ export function InventorySection({
         ) : null}
       </div>
 
-      {errorMsg ? <div className="alert-banner alert-error">{errorMsg}</div> : null}
-      {successMsg ? <div className="alert-banner alert-success">{successMsg}</div> : null}
+      {errorMsg ? <div className="error-banner">{errorMsg}</div> : null}
+      {successMsg ? <div className="ui-notice-success">{successMsg}</div> : null}
 
       {/* Uyarı Özeti Kartları */}
       {alerts ? (
-        <div className="eln-stats-grid" style={{ marginBottom: '1rem' }}>
+        <div className="ui-metrics-grid">
           <button
             type="button"
-            className="eln-stat-card"
+            className={`metric-card metric-card-btn ${criticalOnly ? 'active' : ''}`}
             onClick={() => {
               setSubView('items');
               setCriticalOnly((v) => !v);
               setPage(1);
             }}
           >
-            <span className="eln-stat-label">Kritik Stok Altı Ürün</span>
-            <strong className="eln-stat-value">{alerts.criticalItems.length}</strong>
+            <span className="metric-label">Kritik Stok Altı Ürün</span>
+            <strong className="metric-value tabular-nums">{alerts.criticalItems.length}</strong>
           </button>
           <button
             type="button"
-            className="eln-stat-card"
+            className={`metric-card metric-card-btn ${expiringSoonOnly ? 'active' : ''}`}
             onClick={() => {
               setSubView('items');
               setExpiringSoonOnly((v) => !v);
               setPage(1);
             }}
           >
-            <span className="eln-stat-label">SKT Yaklaşan Lot ({alerts.expiringWindowDays} gün)</span>
-            <strong className="eln-stat-value">{alerts.expiringSoonLots.length}</strong>
+            <span className="metric-label">SKT Yaklaşan Lot ({alerts.expiringWindowDays} gün)</span>
+            <strong className="metric-value tabular-nums">{alerts.expiringSoonLots.length}</strong>
           </button>
           <button
             type="button"
-            className="eln-stat-card"
+            className="metric-card metric-card-btn"
             onClick={() => {
               setSubView('items');
               if (alerts.expiredLots[0]) void openItemDetail(alerts.expiredLots[0].inventoryItemId);
             }}
           >
-            <span className="eln-stat-label">SKT Geçmiş Lot</span>
-            <strong className="eln-stat-value">{alerts.expiredLots.length}</strong>
+            <span className="metric-label">SKT Geçmiş Lot</span>
+            <strong className="metric-value tabular-nums">{alerts.expiredLots.length}</strong>
           </button>
           <button
             type="button"
-            className="eln-stat-card"
+            className={`metric-card metric-card-btn ${depletedOnly ? 'active' : ''}`}
             onClick={() => {
               setSubView('items');
               setDepletedOnly((v) => !v);
               setPage(1);
             }}
           >
-            <span className="eln-stat-label">Tükenmiş Lot</span>
-            <strong className="eln-stat-value">{alerts.depletedLots.length}</strong>
+            <span className="metric-label">Tükenmiş Lot</span>
+            <strong className="metric-value tabular-nums">{alerts.depletedLots.length}</strong>
           </button>
         </div>
       ) : null}
 
       {/* Alt Sekmeler */}
-      <div className="eln-subtabs" style={{ marginBottom: '1rem' }}>
+      <div className="ui-tab-strip">
         <button
           type="button"
-          className={`module-tab-btn ${subView === 'items' ? 'active' : ''}`}
+          className={`ui-tab-pill ${subView === 'items' ? 'active' : ''}`}
           onClick={() => setSubView('items')}
         >
           Stok Kalemleri ({totalItems})
         </button>
         <button
           type="button"
-          className={`module-tab-btn ${subView === 'movements' ? 'active' : ''}`}
+          className={`ui-tab-pill ${subView === 'movements' ? 'active' : ''}`}
           onClick={() => setSubView('movements')}
         >
           Stok Hareket Geçmişi
         </button>
         <button
           type="button"
-          className={`module-tab-btn ${subView === 'locations' ? 'active' : ''}`}
+          className={`ui-tab-pill ${subView === 'locations' ? 'active' : ''}`}
           onClick={() => setSubView('locations')}
         >
           Depolama Konumları ({locations.length})
@@ -775,9 +775,10 @@ export function InventorySection({
       {/* 1. Stok Kalemleri Listesi */}
       {subView === 'items' ? (
         <>
-          <div className="filters-bar" style={{ marginBottom: '1rem' }}>
+          <div className="filter-grid">
             <input
               type="search"
+              className="ui-input filter-grid-search"
               placeholder="Ürün adı, stok kodu, CAS veya katalog no ara..."
               value={search}
               onChange={(e) => {
@@ -787,6 +788,7 @@ export function InventorySection({
             />
             <input
               type="text"
+              className="ui-input"
               placeholder="Kategori..."
               value={categoryFilter}
               onChange={(e) => {
@@ -795,6 +797,7 @@ export function InventorySection({
               }}
             />
             <select
+              className="ui-select"
               value={materialTypeFilter}
               onChange={(e) => {
                 setMaterialTypeFilter(e.target.value as InventoryMaterialType | '');
@@ -809,6 +812,7 @@ export function InventorySection({
               ))}
             </select>
             <select
+              className="ui-select"
               value={`${sortBy}:${sortDir}`}
               onChange={(e) => {
                 const [sb, sd] = e.target.value.split(':') as [
@@ -826,47 +830,49 @@ export function InventorySection({
               <option value="totalQuantity:desc">Miktar (Azalan)</option>
               <option value="createdAt:desc">En Yeni</option>
             </select>
-            <label className="checkbox-inline">
-              <input
-                type="checkbox"
-                checked={criticalOnly}
-                onChange={(e) => {
-                  setCriticalOnly(e.target.checked);
-                  setPage(1);
-                }}
-              />
-              Kritik Stok
-            </label>
-            <label className="checkbox-inline">
-              <input
-                type="checkbox"
-                checked={expiringSoonOnly}
-                onChange={(e) => {
-                  setExpiringSoonOnly(e.target.checked);
-                  setPage(1);
-                }}
-              />
-              SKT Yaklaşan
-            </label>
-            <label className="checkbox-inline">
-              <input
-                type="checkbox"
-                checked={depletedOnly}
-                onChange={(e) => {
-                  setDepletedOnly(e.target.checked);
-                  setPage(1);
-                }}
-              />
-              Tükenmiş
-            </label>
+            <div className="filter-checkbox-group">
+              <label className="filter-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={criticalOnly}
+                  onChange={(e) => {
+                    setCriticalOnly(e.target.checked);
+                    setPage(1);
+                  }}
+                />
+                Kritik Stok
+              </label>
+              <label className="filter-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={expiringSoonOnly}
+                  onChange={(e) => {
+                    setExpiringSoonOnly(e.target.checked);
+                    setPage(1);
+                  }}
+                />
+                SKT Yaklaşan
+              </label>
+              <label className="filter-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={depletedOnly}
+                  onChange={(e) => {
+                    setDepletedOnly(e.target.checked);
+                    setPage(1);
+                  }}
+                />
+                Tükenmiş
+              </label>
+            </div>
           </div>
 
           {itemsLoading ? (
-            <p className="muted">Stok kalemleri yükleniyor...</p>
+            <p className="muted-text">Stok kalemleri yükleniyor...</p>
           ) : items.length === 0 ? (
-            <p className="muted">Seçilen kriterlere uygun stok kalemi bulunamadı.</p>
+            <p className="muted-text">Seçilen kriterlere uygun stok kalemi bulunamadı.</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-responsive">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -885,39 +891,39 @@ export function InventorySection({
                   {items.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <code>{item.itemCode}</code>
+                        <code className="mono-code">{item.itemCode}</code>
                       </td>
                       <td>
                         <strong>{item.name}</strong>
                         {item.casNumber ? (
-                          <div className="muted" style={{ fontSize: '0.8rem' }}>
+                          <div className="muted-text small-text">
                             CAS: {item.casNumber}
                           </div>
                         ) : null}
                       </td>
                       <td>
                         <div>{MATERIAL_TYPE_LABELS[item.materialType]}</div>
-                        <div className="muted" style={{ fontSize: '0.8rem' }}>
+                        <div className="muted-text small-text">
                           {item.category}
                         </div>
                       </td>
-                      <td>
+                      <td className="tabular-nums">
                         <strong>
                           {item.totalCurrentQuantity} {item.baseUnit}
                         </strong>
                       </td>
-                      <td>
+                      <td className="tabular-nums">
                         {item.criticalStockLevel} {item.baseUnit}
                       </td>
-                      <td>{item.activeLotCount}</td>
-                      <td>{formatDate(item.nearestExpirationDate)}</td>
+                      <td className="tabular-nums">{item.activeLotCount}</td>
+                      <td className="tabular-nums">{formatDate(item.nearestExpirationDate)}</td>
                       <td>
-                        <div className="action-row">
+                        <div className="ui-action-row">
                           {item.isBelowCritical ? (
-                            <span className="badge badge-warn">Kritik Stok</span>
+                            <span className="badge badge-warning">Kritik Stok</span>
                           ) : null}
                           {item.hasExpiringSoonLot ? (
-                            <span className="badge badge-warn">SKT Yakın</span>
+                            <span className="badge badge-warning">SKT Yakın</span>
                           ) : null}
                           {item.hasExpiredLot ? (
                             <span className="badge badge-danger">SKT Geçmiş</span>
@@ -929,12 +935,12 @@ export function InventorySection({
                           !item.hasExpiringSoonLot &&
                           !item.hasExpiredLot &&
                           !item.hasDepletedLot ? (
-                            <span className="badge badge-ok">Normal</span>
+                            <span className="badge badge-success">Normal</span>
                           ) : null}
                         </div>
                       </td>
                       <td>
-                        <div className="action-row">
+                        <div className="ui-action-row">
                           <button
                             type="button"
                             className="btn-secondary btn-sm"
@@ -969,7 +975,7 @@ export function InventorySection({
             >
               Önceki
             </button>
-            <span className="muted">
+            <span className="muted-text">
               Sayfa {page} / {totalPages}
             </span>
             <button
@@ -988,11 +994,11 @@ export function InventorySection({
       {subView === 'movements' ? (
         <>
           {movementsLoading ? (
-            <p className="muted">Stok hareketleri yükleniyor...</p>
+            <p className="muted-text">Stok hareketleri yükleniyor...</p>
           ) : movements.length === 0 ? (
-            <p className="muted">Henüz stok hareketi kaydı yok.</p>
+            <p className="muted-text">Henüz stok hareketi kaydı yok.</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-responsive">
               <table className="data-table">
                 <thead>
                   <tr>
@@ -1103,7 +1109,7 @@ export function InventorySection({
 
       {/* 3. Depolama Konumları */}
       {subView === 'locations' ? (
-        <div className="table-wrap">
+        <div className="table-responsive">
           <table className="data-table">
             <thead>
               <tr>
@@ -1119,14 +1125,14 @@ export function InventorySection({
               {locations.map((loc) => (
                 <tr key={loc.id}>
                   <td>
-                    <code>{loc.locationCode}</code>
+                    <code className="mono-code">{loc.locationCode}</code>
                   </td>
                   <td>{loc.name}</td>
                   <td>{LOCATION_TYPE_LABELS[loc.locationType]}</td>
                   <td>{loc.parentLocationName ?? '—'}</td>
                   <td>{loc.temperatureCondition ?? '—'}</td>
                   <td>
-                    <span className={`badge ${loc.isActive ? 'badge-ok' : ''}`}>
+                    <span className={`badge ${loc.isActive ? 'badge-success' : ''}`}>
                       {loc.isActive ? 'Aktif' : 'Pasif'}
                     </span>
                   </td>

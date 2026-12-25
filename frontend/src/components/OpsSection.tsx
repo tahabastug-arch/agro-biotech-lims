@@ -172,7 +172,7 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
 
   return (
     <div className="section-stack">
-      <div className="ui-action-row">
+      <div className="ui-tab-strip">
         {(
           [
             ['health', 'Sistem Sağlığı'],
@@ -188,7 +188,7 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
           <button
             key={key}
             type="button"
-            className={`module-tab-btn ${opsTab === key ? 'active' : ''}`}
+            className={`ui-tab-pill ${opsTab === key ? 'active' : ''}`}
             onClick={() => setOpsTab(key)}
           >
             {label}

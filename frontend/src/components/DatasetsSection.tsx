@@ -817,28 +817,26 @@ export function DatasetsSection({
             </option>
           ))}
         </select>
-        <div className="filter-inline-pair">
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setPage(1);
-            }}
-            className="ui-input ui-input-sm"
-            title="Başlangıç tarihi"
-          />
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setPage(1);
-            }}
-            className="ui-input ui-input-sm"
-            title="Bitiş tarihi"
-          />
-        </div>
+        <input
+          type="date"
+          value={dateFrom}
+          onChange={(e) => {
+            setDateFrom(e.target.value);
+            setPage(1);
+          }}
+          className="ui-input"
+          title="Başlangıç tarihi"
+        />
+        <input
+          type="date"
+          value={dateTo}
+          onChange={(e) => {
+            setDateTo(e.target.value);
+            setPage(1);
+          }}
+          className="ui-input"
+          title="Bitiş tarihi"
+        />
       </div>
 
       {error && (

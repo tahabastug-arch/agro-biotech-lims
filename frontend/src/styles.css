@@ -392,13 +392,24 @@ i[lang='la'] {
   align-items: center;
 }
 
+.filter-grid > * {
+  min-width: 0;
+}
+
 .filter-grid-search {
   grid-column: span 2;
 }
 
 .filter-inline-pair {
-  display: flex;
-  gap: var(--space-1);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  grid-column: span 2;
+  min-width: 0;
+}
+
+.filter-inline-pair > * {
+  min-width: 0;
 }
 
 .filter-checkbox-group {
@@ -550,6 +561,29 @@ i[lang='la'] {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+button.metric-card,
+.metric-card-btn {
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  transition: border-color 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+button.metric-card:hover,
+.metric-card-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+}
+
+button.metric-card.active,
+.metric-card-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .metric-label {
@@ -2721,8 +2755,13 @@ textarea:focus-visible {
 }
 
 @media (max-width: 768px) {
-  .filter-grid-search {
+  .filter-grid-search,
+  .filter-inline-pair {
     grid-column: span 1;
+  }
+
+  .filter-inline-pair {
+    grid-template-columns: 1fr;
   }
 
   .data-table {

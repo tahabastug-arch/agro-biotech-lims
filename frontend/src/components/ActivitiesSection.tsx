@@ -329,8 +329,9 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           </p>
         </div>
 
-        <div className="filters-bar">
+        <div className="ui-action-row">
           <select
+            className="ui-select"
             aria-label="Aktivite Kapsam Filtresi"
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value)}
