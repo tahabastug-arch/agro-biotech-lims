@@ -966,27 +966,29 @@ export function InventorySection({
             </div>
           )}
 
-          <div className="pagination-bar">
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={page <= 1}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-            >
-              Önceki
-            </button>
-            <span className="muted-text">
-              Sayfa {page} / {totalPages}
-            </span>
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={page >= totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Sonraki
-            </button>
-          </div>
+          {totalItems > 0 && totalPages > 1 ? (
+            <div className="pagination-bar">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Önceki
+              </button>
+              <span className="muted-text">
+                Sayfa {page} / {totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={page >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Sonraki
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
 
@@ -1083,27 +1085,29 @@ export function InventorySection({
               </table>
             </div>
           )}
-          <div className="pagination-bar">
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={movementsPage <= 1}
-              onClick={() => setMovementsPage((p) => Math.max(1, p - 1))}
-            >
-              Önceki
-            </button>
-            <span className="muted">
-              Sayfa {movementsPage} / {movementsTotalPages}
-            </span>
-            <button
-              type="button"
-              className="btn-secondary btn-sm"
-              disabled={movementsPage >= movementsTotalPages}
-              onClick={() => setMovementsPage((p) => p + 1)}
-            >
-              Sonraki
-            </button>
-          </div>
+          {movements.length > 0 && movementsTotalPages > 1 ? (
+            <div className="pagination-bar">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={movementsPage <= 1}
+                onClick={() => setMovementsPage((p) => Math.max(1, p - 1))}
+              >
+                Önceki
+              </button>
+              <span className="muted-text">
+                Sayfa {movementsPage} / {movementsTotalPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={movementsPage >= movementsTotalPages}
+                onClick={() => setMovementsPage((p) => p + 1)}
+              >
+                Sonraki
+              </button>
+            </div>
+          ) : null}
         </>
       ) : null}
 
@@ -1490,8 +1494,22 @@ export function InventorySection({
           onClose={() => setItemModalOpen(false)}
           size="lg"
           title={editingItemId ? 'Stok Kalemini Düzenle' : 'Yeni Stok Kalemi'}
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setItemModalOpen(false)}
+              >
+                İptal
+              </button>
+              <button type="submit" form="inv-item-form" className="btn-primary">
+                Kaydet
+              </button>
+            </>
+          }
         >
-            <form onSubmit={(e) => void handleSaveItem(e)} className="form-grid">
+            <form id="inv-item-form" onSubmit={(e) => void handleSaveItem(e)} className="form-grid">
               {!editingItemId ? (
                 <div className="field-group">
                   <label>Stok Kodu *</label>
@@ -1630,18 +1648,6 @@ export function InventorySection({
                   onChange={(e) => setItemForm({ ...itemForm, description: e.target.value })}
                 />
               </div>
-              <div className="ui-action-row-end ui-detail-span-full">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setItemModalOpen(false)}
-                >
-                  İptal
-                </button>
-                <button type="submit" className="btn-primary">
-                  Kaydet
-                </button>
-              </div>
             </form>
         </Drawer>
       ) : null}
@@ -1653,8 +1659,22 @@ export function InventorySection({
           onClose={() => setLotModalOpen(false)}
           size="md"
           title="Yeni Lot / Parti Kaydı"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setLotModalOpen(false)}
+              >
+                İptal
+              </button>
+              <button type="submit" form="inv-lot-form" className="btn-primary">
+                Lotu Kaydet
+              </button>
+            </>
+          }
         >
-            <form onSubmit={(e) => void handleSaveLot(e)} className="form-grid">
+            <form id="inv-lot-form" onSubmit={(e) => void handleSaveLot(e)} className="form-grid">
               <div className="field-group">
                 <label>Stok Kalemi *</label>
                 <select
@@ -1751,18 +1771,6 @@ export function InventorySection({
                   onChange={(e) => setLotForm({ ...lotForm, notes: e.target.value })}
                 />
               </div>
-              <div className="ui-action-row-end ui-detail-span-full">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setLotModalOpen(false)}
-                >
-                  İptal
-                </button>
-                <button type="submit" className="btn-primary">
-                  Lotu Kaydet
-                </button>
-              </div>
             </form>
         </Drawer>
       ) : null}
@@ -1774,8 +1782,22 @@ export function InventorySection({
           onClose={() => setMovementModalOpen(false)}
           size="lg"
           title="Stok Hareketi Kaydet"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setMovementModalOpen(false)}
+              >
+                İptal
+              </button>
+              <button type="submit" form="inv-movement-form" className="btn-primary">
+                Hareketi Kaydet
+              </button>
+            </>
+          }
         >
-            <form onSubmit={(e) => void handleSaveMovement(e)} className="form-grid">
+            <form id="inv-movement-form" onSubmit={(e) => void handleSaveMovement(e)} className="form-grid">
               <div className="field-group">
                 <label>Stok Kalemi *</label>
                 <select
@@ -1936,18 +1958,6 @@ export function InventorySection({
                   onChange={(e) => setMovementForm({ ...movementForm, notes: e.target.value })}
                 />
               </div>
-              <div className="ui-action-row-end ui-detail-span-full">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setMovementModalOpen(false)}
-                >
-                  İptal
-                </button>
-                <button type="submit" className="btn-primary">
-                  Hareketi Kaydet
-                </button>
-              </div>
             </form>
         </Drawer>
       ) : null}
@@ -1959,8 +1969,22 @@ export function InventorySection({
           onClose={() => setMoveModalLotId(null)}
           size="md"
           title="Lot Depolama Konumunu Değiştir"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setMoveModalLotId(null)}
+              >
+                İptal
+              </button>
+              <button type="submit" form="inv-move-lot-form" className="btn-primary">
+                Konumu Güncelle
+              </button>
+            </>
+          }
         >
-            <form onSubmit={(e) => void handleMoveLot(e)} className="form-grid">
+            <form id="inv-move-lot-form" onSubmit={(e) => void handleMoveLot(e)} className="form-grid">
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
                 <label>Hedef Konum</label>
                 <select
@@ -1985,18 +2009,6 @@ export function InventorySection({
                   placeholder="Örn: Soğuk zincir transferi"
                 />
               </div>
-              <div className="ui-action-row-end ui-detail-span-full">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setMoveModalLotId(null)}
-                >
-                  İptal
-                </button>
-                <button type="submit" className="btn-primary">
-                  Konumu Güncelle
-                </button>
-              </div>
             </form>
         </Drawer>
       ) : null}
@@ -2008,8 +2020,22 @@ export function InventorySection({
           onClose={() => setLocationModalOpen(false)}
           size="md"
           title="Yeni Depolama Konumu"
+          footer={
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setLocationModalOpen(false)}
+              >
+                İptal
+              </button>
+              <button type="submit" form="inv-location-form" className="btn-primary">
+                Konumu Kaydet
+              </button>
+            </>
+          }
         >
-            <form onSubmit={(e) => void handleSaveLocation(e)} className="form-grid">
+            <form id="inv-location-form" onSubmit={(e) => void handleSaveLocation(e)} className="form-grid">
               <div className="field-group">
                 <label>Konum Kodu *</label>
                 <input
@@ -2071,18 +2097,6 @@ export function InventorySection({
                   }
                   placeholder="-20 °C, 4 °C, Oda Sıcaklığı..."
                 />
-              </div>
-              <div className="ui-action-row-end ui-detail-span-full">
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={() => setLocationModalOpen(false)}
-                >
-                  İptal
-                </button>
-                <button type="submit" className="btn-primary">
-                  Konumu Kaydet
-                </button>
               </div>
             </form>
         </Drawer>

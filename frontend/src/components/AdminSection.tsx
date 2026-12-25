@@ -529,11 +529,15 @@ export function AdminSection({
             </tbody>
           </table>
 
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <button type="button" className="btn-secondary" disabled={userPage <= 1} onClick={() => setUserPage((p) => p - 1)}>Önceki</button>
-            <span>Sayfa {userPage} (Toplam: {userTotal})</span>
-            <button type="button" className="btn-secondary" disabled={userPage * 20 >= userTotal} onClick={() => setUserPage((p) => p + 1)}>Sonraki</button>
-          </div>
+          {userTotal > 20 && (
+            <div className="pagination-bar">
+              <span>Sayfa {userPage} (Toplam: {userTotal})</span>
+              <div className="pagination-controls">
+                <button type="button" className="btn-secondary btn-sm" disabled={userPage <= 1} onClick={() => setUserPage((p) => p - 1)}>Önceki</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={userPage * 20 >= userTotal} onClick={() => setUserPage((p) => p + 1)}>Sonraki</button>
+              </div>
+            </div>
+          )}
 
           {selectedUserDetail && (
             <div className="ui-subcard">
@@ -1063,11 +1067,15 @@ export function AdminSection({
             </tbody>
           </table>
 
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <button type="button" className="btn-secondary" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => p - 1)}>Önceki</button>
-            <span>Sayfa {auditPage} (Toplam: {auditTotal})</span>
-            <button type="button" className="btn-secondary" disabled={auditPage * 25 >= auditTotal} onClick={() => setAuditPage((p) => p + 1)}>Sonraki</button>
-          </div>
+          {auditTotal > 25 && (
+            <div className="pagination-bar">
+              <span>Sayfa {auditPage} (Toplam: {auditTotal})</span>
+              <div className="pagination-controls">
+                <button type="button" className="btn-secondary btn-sm" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => p - 1)}>Önceki</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={auditPage * 25 >= auditTotal} onClick={() => setAuditPage((p) => p + 1)}>Sonraki</button>
+              </div>
+            </div>
+          )}
 
           {selectedAuditItem && (
             <div className="ui-subcard">

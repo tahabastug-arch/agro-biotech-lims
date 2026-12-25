@@ -12,7 +12,7 @@ import {
 import { registerAnalyticalChemistryModule } from '../modules/analyticalChemistryModule.js';
 import { registerPlantMaterialsModule } from '../modules/plantMaterialsModule.js';
 import { useTheme } from '../hooks/useTheme.js';
-import { DisciplineAssignmentPanel } from './DisciplineAssignmentPanel.js';
+import { ProjectsSection } from './ProjectsSection.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import {
   SIDEBAR_COLLAPSED_STORAGE_KEY,
@@ -35,14 +35,6 @@ interface DashboardViewProps {
   onSwitchLab: (labId: string) => Promise<void>;
   onLogout: () => Promise<void>;
 }
-
-const STATUS_LABELS: Record<ProjectStatus, string> = {
-  planning: 'Planlama',
-  active: 'Aktif Yürütülüyor',
-  on_hold: 'Askıda',
-  completed: 'Tamamlandı',
-  archived: 'Arşivlendi',
-};
 
 function readStoredSidebarCollapsed(): boolean {
   if (typeof window === 'undefined') return false;
@@ -301,144 +293,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setActiveTab('samples');
   };
 
+  const handleProjectSaved = useCallback(
+    async (savedProject: ProjectSummaryItem, isNew: boolean) => {
+      setProjects((prev) => {
+        if (isNew) {
+          const filtered = prev.filter((p) => p.id !== savedProject.id);
+          return [...filtered, savedProject].sort((a, b) => a.code.localeCompare(b.code));
+        }
+        return prev.map((p) => (p.id === savedProject.id ? savedProject : p));
+      });
+      await loadProjects();
+    },
+    [loadProjects]
+  );
+
   const renderProjectsSection = () => (
-    <section className="projects-section">
-      <div className="section-header">
-        <div>
-          <h3>Erişim Yetkiniz Olan Araştırma Projeleri ({projects.length})</h3>
-          <p className="section-subtitle">
-            Yalnızca aktif laboratuvarınızda görmeye yetkili olduğunuz projeler
-            listelenmektedir.
-          </p>
-        </div>
-
-        <div className="filter-bar">
-          <input
-            type="search"
-            placeholder="Proje kodu, başlık veya araştırma alanı ara..."
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            className="search-input"
-          />
-
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as ProjectStatus | '')}
-            className="status-select"
-          >
-            <option value="">Tüm Durumlar</option>
-            <option value="active">Aktif Yürütülüyor</option>
-            <option value="planning">Planlama</option>
-            <option value="on_hold">Askıda</option>
-            <option value="completed">Tamamlandı</option>
-            <option value="archived">Arşivlendi</option>
-          </select>
-        </div>
-      </div>
-
-      {errorMessage && (
-        <div className="error-banner" role="alert">
-          {errorMessage}
-        </div>
-      )}
-
-      {loadingProjects ? (
-        <div className="empty-state">Projeler yükleniyor...</div>
-      ) : projects.length === 0 ? (
-        <div className="empty-state">
-          Bu laboratuvar bağlamında veya filtrede erişim yetkiniz olan proje bulunamadı.
-        </div>
-      ) : (
-        <div className="project-grid">
-          {projects.map((project) => (
-            <article key={project.id} className="project-card">
-              <div className="project-card-top">
-                <span className="project-code">{project.code}</span>
-                <div className="project-badges">
-                  <span className={`badge status-${project.status}`}>
-                    {STATUS_LABELS[project.status]}
-                  </span>
-                  <span className={`badge access-${project.accessLevel}`}>
-                    {project.accessLevel === 'restricted'
-                      ? 'Kısıtlı Proje Ekibi'
-                      : 'Laboratuvar Geneli'}
-                  </span>
-                </div>
-              </div>
-
-              <h4 className="project-title">{project.title}</h4>
-              {project.summary && (
-                <p className="project-summary">{project.summary}</p>
-              )}
-
-              <dl className="project-meta-grid">
-                <div>
-                  <dt>Hedef Tür / Konu</dt>
-                  <dd>{project.cropSpecies ?? 'Belirtilmedi'}</dd>
-                </div>
-                <div>
-                  <dt>Araştırma Alanı</dt>
-                  <dd>{project.researchArea}</dd>
-                </div>
-                <div>
-                  <dt>Proje Yürütücüsü (PI)</dt>
-                  <dd>{project.leadResearcher.fullName}</dd>
-                </div>
-                <div>
-                  <dt>Takvim</dt>
-                  <dd>
-                    {project.startDate ?? '—'} → {project.targetEndDate ?? '—'}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="project-card-footer">
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => handleViewProjectExperiments(project.id)}
-                >
-                  Proje Deneylerini Görüntüle →
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  onClick={() => handleViewProjectSamples(project.id)}
-                >
-                  Proje Numunelerini Görüntüle →
-                </button>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  aria-expanded={expandedDisciplinesProjectId === project.id}
-                  onClick={() =>
-                    setExpandedDisciplinesProjectId((prev) =>
-                      prev === project.id ? undefined : project.id
-                    )
-                  }
-                >
-                  {expandedDisciplinesProjectId === project.id
-                    ? 'Disiplinleri Gizle'
-                    : 'Disiplinler'}
-                </button>
-              </div>
-              {expandedDisciplinesProjectId === project.id && (
-                <DisciplineAssignmentPanel
-                  entityType="project"
-                  entityId={project.id}
-                  entityLabel={project.title}
-                  activeLabDisciplines={labRegistry?.disciplines ?? []}
-                  canEdit={
-                    session.activeLab.role === 'lab_admin' ||
-                    session.activeLab.role === 'principal_investigator'
-                  }
-                />
-              )}
-            </article>
-          ))}
-        </div>
-      )}
-    </section>
+    <ProjectsSection
+      session={session}
+      projects={projects}
+      loadingProjects={loadingProjects}
+      errorMessage={errorMessage}
+      statusFilter={statusFilter}
+      searchText={searchText}
+      activeLabDisciplines={labRegistry?.disciplines ?? []}
+      expandedDisciplinesProjectId={expandedDisciplinesProjectId}
+      onStatusFilterChange={setStatusFilter}
+      onSearchTextChange={setSearchText}
+      onToggleDisciplines={(projectId) =>
+        setExpandedDisciplinesProjectId((prev) => (prev === projectId ? undefined : projectId))
+      }
+      onViewProjectExperiments={handleViewProjectExperiments}
+      onViewProjectSamples={handleViewProjectSamples}
+      onProjectSaved={handleProjectSaved}
+    />
   );
 
   const activeModule = visibleModules.find((m) => m.tabKey === activeTab) ?? visibleModules[0];

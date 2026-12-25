@@ -24,3 +24,28 @@ export interface ProjectSummaryItem {
   myProjectRole: ProjectMemberRole | null;
   updatedAt: string;
 }
+
+export interface CreateProjectInput {
+  code: string;
+  title: string;
+  summary?: string | null | undefined;
+  cropSpecies?: string | null | undefined;
+  researchArea: string;
+  status?: ProjectStatus | undefined;
+  accessLevel?: ProjectAccessLevel | undefined;
+  leadResearcherId?: string | undefined;
+  startDate?: string | null | undefined;
+  targetEndDate?: string | null | undefined;
+}
+
+export interface UpdateProjectInput {
+  title?: string | undefined;
+  summary?: string | null | undefined;
+  cropSpecies?: string | null | undefined;
+  researchArea?: string | undefined;
+  status?: ProjectStatus | undefined;
+  accessLevel?: ProjectAccessLevel | undefined;
+  leadResearcherId?: string | undefined;
+  startDate?: string | null | undefined;
+  targetEndDate?: string | null | undefined;
+}

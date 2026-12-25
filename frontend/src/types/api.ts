@@ -75,6 +75,35 @@ export interface ProjectsListResponse {
   projects: ProjectSummaryItem[];
 }
 
+export interface CreateProjectRequest {
+  code: string;
+  title: string;
+  summary?: string | null;
+  cropSpecies?: string | null;
+  researchArea: string;
+  status?: ProjectStatus;
+  accessLevel?: ProjectAccessLevel;
+  leadResearcherId?: string;
+  startDate?: string | null;
+  targetEndDate?: string | null;
+}
+
+export interface UpdateProjectRequest {
+  title?: string;
+  summary?: string | null;
+  cropSpecies?: string | null;
+  researchArea?: string;
+  status?: ProjectStatus;
+  accessLevel?: ProjectAccessLevel;
+  leadResearcherId?: string;
+  startDate?: string | null;
+  targetEndDate?: string | null;
+}
+
+export interface ProjectMutationResponse {
+  project: ProjectSummaryItem;
+}
+
 export type SampleStatus =
   | 'registered'
   | 'in_analysis'

@@ -309,19 +309,21 @@ i[lang='la'] {
 .ui-select,
 .ui-textarea {
   width: 100%;
-  padding: 0.45rem 0.65rem;
+  min-height: 36px;
+  padding: 7px 10px;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  border-radius: 6px;
   background: var(--bg-surface);
   color: var(--text-primary);
   font-family: inherit;
   font-size: var(--text-sm);
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .ui-input-sm,
 .ui-select-sm {
-  padding: 0.3rem 0.5rem;
+  min-height: 34px;
+  padding: 5px 10px;
   font-size: var(--text-xs);
 }
 
@@ -1882,7 +1884,7 @@ button.metric-card.active,
 
 .project-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(500px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
   gap: 1rem;
 }
 
@@ -2327,18 +2329,18 @@ button.metric-card.active,
 /* Experiment Management Styles */
 .detail-subtabs {
   display: flex;
-  gap: 0.25rem;
-  padding: 0 1.4rem;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.25rem;
+  padding: 0.2rem 1.25rem 0;
   border-bottom: 1px solid var(--border-default);
   background: var(--bg-subtle);
-  overflow-x: auto;
 }
 
 .detail-subtab-btn {
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
-  padding: 0.7rem 0.95rem;
+  padding: 0.58rem 0.82rem;
   font-family: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
@@ -2472,7 +2474,7 @@ button.metric-card.active,
 
 .eln-filter-bar {
   display: grid;
-  grid-template-columns: minmax(210px, 1.8fr) repeat(4, minmax(120px, 1fr)) repeat(2, minmax(128px, 0.9fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0.55rem;
   align-items: center;
   margin-bottom: var(--space-4);
@@ -2480,7 +2482,7 @@ button.metric-card.active,
 
 .eln-protocol-filter-bar {
   display: grid;
-  grid-template-columns: minmax(240px, 2fr) repeat(2, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 0.55rem;
   align-items: center;
   margin-bottom: var(--space-4);
@@ -2490,14 +2492,15 @@ button.metric-card.active,
 .eln-filter-bar select,
 .eln-protocol-filter-bar input,
 .eln-protocol-filter-bar select {
-  height: 34px;
+  min-height: 36px;
   border-radius: 6px;
-  padding: 0 0.65rem;
+  padding: 7px 10px;
   background: var(--bg-surface);
   border: 1px solid var(--border-default);
   color: var(--text-primary);
   font-size: var(--text-sm);
   min-width: 0;
+  width: 100%;
 }
 
 [data-theme='dark'] .eln-filter-bar input[type='date'],
@@ -2735,9 +2738,284 @@ button.metric-card.active,
   border-top: 1px solid var(--border-default);
   background: var(--bg-surface);
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   Global Base Form Controls, Drawers, Modals & Dual-Theme Hygiene
+   ============================================================================ */
+
+.modal-card,
+.modal-content {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-lg);
+  width: 100%;
+  max-width: 620px;
+  max-height: 90vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-shadow: var(--shadow-lg);
+  padding: 1.35rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  color: var(--text-primary);
+}
+
+.modal-card > h3,
+.modal-content > h3 {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.modal-card .modal-header,
+.modal-content .modal-header {
+  padding: 0 0 0.85rem;
+}
+
+.modal-card form > *,
+.modal-content form > * {
+  min-width: 0;
+}
+
+.dashboard-main input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.dashboard-main select,
+.dashboard-main textarea,
+.ui-drawer-body input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.ui-drawer-body select,
+.ui-drawer-body textarea,
+.modal-body input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-body select,
+.modal-body textarea,
+.modal-panel input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-panel select,
+.modal-panel textarea,
+.modal-card input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-card select,
+.modal-card textarea,
+.modal-content input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-content select,
+.modal-content textarea {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-default);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.35;
+  max-width: 100%;
+  min-width: 0;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.dashboard-main textarea,
+.ui-drawer-body textarea,
+.modal-body textarea,
+.modal-panel textarea,
+.modal-card textarea,
+.modal-content textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.ui-drawer-body input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.ui-drawer-body select,
+.ui-drawer-body textarea,
+.modal-body input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-body select,
+.modal-body textarea,
+.modal-panel input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-panel select,
+.modal-panel textarea,
+.modal-card input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-card select,
+.modal-card textarea,
+.modal-content input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']):not(.ui-cell-input),
+.modal-content select,
+.modal-content textarea,
+.field-group input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']),
+.field-group select,
+.field-group textarea,
+.form-group input:not([type='checkbox']):not([type='radio']):not([type='hidden']):not([type='file']):not([type='range']):not([type='color']):not([type='submit']):not([type='button']),
+.form-group select,
+.form-group textarea {
+  width: 100%;
+}
+
+.dashboard-main input:disabled,
+.dashboard-main select:disabled,
+.dashboard-main textarea:disabled,
+.ui-drawer-body input:disabled,
+.ui-drawer-body select:disabled,
+.ui-drawer-body textarea:disabled,
+.modal-panel input:disabled,
+.modal-panel select:disabled,
+.modal-panel textarea:disabled,
+.modal-card input:disabled,
+.modal-card select:disabled,
+.modal-card textarea:disabled {
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+[data-theme='dark'] input,
+[data-theme='dark'] select,
+[data-theme='dark'] textarea {
+  color-scheme: dark;
+}
+
+.field-group,
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field-group > label,
+.form-group > label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.dashboard-main label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])),
+.dashboard-main label:has(> select),
+.dashboard-main label:has(> textarea),
+.ui-drawer-body label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])),
+.ui-drawer-body label:has(> select),
+.ui-drawer-body label:has(> textarea),
+.modal-body label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])),
+.modal-body label:has(> select),
+.modal-body label:has(> textarea),
+.modal-panel label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])),
+.modal-panel label:has(> select),
+.modal-panel label:has(> textarea),
+.modal-card label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])),
+.modal-card label:has(> select),
+.modal-card label:has(> textarea),
+.modal-content label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])),
+.modal-content label:has(> select),
+.modal-content label:has(> textarea) {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.3;
+}
+
+.dashboard-main label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])) > input,
+.dashboard-main label:has(> select) > select,
+.dashboard-main label:has(> textarea) > textarea,
+.ui-drawer-body label:has(> input:not([type='checkbox']):not([type='radio']):not([type='hidden'])) > input,
+.ui-drawer-body label:has(> select) > select,
+.ui-drawer-body label:has(> textarea) > textarea {
+  width: 100%;
+}
+
+label:has(> input[type='checkbox']),
+label:has(> input[type='radio']) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.form-grid > * {
+  min-width: 0;
+}
+
+.form-grid > .full-width,
+.form-grid > .ui-detail-span-full,
+.form-grid > .alert-banner,
+.form-grid > .error-banner,
+.form-grid > .field-group:has(> textarea),
+.form-grid > .form-group:has(> textarea),
+.form-grid > label:has(> textarea) {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 640px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.simple-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: var(--text-sm);
+  color: var(--text-primary);
+}
+
+.alert-banner {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+}
+
+.alert-banner.alert-info {
+  background: var(--status-info-bg);
+  border-color: var(--status-info-border);
+  color: var(--status-info-text);
+}
+
+.empty-state-cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.empty-state-message {
+  margin: 0;
+  font-size: var(--text-base);
+  color: var(--text-secondary);
+}
+
+.project-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
 }
 
 /* ============================================================================

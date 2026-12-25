@@ -71,7 +71,10 @@ import type {
   InventoryMaterialType,
   LinkSampleToExperimentPayload,
   ProjectStatus,
+  ProjectMutationResponse,
   ProjectsListResponse,
+  CreateProjectRequest,
+  UpdateProjectRequest,
   ProtocolDetailItem,
   ProtocolsListResponse,
   RecordStockMovementPayload,
@@ -222,6 +225,25 @@ export async function fetchProjects(params?: {
   }
   const qs = searchParams.toString();
   return apiRequest<ProjectsListResponse>(qs ? `/projects?${qs}` : '/projects');
+}
+
+export async function createProjectApi(
+  payload: CreateProjectRequest
+): Promise<ProjectMutationResponse> {
+  return apiRequest<ProjectMutationResponse>('/projects', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateProjectApi(
+  projectId: string,
+  payload: UpdateProjectRequest
+): Promise<ProjectMutationResponse> {
+  return apiRequest<ProjectMutationResponse>(`/projects/${encodeURIComponent(projectId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
 }
 
 export async function fetchSamples(params?: {

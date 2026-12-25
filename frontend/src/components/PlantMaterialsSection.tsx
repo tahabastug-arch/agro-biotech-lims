@@ -656,18 +656,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '1rem' }}>
-            <span className="muted">Toplam {total} kayıt</span>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <button type="button" className="secondary-btn" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                Önceki
-              </button>
-              <span style={{ alignSelf: 'center' }}>Sayfa {page}</span>
-              <button type="button" className="secondary-btn" disabled={page * pageSize >= total} onClick={() => setPage((p) => p + 1)}>
-                Sonraki
-              </button>
+          {total > pageSize && (
+            <div className="pagination-bar" style={{ marginTop: '1rem' }}>
+              <span className="muted-text">Toplam {total} kayıt</span>
+              <div className="pagination-controls">
+                <button type="button" className="secondary-btn btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+                  Önceki
+                </button>
+                <span className="muted-text">Sayfa {page} / {Math.max(1, Math.ceil(total / pageSize))}</span>
+                <button type="button" className="secondary-btn btn-sm" disabled={page * pageSize >= total} onClick={() => setPage((p) => p + 1)}>
+                  Sonraki
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       )}
 
@@ -1828,12 +1830,12 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
           <div className="modal-card" style={{ maxWidth: '640px', width: '95%' }}>
             <h3>Yeni Bitkisel Genetik Materyal</h3>
             {error && <div className="error-banner" role="alert">{error}</div>}
-            <form onSubmit={handleCreateMaterial} style={{ display: 'grid', gap: '0.6rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '0.5rem' }}>
+            <form onSubmit={handleCreateMaterial} style={{ display: 'grid', gap: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: '0.6rem' }}>
                 <input type="text" required placeholder="Materyal Kodu (örn. KH570)" value={newCode} onChange={(e) => setNewCode(e.target.value)} />
                 <input type="text" required placeholder="Materyal Adı" value={newName} onChange={(e) => setNewName(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <select value={newType} onChange={(e) => setNewType(e.target.value)}>
                   {Object.entries(MATERIAL_TYPE_LABELS).map(([k, v]) => (
                     <option key={k} value={k}>{v}</option>
@@ -1846,20 +1848,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   <input type="text" placeholder="Bilimsel Ad (örn. Zea mays L.)" value={newScientificName} onChange={(e) => setNewScientificName(e.target.value)} />
                 )}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <input type="text" placeholder="Cins" value={newGenus} onChange={(e) => setNewGenus(e.target.value)} />
                 <input type="text" placeholder="Tür" value={newSpecies} onChange={(e) => setNewSpecies(e.target.value)} />
                 <input type="text" placeholder="Çeşit / Hat" value={newCultivar} onChange={(e) => setNewCultivar(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <input type="text" placeholder="Genotip" value={newGenotype} onChange={(e) => setNewGenotype(e.target.value)} />
                 <input type="text" placeholder="Ploidi (örn. 2n = 2x)" value={newPloidy} onChange={(e) => setNewPloidy(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <input type="text" placeholder="Genetik Kaynak" value={newSource} onChange={(e) => setNewSource(e.target.value)} />
                 <input type="text" placeholder="Temin Edilen Kurum / Kişi" value={newProvider} onChange={(e) => setNewProvider(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <select value={newProjectId} onChange={(e) => setNewProjectId(e.target.value)}>
                   <option value="">Proje (opsiyonel)</option>
                   {projects.map((p) => (

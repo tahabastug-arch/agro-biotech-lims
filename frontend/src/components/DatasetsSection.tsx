@@ -943,30 +943,32 @@ export function DatasetsSection({
       </div>
 
       {/* Pagination */}
-      <div className="pagination-bar">
-        <span>Toplam {total} veri seti</span>
-        <div className="pagination-controls">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="btn-secondary btn-sm"
-          >
-            Önceki
-          </button>
-          <span>
-            Sayfa {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="btn-secondary btn-sm"
-          >
-            Sonraki
-          </button>
+      {total > 0 && totalPages > 1 && (
+        <div className="pagination-bar">
+          <span>Toplam {total} veri seti</span>
+          <div className="pagination-controls">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="btn-secondary btn-sm"
+            >
+              Önceki
+            </button>
+            <span>
+              Sayfa {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="btn-secondary btn-sm"
+            >
+              Sonraki
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Dataset Detail Modal (Wide Observation Matrix Editor) */}
       {detailDataset && (
@@ -1353,35 +1355,37 @@ export function DatasetsSection({
 
                 <div className="pagination-bar">
                   <span>Boş hücre = ölçülmemiş (eksik); sıfır değeri için &quot;0&quot; girin.</span>
-                  <div className="pagination-controls">
-                    <button
-                      type="button"
-                      disabled={obsPage <= 1}
-                      onClick={() => {
-                        const next = Math.max(1, obsPage - 1);
-                        setObsPage(next);
-                        void loadObservations(detailDataset.id, next);
-                      }}
-                      className="btn-secondary btn-sm"
-                    >
-                      Önceki
-                    </button>
-                    <span>
-                      Sayfa {obsPage} / {obsTotalPages}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={obsPage >= obsTotalPages}
-                      onClick={() => {
-                        const next = Math.min(obsTotalPages, obsPage + 1);
-                        setObsPage(next);
-                        void loadObservations(detailDataset.id, next);
-                      }}
-                      className="btn-secondary btn-sm"
-                    >
-                      Sonraki
-                    </button>
-                  </div>
+                  {obsTotalPages > 1 && (
+                    <div className="pagination-controls">
+                      <button
+                        type="button"
+                        disabled={obsPage <= 1}
+                        onClick={() => {
+                          const next = Math.max(1, obsPage - 1);
+                          setObsPage(next);
+                          void loadObservations(detailDataset.id, next);
+                        }}
+                        className="btn-secondary btn-sm"
+                      >
+                        Önceki
+                      </button>
+                      <span>
+                        Sayfa {obsPage} / {obsTotalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={obsPage >= obsTotalPages}
+                        onClick={() => {
+                          const next = Math.min(obsTotalPages, obsPage + 1);
+                          setObsPage(next);
+                          void loadObservations(detailDataset.id, next);
+                        }}
+                        className="btn-secondary btn-sm"
+                      >
+                        Sonraki
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}

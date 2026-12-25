@@ -2,7 +2,7 @@
   <img src="https://lims.tahabastug.com/assets/og-card.png" alt="Agro-Biotech LIMS — GNU AGPL-3.0" width="100%" />
 </p>
 
-# Agro-Biotech LIMS (Sürüm 1.0.0-rc.6)
+# Agro-Biotech LIMS (Sürüm 1.0.0-rc.7)
 
 **Lisans:** GNU Affero General Public License v3.0 (`AGPL-3.0-only`) — [LICENSE](./LICENSE) · [THIRD_PARTY_NOTICES.txt](./THIRD_PARTY_NOTICES.txt)  
 **Kaynak Kod & Sürümler:** [github.com/tahabastug-arch/agro-biotech-lims](https://github.com/tahabastug-arch/agro-biotech-lims) · [GitHub Releases](https://github.com/tahabastug-arch/agro-biotech-lims/releases)  

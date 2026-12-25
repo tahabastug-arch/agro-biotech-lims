@@ -61,7 +61,7 @@ export const LoginView: React.FC<LoginViewProps> = ({
         <div className="login-topbar-brand">
           <span className="topbar-brand-dot" aria-hidden="true" />
           <span className="login-topbar-name">AGRO-BIOTECH LIMS</span>
-          <span className="login-topbar-version mono-code">v1.0.0-rc.6</span>
+          <span className="login-topbar-version mono-code">v1.0.0-rc.7</span>
         </div>
 
         <button

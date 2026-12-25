@@ -1,6 +1,6 @@
 # Agro-Biotech LIMS — Yönetici ve Kurulum El Kitabı
 
-**Sürüm:** `1.0.0-rc.6`  
+**Sürüm:** `1.0.0-rc.7`  
 **Lisans:** GNU Affero General Public License v3.0 (`AGPL-3.0-only`)  
 **Kaynak Kod & Sürümler:** https://github.com/tahabastug-arch/agro-biotech-lims · https://github.com/tahabastug-arch/agro-biotech-lims/releases  
 **Canlı Vitrin:** https://lims.tahabastug.com  
@@ -34,7 +34,7 @@ Tek laboratuvarlı veya tek iş istasyonu merkezli kurulumlar için sıfır hari
 
 ## 2. macOS `.dmg` Kurulumu ve İlk Açılış
 
-1. Size teslim edilen `Agro-Biotech-LIMS-1.0.0-rc.6-arm64.dmg` dosyasını çift tıklayarak açın.
+1. Size teslim edilen `Agro-Biotech-LIMS-1.0.0-rc.7-arm64.dmg` dosyasını çift tıklayarak açın.
 2. Açılan pencerede **Agro-Biotech LIMS.app** simgesini **Applications** (`/Applications`) klasörüne sürükleyin.
 3. `.dmg` disk görüntüsünü çıkarın ve uygulamayı `/Applications/Agro-Biotech LIMS.app` üzerinden başlatın.
 

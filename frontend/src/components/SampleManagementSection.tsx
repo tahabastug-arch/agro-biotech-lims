@@ -907,24 +907,28 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 <option value={50}>50</option>
               </select>
 
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={pagination.page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                ← Önceki
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={pagination.page >= pagination.totalPages}
-                onClick={() =>
-                  setPage((p) => Math.min(pagination.totalPages, p + 1))
-                }
-              >
-                Sonraki →
-              </button>
+              {pagination.totalPages > 1 && (
+                <>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={pagination.page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    ← Önceki
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={pagination.page >= pagination.totalPages}
+                    onClick={() =>
+                      setPage((p) => Math.min(pagination.totalPages, p + 1))
+                    }
+                  >
+                    Sonraki →
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </>

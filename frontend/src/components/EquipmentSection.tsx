@@ -1000,30 +1000,32 @@ export function EquipmentSection({
       </div>
 
       {/* Pagination */}
-      <div className="pagination-bar">
-        <span>Toplam {total} cihaz</span>
-        <div className="pagination-controls">
-          <button
-            type="button"
-            disabled={page <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="btn-secondary btn-sm"
-          >
-            Önceki
-          </button>
-          <span>
-            Sayfa {page} / {totalPages}
-          </span>
-          <button
-            type="button"
-            disabled={page >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="btn-secondary btn-sm"
-          >
-            Sonraki
-          </button>
+      {total > 0 && totalPages > 1 && (
+        <div className="pagination-bar">
+          <span>Toplam {total} cihaz</span>
+          <div className="pagination-controls">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="btn-secondary btn-sm"
+            >
+              Önceki
+            </button>
+            <span>
+              Sayfa {page} / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="btn-secondary btn-sm"
+            >
+              Sonraki
+            </button>
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Equipment Detail Drawer */}
       {detailEquipment && (

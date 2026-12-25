@@ -964,7 +964,7 @@ async function executeBackupInternal(
         backupFormat,
         backupId,
         createdAt,
-        appVersion: process.env.npm_package_version ?? '1.0.0-rc.6',
+        appVersion: process.env.npm_package_version ?? '1.0.0-rc.7',
         pgVersion: readSnapshot.pgVersion,
         latestMigrationVersion: latestMigration,
         externalTargetConfigured: externalConfigured,
