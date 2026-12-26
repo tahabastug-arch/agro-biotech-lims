@@ -11,6 +11,13 @@ export type StoredFileEntityType =
   | 'analysis'
   | 'quality_event'
   | 'controlled_document'
+  | 'worklist'
+  | 'dataset'
+  | 'analytical_run'
+  | 'instrument_import'
+  | 'scheduled_report'
+  | 'molecular_plasmid'
+  | 'molecular_construct'
   | 'system'
   | 'other';
 
@@ -63,7 +70,9 @@ export type BackgroundJobType =
   | 'file_integrity_check'
   | 'expired_invitations_cleanup'
   | 'notification_dispatch'
-  | 'retention_policy_check';
+  | 'retention_policy_check'
+  | 'webhook_delivery'
+  | 'scheduled_job';
 
 export type BackgroundJobStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
 

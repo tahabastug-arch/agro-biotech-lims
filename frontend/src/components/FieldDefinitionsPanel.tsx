@@ -8,6 +8,8 @@ import {
   fetchUnitsApi,
   updateFieldDefinitionApi,
 } from '../api/client.js';
+import { useI18n } from '../i18n/index.js';
+import type { trAdmin } from '../i18n/locales/tr/admin.js';
 import type {
   FieldDataType,
   FieldDefinitionItem,
@@ -22,25 +24,26 @@ interface FieldDefinitionsPanelProps {
   labId: string;
 }
 
-const ENTITY_LABELS: Record<FieldEntityType, string> = {
-  sample: 'Numune (sample)',
-  experiment: 'Deney (experiment)',
-  plant_material: 'Bitkisel Materyal (plant_material)',
-  dataset: 'Bilimsel Veri Seti (dataset)',
+const ENTITY_LABEL_KEYS: Record<FieldEntityType, keyof typeof trAdmin> = {
+  sample: 'admin.fields.entity.sample',
+  experiment: 'admin.fields.entity.experiment',
+  plant_material: 'admin.fields.entity.plant_material',
+  dataset: 'admin.fields.entity.dataset',
 };
 
-const DATA_TYPE_LABELS: Record<FieldDataType, string> = {
-  text: 'Metin (text)',
-  integer: 'Tam Sayı (integer)',
-  decimal: 'Ondalıklı Sayı (decimal)',
-  boolean: 'Evet / Hayır (boolean)',
-  date: 'Tarih (date)',
-  datetime: 'Tarih & Saat (datetime)',
-  enum: 'Tekli Seçim (enum)',
-  multi_select: 'Çoklu Seçim (multi_select)',
+const DATA_TYPE_LABEL_KEYS: Record<FieldDataType, keyof typeof trAdmin> = {
+  text: 'admin.fields.dataType.text',
+  integer: 'admin.fields.dataType.integer',
+  decimal: 'admin.fields.dataType.decimal',
+  boolean: 'admin.fields.dataType.boolean',
+  date: 'admin.fields.dataType.date',
+  datetime: 'admin.fields.dataType.datetime',
+  enum: 'admin.fields.dataType.enum',
+  multi_select: 'admin.fields.dataType.multi_select',
 };
 
 export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ labId }) => {
+  const { t } = useI18n();
   const [fields, setFields] = useState<FieldDefinitionItem[]>([]);
   const [dimensions, setDimensions] = useState<UnitDimensionItem[]>([]);
   const [units, setUnits] = useState<UnitDefinitionItem[]>([]);
@@ -79,7 +82,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
       setDimensions(dimsRes.dimensions);
       setUnits(unitsRes.units);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Alanlar ve birimler yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('admin.fields.error.load'));
     } finally {
       setLoading(false);
     }
@@ -116,10 +119,10 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
       setFieldKey('');
       setDisplayName('');
       setAllowedValuesRaw('');
-      setNotice('Yeni tipli kullanıcı alanı oluşturuldu.');
+      setNotice(t('admin.fields.notice.created'));
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Alan oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('admin.fields.error.create'));
     }
   };
 
@@ -128,10 +131,10 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
     setNotice(null);
     try {
       await archiveFieldDefinitionApi(id);
-      setNotice('Alan arşivlendi; geçmiş değerler korundu.');
+      setNotice(t('admin.fields.notice.archived'));
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Alan arşivlenemedi.');
+      setError(err instanceof Error ? err.message : t('admin.fields.error.archive'));
     }
   };
 
@@ -141,7 +144,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
       await updateFieldDefinitionApi(field.id, { sortOrder: Math.max(0, field.sortOrder + delta) });
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sıralama güncellenemedi.');
+      setError(err instanceof Error ? err.message : t('admin.fields.error.sort'));
     }
   };
 
@@ -156,12 +159,12 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
       });
       setConvResult(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Birim dönüşümü başarısız.');
+      setError(err instanceof Error ? err.message : t('admin.fields.error.convert'));
     }
   };
 
   if (loading) {
-    return <div className="empty-state">Özel alanlar ve birim kataloğu yükleniyor...</div>;
+    return <div className="empty-state">{t('admin.fields.loading')}</div>;
   }
 
   return (
@@ -174,47 +177,47 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
       )}
 
       <section className="card">
-        <h4>Yeni Tipli Kullanıcı Alanı Tanımla</h4>
+        <h4>{t('admin.fields.createTitle')}</h4>
         <form onSubmit={(e) => void handleCreateField(e)} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '0.75rem' }}>
           <label>
-            Kayıt Türü
+            {t('admin.fields.label.entityType')}
             <select value={entityType} onChange={(e) => setEntityType(e.target.value as FieldEntityType)}>
-              {Object.entries(ENTITY_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              {(Object.entries(ENTITY_LABEL_KEYS) as Array<[FieldEntityType, keyof typeof trAdmin]>).map(([k, key]) => (
+                <option key={k} value={k}>{t(key)}</option>
               ))}
             </select>
           </label>
           <label>
-            Alan Anahtarı (snake_case)
-            <input value={fieldKey} onChange={(e) => setFieldKey(e.target.value)} placeholder="ornek_alan_key" required />
+            {t('admin.fields.label.fieldKey')}
+            <input value={fieldKey} onChange={(e) => setFieldKey(e.target.value)} placeholder={t('admin.fields.placeholder.fieldKey')} required />
           </label>
           <label>
-            Görünen Ad
-            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder="Dalga Boyu" required />
+            {t('admin.fields.label.displayName')}
+            <input value={displayName} onChange={(e) => setDisplayName(e.target.value)} placeholder={t('admin.fields.placeholder.displayName')} required />
           </label>
           <label>
-            Veri Tipi
+            {t('admin.fields.label.dataType')}
             <select value={dataType} onChange={(e) => setDataType(e.target.value as FieldDataType)}>
-              {Object.entries(DATA_TYPE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              {(Object.entries(DATA_TYPE_LABEL_KEYS) as Array<[FieldDataType, keyof typeof trAdmin]>).map(([k, key]) => (
+                <option key={k} value={k}>{t(key)}</option>
               ))}
             </select>
           </label>
           <label>
-            Sıra (sortOrder)
+            {t('admin.fields.label.sortOrder')}
             <input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} />
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
             <input type="checkbox" checked={isRequired} onChange={(e) => setIsRequired(e.target.checked)} />
-            Zorunlu Alan
+            {t('admin.fields.label.required')}
           </label>
 
           {(dataType === 'decimal' || dataType === 'integer') && (
             <>
               <label>
-                Birim Boyutu (Opsiyonel)
+                {t('admin.fields.label.unitDimension')}
                 <select value={unitDimensionId} onChange={(e) => { setUnitDimensionId(e.target.value); setDefaultUnitId(null); }}>
-                  <option value="">Birimsiz</option>
+                  <option value="">{t('admin.fields.option.unitless')}</option>
                   {dimensions.map((d) => (
                     <option key={d.id} value={d.id}>{d.displayName} ({d.dimensionKey})</option>
                   ))}
@@ -222,7 +225,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
               </label>
               {unitDimensionId && (
                 <div>
-                  <span>Varsayılan Birim</span>
+                  <span>{t('admin.fields.label.defaultUnit')}</span>
                   <UnitSelector
                     dimensionId={unitDimensionId}
                     units={units}
@@ -237,19 +240,19 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
 
           {(dataType === 'enum' || dataType === 'multi_select') && (
             <label style={{ gridColumn: '1 / -1' }}>
-              İzin Verilen Seçenekler (virgülle ayırın)
-              <input value={allowedValuesRaw} onChange={(e) => setAllowedValuesRaw(e.target.value)} placeholder="Seçenek A, Seçenek B" required />
+              {t('admin.fields.label.allowedValues')}
+              <input value={allowedValuesRaw} onChange={(e) => setAllowedValuesRaw(e.target.value)} placeholder={t('admin.fields.placeholder.allowedValues')} required />
             </label>
           )}
 
           <div style={{ gridColumn: '1 / -1' }}>
-            <button type="submit" className="primary-btn">Alanı Tanımla</button>
+            <button type="submit" className="primary-btn">{t('admin.fields.defineBtn')}</button>
           </div>
         </form>
       </section>
 
       <section className="card">
-        <h4>Tanımlı Kullanıcı Alanları ({fields.length})</h4>
+        <h4>{t('admin.fields.listTitle', { count: fields.length })}</h4>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.75rem' }}>
           {fields.map((f) => (
             <div key={f.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.7rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -257,19 +260,19 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
                 <strong>{f.displayName}</strong> <code>{f.fieldKey}</code>{' '}
                 <span className="badge">{f.entityType}</span>{' '}
                 <span className="badge">{f.dataType}</span>{' '}
-                {f.isRequired && <span className="badge">Zorunlu</span>}{' '}
-                {!f.isActive && <span className="badge">Arşivlendi</span>}
+                {f.isRequired && <span className="badge">{t('admin.fields.badge.required')}</span>}{' '}
+                {!f.isActive && <span className="badge">{t('admin.fields.badge.archived')}</span>}
                 <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
-                  Sıra: {f.sortOrder} • Sürüm: v{f.version}
-                  {f.unitDimensionKey ? ` • Boyut: ${f.unitDimensionKey}` : ''}
+                  {t('admin.fields.meta.orderVersion', { sortOrder: f.sortOrder, version: f.version })}
+                  {f.unitDimensionKey ? t('admin.fields.meta.dimension', { dimensionKey: f.unitDimensionKey }) : ''}
                   {f.defaultUnitSymbol ? ` (${f.defaultUnitSymbol})` : ''}
                 </div>
               </div>
               {f.labId && f.isActive && (
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
-                  <button type="button" className="secondary-btn" onClick={() => void handleMoveSort(f, -10)}>Yukarı</button>
-                  <button type="button" className="secondary-btn" onClick={() => void handleMoveSort(f, 10)}>Aşağı</button>
-                  <button type="button" className="secondary-btn" onClick={() => void handleArchive(f.id)}>Arşivle</button>
+                  <button type="button" className="secondary-btn" onClick={() => void handleMoveSort(f, -10)}>{t('admin.fields.btn.moveUp')}</button>
+                  <button type="button" className="secondary-btn" onClick={() => void handleMoveSort(f, 10)}>{t('admin.fields.btn.moveDown')}</button>
+                  <button type="button" className="secondary-btn" onClick={() => void handleArchive(f.id)}>{t('admin.fields.btn.archive')}</button>
                 </div>
               )}
             </div>
@@ -278,7 +281,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
       </section>
 
       <section className="card">
-        <h4>Bilimsel Birim Dönüştürücü ({dimensions.length} Boyut)</h4>
+        <h4>{t('admin.fields.converterTitle', { count: dimensions.length })}</h4>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '0.5rem' }}>
           <select value={convDimKey} onChange={(e) => { setConvDimKey(e.target.value); setConvFromId(null); setConvToId(null); setConvResult(null); }}>
             {dimensions.map((d) => (
@@ -289,13 +292,15 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
           <UnitSelector dimensionKey={convDimKey} units={units} value={convFromId} onChange={setConvFromId} searchable />
           <span>→</span>
           <UnitSelector dimensionKey={convDimKey} units={units} value={convToId} onChange={setConvToId} searchable />
-          <button type="button" className="primary-btn" onClick={() => void handleConvert()}>Dönüştür</button>
+          <button type="button" className="primary-btn" onClick={() => void handleConvert()}>{t('admin.fields.convertBtn')}</button>
         </div>
         {convResult && (
           <div style={{ marginTop: '0.6rem', fontSize: '0.92rem' }}>
             <strong>{convResult.originalValue} {convResult.fromUnit.symbol}</strong> ={' '}
             <strong>{convResult.convertedValue} {convResult.toUnit.symbol}</strong>{' '}
-            <span style={{ color: 'var(--text-secondary)' }}>(Temel birim: {convResult.baseValue})</span>
+            <span style={{ color: 'var(--text-secondary)' }}>
+              {t('admin.fields.baseUnitResult', { baseValue: convResult.baseValue })}
+            </span>
           </div>
         )}
       </section>

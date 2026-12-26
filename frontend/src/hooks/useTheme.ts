@@ -71,17 +71,23 @@ export function useTheme(): {
   }, [theme]);
 
   const setTheme = useCallback((next: ThemeMode) => {
+    applyThemeToDocument(next);
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage?.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write errors
+      }
+    }
     setThemeState(next);
     notifyThemeSubscribers(next);
   }, []);
 
   const toggleTheme = useCallback(() => {
-    setThemeState((prev) => {
-      const next = prev === 'light' ? 'dark' : 'light';
-      notifyThemeSubscribers(next);
-      return next;
-    });
-  }, []);
+    const current = readStoredTheme();
+    const next: ThemeMode = current === 'light' ? 'dark' : 'light';
+    setTheme(next);
+  }, [setTheme]);
 
   return { theme, setTheme, toggleTheme };
 }

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { formatScientificText } from '../utils/formatScientificText.js';
+import { ExperimentSpatialMapPanel } from './ExperimentSpatialMapPanel.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
 import {
   archiveExperiment,
@@ -8,6 +10,7 @@ import {
   createExperimentGroupApi,
   createExperimentReplicateApi,
   deleteExperimentGroupApi,
+  downloadExperimentSummaryPdfApi,
   fetchElnEntries,
   fetchExperimentById,
   fetchExperiments,
@@ -19,6 +22,7 @@ import {
   listEquipmentUsageLogsApi,
   listStockMovementsApi,
   saveEntityFieldValuesApi,
+  triggerBrowserDownload,
   unlinkSampleFromExperimentApi,
   updateExperiment,
   updateExperimentGroupApi,
@@ -65,66 +69,66 @@ interface ExperimentManagementSectionProps {
   onNavigateToAnalysis?: (analysisId: string) => void;
 }
 
-export const EXPERIMENT_TYPE_LABELS: Record<string, string> = {
-  tissue_culture: 'Doku Kültürü / Sentetik Tohum',
-  stress_tolerance: 'Abiyotik Stres Toleransı',
-  molecular_assay: 'Moleküler Analiz / qPCR',
-  transformation: 'Genetik Transformasyon / CRISPR',
-  field_trial: 'Sera / Tarla Denemesi',
-  pathogen_challenge: 'Patojen İnokülasyon / Dayanıklılık',
-  seed_viability: 'Tohum Çimlenme & Canlılık Testi',
-  other: 'Diğer Bilimsel Deney',
+const EXPERIMENT_TYPE_KEYS: Record<string, TranslationKey> = {
+  tissue_culture: 'experiments.type.tissue_culture',
+  stress_tolerance: 'experiments.type.stress_tolerance',
+  molecular_assay: 'experiments.type.molecular_assay',
+  transformation: 'experiments.type.transformation',
+  field_trial: 'experiments.type.field_trial',
+  pathogen_challenge: 'experiments.type.pathogen_challenge',
+  seed_viability: 'experiments.type.seed_viability',
+  other: 'experiments.type.other',
 };
 
-export const EXPERIMENT_DESIGN_LABELS: Record<string, string> = {
-  completely_randomized: 'Tesadüf Parselleri (CRD)',
-  randomized_complete_block: 'Tesadüf Blokları (RCBD)',
-  full_factorial: 'Tam Faktöriyel Tasarım',
-  split_plot: 'Bölünmüş Parseller (Split-Plot)',
-  latin_square: 'Latin Kare Tasarımı',
-  dose_response: 'Doz-Yanıt Eğrisi Tasarımı',
-  custom: 'Özel Deney Tasarımı',
+const EXPERIMENT_DESIGN_KEYS: Record<string, TranslationKey> = {
+  completely_randomized: 'experiments.design.completely_randomized',
+  randomized_complete_block: 'experiments.design.randomized_complete_block',
+  full_factorial: 'experiments.design.full_factorial',
+  split_plot: 'experiments.design.split_plot',
+  latin_square: 'experiments.design.latin_square',
+  dose_response: 'experiments.design.dose_response',
+  custom: 'experiments.design.custom',
 };
 
-export const EXPERIMENT_STATUS_LABELS: Record<ExperimentStatus, string> = {
-  planned: 'Planlandı',
-  active: 'Aktif Yürütülüyor',
-  on_hold: 'Askıda',
-  completed: 'Tamamlandı',
-  archived: 'Arşivlendi',
+const EXPERIMENT_STATUS_KEYS: Record<ExperimentStatus, TranslationKey> = {
+  planned: 'experiments.status.planned',
+  active: 'experiments.status.active',
+  on_hold: 'experiments.status.on_hold',
+  completed: 'experiments.status.completed',
+  archived: 'experiments.status.archived',
 };
 
-export const GROUP_TYPE_LABELS: Record<ExperimentGroupType, string> = {
-  control: 'Kontrol Grubu',
-  positive_control: 'Pozitif Kontrol',
-  negative_control: 'Negatif Kontrol',
-  treatment: 'Uygulama Grubu',
+const GROUP_TYPE_KEYS: Record<ExperimentGroupType, TranslationKey> = {
+  control: 'experiments.groupType.control',
+  positive_control: 'experiments.groupType.positive_control',
+  negative_control: 'experiments.groupType.negative_control',
+  treatment: 'experiments.groupType.treatment',
 };
 
-export const REPLICATE_STATUS_LABELS: Record<ExperimentReplicateStatus, string> = {
-  planned: 'Planlandı',
-  in_progress: 'Devam Ediyor',
-  completed: 'Tamamlandı',
-  excluded: 'Hariç Tutuldu',
+const REPLICATE_STATUS_KEYS: Record<ExperimentReplicateStatus, TranslationKey> = {
+  planned: 'experiments.replicateStatus.planned',
+  in_progress: 'experiments.replicateStatus.in_progress',
+  completed: 'experiments.replicateStatus.completed',
+  excluded: 'experiments.replicateStatus.excluded',
 };
 
-export const USAGE_ROLE_LABELS: Record<ExperimentSampleUsageRole, string> = {
-  source_material: 'Kaynak Materyal',
-  input_material: 'Girdi Numunesi',
-  treatment_sample: 'Uygulama Numunesi',
-  replicate_sample: 'Tekerrür Numunesi',
-  output_sample: 'Çıktı / Hasat Numunesi',
-  quality_control: 'Kalite Kontrol (QC)',
+const USAGE_ROLE_KEYS: Record<ExperimentSampleUsageRole, TranslationKey> = {
+  source_material: 'experiments.usageRole.source_material',
+  input_material: 'experiments.usageRole.input_material',
+  treatment_sample: 'experiments.usageRole.treatment_sample',
+  replicate_sample: 'experiments.usageRole.replicate_sample',
+  output_sample: 'experiments.usageRole.output_sample',
+  quality_control: 'experiments.usageRole.quality_control',
 };
 
-const LAB_ROLE_LABELS: Record<LabRole, string> = {
-  lab_admin: 'Laboratuvar Yöneticisi',
-  principal_investigator: 'Baş Araştırmacı (PI)',
-  researcher: 'Araştırmacı',
-  analyst: 'Analist',
-  technician: 'Teknisyen',
-  quality_manager: 'Kalite Yöneticisi',
-  viewer: 'Gözlemci',
+const LAB_ROLE_KEYS: Record<LabRole, TranslationKey> = {
+  lab_admin: 'experiments.labRole.lab_admin',
+  principal_investigator: 'experiments.labRole.principal_investigator',
+  researcher: 'experiments.labRole.researcher',
+  analyst: 'experiments.labRole.analyst',
+  technician: 'experiments.labRole.technician',
+  quality_manager: 'experiments.labRole.quality_manager',
+  viewer: 'experiments.labRole.viewer',
 };
 
 interface MetadataEntry {
@@ -237,21 +241,6 @@ function serializeMetadataEntries(entries: MetadataEntry[]): Record<string, unkn
   return result;
 }
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString('tr-TR', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
-}
-
 export const ExperimentManagementSection: React.FC<
   ExperimentManagementSectionProps
 > = ({
@@ -267,7 +256,30 @@ export const ExperimentManagementSection: React.FC<
   onNavigateToDataset,
   onNavigateToAnalysis,
 }) => {
+  const { t, formatDate } = useI18n();
   const canWrite = session.activeLab.role !== 'viewer';
+
+  const formatDateTime = useCallback(
+    (iso: string | null): string =>
+      formatDate(iso, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+    [formatDate]
+  );
+
+  const getExperimentTypeLabel = (type: string): string => {
+    const key = EXPERIMENT_TYPE_KEYS[type];
+    return key ? t(key) : type;
+  };
+
+  const getExperimentDesignLabel = (design: string): string => {
+    const key = EXPERIMENT_DESIGN_KEYS[design];
+    return key ? t(key) : design;
+  };
 
   const [experiments, setExperiments] = useState<ExperimentSummaryItem[]>([]);
   const [labMembers, setLabMembers] = useState<LabResearcherOption[]>([]);
@@ -298,7 +310,7 @@ export const ExperimentManagementSection: React.FC<
   const [detailExperiment, setDetailExperiment] =
     useState<ExperimentDetailItem | null>(null);
   const [detailTab, setDetailTab] = useState<
-    'overview' | 'groups' | 'replicates' | 'samples' | 'eln' | 'inventory' | 'equipment' | 'datasets'
+    'overview' | 'groups' | 'replicates' | 'spatial' | 'samples' | 'eln' | 'inventory' | 'equipment' | 'datasets'
   >('overview');
   const [expDatasets, setExpDatasets] = useState<DatasetSummaryItem[]>([]);
   const [loadingExpDatasets, setLoadingExpDatasets] = useState(false);
@@ -422,7 +434,7 @@ export const ExperimentManagementSection: React.FC<
       setLabMembers(res.labMembers);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Deneyler yüklenirken hata oluştu.'
+        err instanceof Error ? err.message : t('experiments.error.loadList')
       );
     } finally {
       setLoading(false);
@@ -439,6 +451,7 @@ export const ExperimentManagementSection: React.FC<
     page,
     pageSize,
     session.activeLab.id,
+    t,
   ]);
 
   useEffect(() => {
@@ -480,13 +493,13 @@ export const ExperimentManagementSection: React.FC<
         void loadLinkableSamplesForProject(res.experiment.project.id);
       } catch (err) {
         setErrorMessage(
-          err instanceof Error ? err.message : 'Deney detayı yüklenemedi.'
+          err instanceof Error ? err.message : t('experiments.error.loadDetail')
         );
       } finally {
         setLoadingDetail(false);
       }
     },
-    [loadLinkableSamplesForProject]
+    [loadLinkableSamplesForProject, t]
   );
 
   useEffect(() => {
@@ -552,7 +565,7 @@ export const ExperimentManagementSection: React.FC<
       const metadata = serializeMetadataEntries(formState.metadataEntries);
       if (formMode === 'create') {
         if (!formState.projectId) {
-          setFormError('Her deney bir araştırma projesine bağlı olmalıdır.');
+          setFormError(t('experiments.error.projectRequired'));
           setSubmittingForm(false);
           return;
         }
@@ -597,15 +610,23 @@ export const ExperimentManagementSection: React.FC<
             await saveEntityFieldValuesApi('experiment', createdExp.id, customFieldDrafts);
           } catch (fieldErr) {
             const msg =
-              fieldErr instanceof Error ? fieldErr.message : 'Özel alan değerleri kaydedilemedi.';
+              fieldErr instanceof Error
+                ? fieldErr.message
+                : t('experiments.error.customFieldsSaveFallback');
             setFormError(
-              `Deney (${createdExp.experimentCode}) oluşturuldu, ancak özel alan değerleri kaydedilemedi: ${msg}. Alanları düzeltip tekrar deneyin; deney yeniden oluşturulmayacaktır.`
+              t('experiments.error.createdButCustomFieldsFailed', {
+                code: createdExp.experimentCode,
+                msg,
+              })
             );
             return;
           }
         }
         setSuccessMessage(
-          `Deney oluşturuldu: ${createdExp.experimentCode} — ${createdExp.title}`
+          t('experiments.success.created', {
+            code: createdExp.experimentCode,
+            title: createdExp.title,
+          })
         );
         setPendingCreatedExperiment(null);
         setFormMode(null);
@@ -634,7 +655,10 @@ export const ExperimentManagementSection: React.FC<
         };
         const res = await updateExperiment(editingExperimentId, payload);
         setSuccessMessage(
-          `Deney güncellendi: ${res.experiment.experimentCode} — ${res.experiment.title}`
+          t('experiments.success.updated', {
+            code: res.experiment.experimentCode,
+            title: res.experiment.title,
+          })
         );
         setFormMode(null);
         if (detailExperiment && detailExperiment.id === res.experiment.id) {
@@ -644,7 +668,7 @@ export const ExperimentManagementSection: React.FC<
       }
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Deney kaydedilirken hata oluştu.'
+        err instanceof Error ? err.message : t('experiments.error.save')
       );
     } finally {
       setSubmittingForm(false);
@@ -662,7 +686,10 @@ export const ExperimentManagementSection: React.FC<
         archiveReason.trim() || null
       );
       setSuccessMessage(
-        `Deney arşivlendi: ${res.experiment.experimentCode} (${res.experiment.title})`
+        t('experiments.success.archived', {
+          code: res.experiment.experimentCode,
+          title: res.experiment.title,
+        })
       );
       if (detailExperiment && detailExperiment.id === res.experiment.id) {
         setDetailExperiment(res.experiment);
@@ -671,7 +698,7 @@ export const ExperimentManagementSection: React.FC<
       await loadExperiments();
     } catch (err) {
       setArchiveError(
-        err instanceof Error ? err.message : 'Deney arşivlenirken hata oluştu.'
+        err instanceof Error ? err.message : t('experiments.error.archive')
       );
     } finally {
       setSubmittingArchive(false);
@@ -739,7 +766,7 @@ export const ExperimentManagementSection: React.FC<
           }
         );
         setDetailExperiment(res.experiment);
-        setSuccessMessage('Deney grubu güncellendi.');
+        setSuccessMessage(t('experiments.success.groupUpdated'));
       } else {
         const res = await createExperimentGroupApi(detailExperiment.id, {
           groupCode: groupCode.trim().toUpperCase(),
@@ -756,13 +783,13 @@ export const ExperimentManagementSection: React.FC<
           autoGenerateReplicates: autoGenReplicates,
         });
         setDetailExperiment(res.experiment);
-        setSuccessMessage('Yeni deney grubu eklendi.');
+        setSuccessMessage(t('experiments.success.groupCreated'));
       }
       setGroupFormOpen(false);
       await loadExperiments();
     } catch (err) {
       setGroupFormError(
-        err instanceof Error ? err.message : 'Deney grubu kaydedilemedi.'
+        err instanceof Error ? err.message : t('experiments.error.groupSave')
       );
     } finally {
       setSubmittingGroup(false);
@@ -775,11 +802,11 @@ export const ExperimentManagementSection: React.FC<
     try {
       const res = await deleteExperimentGroupApi(detailExperiment.id, groupId);
       setDetailExperiment(res.experiment);
-      setSuccessMessage('Deney grubu pasife alındı.');
+      setSuccessMessage(t('experiments.success.groupDeactivated'));
       await loadExperiments();
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Deney grubu pasife alınamadı.'
+        err instanceof Error ? err.message : t('experiments.error.groupDeactivate')
       );
     }
   };
@@ -790,11 +817,11 @@ export const ExperimentManagementSection: React.FC<
     try {
       const res = await generateReplicatesForGroupApi(detailExperiment.id, groupId);
       setDetailExperiment(res.experiment);
-      setSuccessMessage('Grup için eksik tekerrürler oluşturuldu.');
+      setSuccessMessage(t('experiments.success.replicatesGenerated'));
       await loadExperiments();
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Tekerrürler oluşturulamadı.'
+        err instanceof Error ? err.message : t('experiments.error.replicatesGenerate')
       );
     }
   };
@@ -837,11 +864,11 @@ export const ExperimentManagementSection: React.FC<
       });
       setDetailExperiment(res.experiment);
       setRepFormOpen(false);
-      setSuccessMessage('Yeni tekerrür kaydı eklendi.');
+      setSuccessMessage(t('experiments.success.replicateCreated'));
       await loadExperiments();
     } catch (err) {
       setRepFormError(
-        err instanceof Error ? err.message : 'Tekerrür eklenemedi.'
+        err instanceof Error ? err.message : t('experiments.error.replicateCreate')
       );
     } finally {
       setSubmittingRep(false);
@@ -858,10 +885,14 @@ export const ExperimentManagementSection: React.FC<
         status: nextStatus,
       });
       setDetailExperiment(res.experiment);
-      setSuccessMessage(`${rep.replicateCode} tekerrür durumu güncellendi.`);
+      setSuccessMessage(
+        t('experiments.success.replicateStatusUpdated', { code: rep.replicateCode })
+      );
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Tekerrür durumu güncellenemedi.'
+        err instanceof Error
+          ? err.message
+          : t('experiments.error.replicateStatusUpdate')
       );
     }
   };
@@ -885,11 +916,11 @@ export const ExperimentManagementSection: React.FC<
       setLinkGroupId('');
       setLinkReplicateId('');
       setLinkNotes('');
-      setSuccessMessage('Numune deney ile başarıyla ilişkilendirildi.');
+      setSuccessMessage(t('experiments.success.sampleLinked'));
       await loadExperiments();
     } catch (err) {
       setLinkError(
-        err instanceof Error ? err.message : 'Numune deneye bağlanamadı.'
+        err instanceof Error ? err.message : t('experiments.error.sampleLink')
       );
     } finally {
       setSubmittingLink(false);
@@ -902,16 +933,16 @@ export const ExperimentManagementSection: React.FC<
       const res = await unlinkSampleFromExperimentApi(
         detailExperiment.id,
         sampleId,
-        'Kullanıcı tarafından deney ilişkisinden çıkarıldı'
+        t('experiments.sampleUnlinkReason')
       );
       setDetailExperiment(res.experiment);
       setSuccessMessage(
-        `${sampleCode} numunesinin aktif deney ilişkisi kaldırıldı (geçmiş korundu).`
+        t('experiments.success.sampleUnlinked', { code: sampleCode })
       );
       await loadExperiments();
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Numune ilişkisi kaldırılamadı.'
+        err instanceof Error ? err.message : t('experiments.error.sampleUnlink')
       );
     }
   };
@@ -927,11 +958,11 @@ export const ExperimentManagementSection: React.FC<
     <section className="samples-section">
       <div className="section-header">
         <div>
-          <h3>Deney Yönetimi ve Deneysel Tasarım ({pagination.totalCount})</h3>
+          <h3>{t('experiments.header.title', { count: pagination.totalCount })}</h3>
           <p className="section-subtitle">
-            Aktif laboratuvarınızdaki (<code>{session.activeLab.code}</code>) araştırma
-            projelerine bağlı bilimsel deneyler, uygulama grupları, tekerrürler ve
-            numune ilişkileri.
+            {t('experiments.header.subtitlePrefix')}
+            <code>{session.activeLab.code}</code>
+            {t('experiments.header.subtitleSuffix')}
           </p>
         </div>
 
@@ -943,11 +974,11 @@ export const ExperimentManagementSection: React.FC<
               disabled={writableProjects.length === 0}
               onClick={handleOpenCreateModal}
             >
-              + Yeni Deney Oluştur
+              {t('experiments.action.newExperiment')}
             </button>
           ) : (
             <span className="readonly-role-pill">
-              Gözlemci Rolü (Salt Okunur Erişim)
+              {t('experiments.badge.readonlyRole')}
             </span>
           )}
         </div>
@@ -959,6 +990,7 @@ export const ExperimentManagementSection: React.FC<
           <button
             type="button"
             className="banner-close-btn"
+            aria-label={t('experiments.action.dismissBannerAria')}
             onClick={() => setSuccessMessage(null)}
           >
             ✕
@@ -976,11 +1008,11 @@ export const ExperimentManagementSection: React.FC<
       <div className="samples-filter-panel">
         <div className="samples-filter-row">
           <div className="filter-field filter-field-grow">
-            <label htmlFor="exp-search">Deney Ara</label>
+            <label htmlFor="exp-search">{t('experiments.filter.searchLabel')}</label>
             <input
               id="exp-search"
               type="search"
-              placeholder="Deney kodu (örn. EXP-2026), deney adı, organizma, genotip veya uygulama..."
+              placeholder={t('experiments.filter.searchPlaceholder')}
               value={searchText}
               onChange={(e) => {
                 setSearchText(e.target.value);
@@ -991,7 +1023,7 @@ export const ExperimentManagementSection: React.FC<
           </div>
 
           <div className="filter-field">
-            <label htmlFor="exp-project-filter">Araştırma Projesi</label>
+            <label htmlFor="exp-project-filter">{t('experiments.filter.projectLabel')}</label>
             <select
               id="exp-project-filter"
               value={projectFilter}
@@ -1001,7 +1033,7 @@ export const ExperimentManagementSection: React.FC<
               }}
               className="status-select"
             >
-              <option value="">Tüm Projeler</option>
+              <option value="">{t('experiments.filter.allProjects')}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.code} — {p.title}
@@ -1011,7 +1043,7 @@ export const ExperimentManagementSection: React.FC<
           </div>
 
           <div className="filter-field">
-            <label htmlFor="exp-type-filter">Deney Tipi</label>
+            <label htmlFor="exp-type-filter">{t('experiments.filter.typeLabel')}</label>
             <select
               id="exp-type-filter"
               value={experimentTypeFilter}
@@ -1021,17 +1053,17 @@ export const ExperimentManagementSection: React.FC<
               }}
               className="status-select"
             >
-              <option value="">Tüm Deney Tipleri</option>
-              {Object.entries(EXPERIMENT_TYPE_LABELS).map(([k, label]) => (
+              <option value="">{t('experiments.filter.allTypes')}</option>
+              {Object.entries(EXPERIMENT_TYPE_KEYS).map(([k, key]) => (
                 <option key={k} value={k}>
-                  {label}
+                  {t(key)}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="filter-field">
-            <label htmlFor="exp-status-filter">Durum</label>
+            <label htmlFor="exp-status-filter">{t('experiments.filter.statusLabel')}</label>
             <select
               id="exp-status-filter"
               value={statusFilter}
@@ -1041,10 +1073,10 @@ export const ExperimentManagementSection: React.FC<
               }}
               className="status-select"
             >
-              <option value="">Tüm Durumlar</option>
-              {Object.entries(EXPERIMENT_STATUS_LABELS).map(([k, label]) => (
+              <option value="">{t('experiments.filter.allStatuses')}</option>
+              {(Object.entries(EXPERIMENT_STATUS_KEYS) as Array<[ExperimentStatus, TranslationKey]>).map(([k, key]) => (
                 <option key={k} value={k}>
-                  {label}
+                  {t(key)}
                 </option>
               ))}
             </select>
@@ -1053,7 +1085,7 @@ export const ExperimentManagementSection: React.FC<
 
         <div className="samples-filter-row samples-filter-row-secondary">
           <div className="filter-field">
-            <label htmlFor="exp-date-from">Tarih Aralığı (Başlangıç)</label>
+            <label htmlFor="exp-date-from">{t('experiments.filter.dateFromLabel')}</label>
             <input
               id="exp-date-from"
               type="date"
@@ -1067,7 +1099,7 @@ export const ExperimentManagementSection: React.FC<
           </div>
 
           <div className="filter-field">
-            <label htmlFor="exp-date-to">Tarih Aralığı (Bitiş)</label>
+            <label htmlFor="exp-date-to">{t('experiments.filter.dateToLabel')}</label>
             <input
               id="exp-date-to"
               type="date"
@@ -1081,32 +1113,32 @@ export const ExperimentManagementSection: React.FC<
           </div>
 
           <div className="filter-field">
-            <label htmlFor="exp-sort-by">Sıralama Ölçütü</label>
+            <label htmlFor="exp-sort-by">{t('experiments.filter.sortByLabel')}</label>
             <select
               id="exp-sort-by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as ExperimentSortBy)}
               className="status-select"
             >
-              <option value="createdAt">Oluşturulma Tarihi</option>
-              <option value="updatedAt">Son Güncelleme</option>
-              <option value="experimentCode">Deney Kodu</option>
-              <option value="title">Deney Adı</option>
-              <option value="startDate">Başlangıç Tarihi</option>
-              <option value="status">Durum</option>
+              <option value="createdAt">{t('experiments.filter.sortBy.createdAt')}</option>
+              <option value="updatedAt">{t('experiments.filter.sortBy.updatedAt')}</option>
+              <option value="experimentCode">{t('experiments.filter.sortBy.experimentCode')}</option>
+              <option value="title">{t('experiments.filter.sortBy.title')}</option>
+              <option value="startDate">{t('experiments.filter.sortBy.startDate')}</option>
+              <option value="status">{t('experiments.filter.sortBy.status')}</option>
             </select>
           </div>
 
           <div className="filter-field">
-            <label htmlFor="exp-sort-order">Yön</label>
+            <label htmlFor="exp-sort-order">{t('experiments.filter.sortOrderLabel')}</label>
             <select
               id="exp-sort-order"
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value as SortOrder)}
               className="status-select"
             >
-              <option value="desc">Azalan</option>
-              <option value="asc">Artan</option>
+              <option value="desc">{t('experiments.filter.sortOrder.desc')}</option>
+              <option value="asc">{t('experiments.filter.sortOrder.asc')}</option>
             </select>
           </div>
 
@@ -1116,7 +1148,7 @@ export const ExperimentManagementSection: React.FC<
               className="secondary-btn"
               onClick={handleResetFilters}
             >
-              Filtreleri Temizle
+              {t('experiments.filter.reset')}
             </button>
           </div>
         </div>
@@ -1124,19 +1156,17 @@ export const ExperimentManagementSection: React.FC<
 
       {/* Experiments Table */}
       {loading ? (
-        <div className="empty-state">Deney kayıtları yükleniyor...</div>
+        <div className="empty-state">{t('experiments.list.loading')}</div>
       ) : experiments.length === 0 ? (
         <div className="empty-state">
-          <p>
-            Bu laboratuvar bağlamında veya seçili filtrelerde deney kaydı bulunamadı.
-          </p>
+          <p>{t('experiments.list.empty')}</p>
           {canWrite && writableProjects.length > 0 && (
             <button
               type="button"
               className="primary-btn"
               onClick={handleOpenCreateModal}
             >
-              + İlk Deneyi Oluştur
+              {t('experiments.list.createFirst')}
             </button>
           )}
         </div>
@@ -1146,15 +1176,15 @@ export const ExperimentManagementSection: React.FC<
             <table className="samples-table">
               <thead>
                 <tr>
-                  <th>Deney Kodu</th>
-                  <th>Deney Adı &amp; Organizma / Materyal</th>
-                  <th>Bağlı Proje</th>
-                  <th>Tip &amp; Tasarım</th>
-                  <th>Gruplar / Tekerrür / Numune</th>
-                  <th>Durum</th>
-                  <th>Tarih</th>
-                  <th>Sorumlu</th>
-                  <th>İşlemler</th>
+                  <th>{t('experiments.table.code')}</th>
+                  <th>{t('experiments.table.titleOrganism')}</th>
+                  <th>{t('experiments.table.project')}</th>
+                  <th>{t('experiments.table.typeDesign')}</th>
+                  <th>{t('experiments.table.counts')}</th>
+                  <th>{t('experiments.table.status')}</th>
+                  <th>{t('experiments.table.date')}</th>
+                  <th>{t('experiments.table.lead')}</th>
+                  <th>{t('experiments.table.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1180,7 +1210,7 @@ export const ExperimentManagementSection: React.FC<
                         <span className="sample-submeta">
                           {exp.organismSpecies
                             ? formatScientificText(exp.organismSpecies)
-                            : 'Tür belirtilmedi'}
+                            : t('experiments.list.speciesNotSpecified')}
                           {exp.genotypeCultivar ? ` • ${exp.genotypeCultivar}` : ''}
                           {exp.experimentalMaterial
                             ? ` • ${exp.experimentalMaterial}`
@@ -1197,25 +1227,23 @@ export const ExperimentManagementSection: React.FC<
                     <td>
                       <div className="sample-storage-cell">
                         <span className="sample-type-pill">
-                          {EXPERIMENT_TYPE_LABELS[exp.experimentType] ??
-                            exp.experimentType}
+                          {getExperimentTypeLabel(exp.experimentType)}
                         </span>
                         <span className="sample-submeta">
-                          {EXPERIMENT_DESIGN_LABELS[exp.designType] ??
-                            exp.designType}
+                          {getExperimentDesignLabel(exp.designType)}
                         </span>
                       </div>
                     </td>
                     <td>
                       <div className="exp-counts-cell">
-                        <span>{exp.groupCount} Grup</span>
-                        <span>{exp.replicateCount} Tekerrür</span>
-                        <span>{exp.linkedSampleCount} Numune</span>
+                        <span>{t('experiments.list.groupCount', { count: exp.groupCount })}</span>
+                        <span>{t('experiments.list.replicateCount', { count: exp.replicateCount })}</span>
+                        <span>{t('experiments.list.sampleCount', { count: exp.linkedSampleCount })}</span>
                       </div>
                     </td>
                     <td>
                       <span className={`badge exp-status-${exp.status}`}>
-                        {EXPERIMENT_STATUS_LABELS[exp.status]}
+                        {t(EXPERIMENT_STATUS_KEYS[exp.status])}
                       </span>
                     </td>
                     <td>
@@ -1235,7 +1263,26 @@ export const ExperimentManagementSection: React.FC<
                           disabled={loadingDetail}
                           onClick={() => void handleOpenDetail(exp.id, 'overview')}
                         >
-                          Yönet / Detay
+                          {t('experiments.action.manageDetail')}
+                        </button>
+                        <button
+                          type="button"
+                          className="table-action-btn"
+                          data-testid={`exp-export-pdf-btn-${exp.id}`}
+                          onClick={async () => {
+                            try {
+                              const { blob, fileName } = await downloadExperimentSummaryPdfApi(exp.id);
+                              triggerBrowserDownload(blob, fileName);
+                            } catch (err) {
+                              setErrorMessage(
+                                err instanceof Error
+                                  ? err.message
+                                  : t('experiments.error.pdfExport')
+                              );
+                            }
+                          }}
+                        >
+                          {t('experiments.action.exportPdf')}
                         </button>
                         {canWrite && exp.status !== 'archived' && (
                           <button
@@ -1247,7 +1294,7 @@ export const ExperimentManagementSection: React.FC<
                               setArchiveError(null);
                             }}
                           >
-                            Arşivle
+                            {t('experiments.action.archive')}
                           </button>
                         )}
                       </div>
@@ -1260,14 +1307,16 @@ export const ExperimentManagementSection: React.FC<
 
           <div className="pagination-bar">
             <div className="pagination-info">
-              Toplam <strong>{pagination.totalCount}</strong> deney • Sayfa{' '}
+              {t('experiments.pagination.totalPrefix')}{' '}
+              <strong>{pagination.totalCount}</strong>{' '}
+              {t('experiments.pagination.unitAndPage')}{' '}
               <strong>{pagination.page}</strong> /{' '}
               <strong>{pagination.totalPages}</strong>
             </div>
 
             <div className="pagination-controls">
               <label htmlFor="exp-page-size" className="page-size-label">
-                Sayfa Boyutu:
+                {t('experiments.pagination.pageSizeLabel')}
               </label>
               <select
                 id="exp-page-size"
@@ -1292,7 +1341,7 @@ export const ExperimentManagementSection: React.FC<
                     disabled={pagination.page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
-                    ← Önceki
+                    {t('experiments.pagination.prev')}
                   </button>
                   <button
                     type="button"
@@ -1302,7 +1351,7 @@ export const ExperimentManagementSection: React.FC<
                       setPage((p) => Math.min(pagination.totalPages, p + 1))
                     }
                   >
-                    Sonraki →
+                    {t('experiments.pagination.next')}
                   </button>
                 </>
               )}
@@ -1327,15 +1376,13 @@ export const ExperimentManagementSection: React.FC<
                     {detailExperiment.experimentCode}
                   </span>
                   <span className="sample-type-pill">
-                    {EXPERIMENT_TYPE_LABELS[detailExperiment.experimentType] ??
-                      detailExperiment.experimentType}
+                    {getExperimentTypeLabel(detailExperiment.experimentType)}
                   </span>
                   <span className="sample-type-pill">
-                    {EXPERIMENT_DESIGN_LABELS[detailExperiment.designType] ??
-                      detailExperiment.designType}
+                    {getExperimentDesignLabel(detailExperiment.designType)}
                   </span>
                   <span className={`badge exp-status-${detailExperiment.status}`}>
-                    {EXPERIMENT_STATUS_LABELS[detailExperiment.status]}
+                    {t(EXPERIMENT_STATUS_KEYS[detailExperiment.status])}
                   </span>
                 </div>
                 <h3 id="exp-detail-title">{detailExperiment.title}</h3>
@@ -1348,7 +1395,7 @@ export const ExperimentManagementSection: React.FC<
                     className="secondary-btn"
                     onClick={() => handleOpenEditModal(detailExperiment)}
                   >
-                    Deneyi Düzenle
+                    {t('experiments.detail.editBtn')}
                   </button>
                 )}
                 <button
@@ -1356,7 +1403,7 @@ export const ExperimentManagementSection: React.FC<
                   className="secondary-btn"
                   onClick={() => setDetailExperiment(null)}
                 >
-                  Kapat
+                  {t('experiments.detail.closeBtn')}
                 </button>
               </div>
             </div>
@@ -1367,28 +1414,36 @@ export const ExperimentManagementSection: React.FC<
                 className={`detail-subtab-btn ${detailTab === 'overview' ? 'active' : ''}`}
                 onClick={() => setDetailTab('overview')}
               >
-                Genel Bilgiler
+                {t('experiments.tab.overview')}
               </button>
               <button
                 type="button"
                 className={`detail-subtab-btn ${detailTab === 'groups' ? 'active' : ''}`}
                 onClick={() => setDetailTab('groups')}
               >
-                Deney Grupları &amp; Uygulamalar ({detailExperiment.groups.length})
+                {t('experiments.tab.groups', { count: detailExperiment.groups.length })}
               </button>
               <button
                 type="button"
                 className={`detail-subtab-btn ${detailTab === 'replicates' ? 'active' : ''}`}
                 onClick={() => setDetailTab('replicates')}
               >
-                Tekerrürler ({detailExperiment.replicates.length})
+                {t('experiments.tab.replicates', { count: detailExperiment.replicates.length })}
+              </button>
+              <button
+                type="button"
+                className={`detail-subtab-btn ${detailTab === 'spatial' ? 'active' : ''}`}
+                data-testid="experiment-tab-spatial"
+                onClick={() => setDetailTab('spatial')}
+              >
+                {t('experiments.tab.spatial')}
               </button>
               <button
                 type="button"
                 className={`detail-subtab-btn ${detailTab === 'samples' ? 'active' : ''}`}
                 onClick={() => setDetailTab('samples')}
               >
-                İlişkili Numuneler ({detailExperiment.linkedSamples.length})
+                {t('experiments.tab.samples', { count: detailExperiment.linkedSamples.length })}
               </button>
               <button
                 type="button"
@@ -1406,7 +1461,7 @@ export const ExperimentManagementSection: React.FC<
                     .finally(() => setLoadingExpEln(false));
                 }}
               >
-                Laboratuvar Defteri ({expElnEntries.length})
+                {t('experiments.tab.eln', { count: expElnEntries.length })}
               </button>
               <button
                 type="button"
@@ -1422,7 +1477,7 @@ export const ExperimentManagementSection: React.FC<
                     .finally(() => setLoadingExpInventory(false));
                 }}
               >
-                Kullanılan Stoklar
+                {t('experiments.tab.inventory')}
               </button>
               <button
                 type="button"
@@ -1437,7 +1492,7 @@ export const ExperimentManagementSection: React.FC<
                     .finally(() => setLoadingExpEquipment(false));
                 }}
               >
-                Kullanılan Cihazlar
+                {t('experiments.tab.equipment')}
               </button>
               <button
                 type="button"
@@ -1459,7 +1514,7 @@ export const ExperimentManagementSection: React.FC<
                     .catch(() => setExpAnalyses([]));
                 }}
               >
-                Veri Setleri
+                {t('experiments.tab.datasets')}
               </button>
             </div>
 
@@ -1468,61 +1523,63 @@ export const ExperimentManagementSection: React.FC<
                 <>
                   <dl className="sample-detail-grid">
                     <div>
-                      <dt>Bağlı Araştırma Projesi</dt>
+                      <dt>{t('experiments.overview.linkedProject')}</dt>
                       <dd>
                         <code>{detailExperiment.project.code}</code> —{' '}
                         {detailExperiment.project.title}
                       </dd>
                     </div>
                     <div>
-                      <dt>Deney Sorumlusu</dt>
+                      <dt>{t('experiments.overview.leadResearcher')}</dt>
                       <dd>
                         {detailExperiment.leadResearcher.fullName} (
                         {detailExperiment.leadResearcher.email})
                       </dd>
                     </div>
                     <div>
-                      <dt>Organizma / Tür</dt>
+                      <dt>{t('experiments.overview.organismSpecies')}</dt>
                       <dd>
                         {detailExperiment.organismSpecies
                           ? formatScientificText(detailExperiment.organismSpecies)
-                          : 'Belirtilmedi'}
+                          : t('experiments.overview.notSpecified')}
                       </dd>
                     </div>
                     <div>
-                      <dt>Genotip / Çeşit / Hat</dt>
-                      <dd>{detailExperiment.genotypeCultivar ?? 'Belirtilmedi'}</dd>
+                      <dt>{t('experiments.overview.genotypeCultivar')}</dt>
+                      <dd>{detailExperiment.genotypeCultivar ?? t('experiments.overview.notSpecified')}</dd>
                     </div>
                     <div>
-                      <dt>Deney Materyali</dt>
+                      <dt>{t('experiments.overview.experimentalMaterial')}</dt>
                       <dd>
-                        {detailExperiment.experimentalMaterial ?? 'Belirtilmedi'}
+                        {detailExperiment.experimentalMaterial ?? t('experiments.overview.notSpecified')}
                       </dd>
                     </div>
                     <div>
-                      <dt>Deneysel Birim Bilgisi</dt>
-                      <dd>{detailExperiment.experimentalUnit ?? 'Belirtilmedi'}</dd>
+                      <dt>{t('experiments.overview.experimentalUnit')}</dt>
+                      <dd>{detailExperiment.experimentalUnit ?? t('experiments.overview.notSpecified')}</dd>
                     </div>
                     <div>
-                      <dt>Uygulama Özeti</dt>
-                      <dd>{detailExperiment.treatmentSummary ?? 'Belirtilmedi'}</dd>
+                      <dt>{t('experiments.overview.treatmentSummary')}</dt>
+                      <dd>{detailExperiment.treatmentSummary ?? t('experiments.overview.notSpecified')}</dd>
                     </div>
                     <div>
-                      <dt>Planlanan Tekerrür Sayısı / Grup</dt>
+                      <dt>{t('experiments.overview.plannedReplicates')}</dt>
                       <dd>{detailExperiment.plannedReplicatesPerGroup}</dd>
                     </div>
                     <div>
-                      <dt>Başlangıç ve Bitiş Tarihleri</dt>
+                      <dt>{t('experiments.overview.dateRange')}</dt>
                       <dd>
                         {detailExperiment.startDate ?? '—'} →{' '}
                         {detailExperiment.endDate ?? '—'}
                       </dd>
                     </div>
                     <div>
-                      <dt>Zaman Damgaları</dt>
+                      <dt>{t('experiments.overview.timestamps')}</dt>
                       <dd>
-                        Oluşturma: {formatDateTime(detailExperiment.createdAt)} •
-                        Güncelleme: {formatDateTime(detailExperiment.updatedAt)}
+                        {t('experiments.overview.timestampsValue', {
+                          created: formatDateTime(detailExperiment.createdAt),
+                          updated: formatDateTime(detailExperiment.updatedAt),
+                        })}
                       </dd>
                     </div>
                   </dl>
@@ -1534,21 +1591,21 @@ export const ExperimentManagementSection: React.FC<
 
                   {detailExperiment.objective && (
                     <div className="sample-detail-block">
-                      <h4>Deney Amacı</h4>
+                      <h4>{t('experiments.overview.objective')}</h4>
                       <p>{detailExperiment.objective}</p>
                     </div>
                   )}
 
                   {detailExperiment.description && (
                     <div className="sample-detail-block">
-                      <h4>Deney Açıklaması ve Protokol Özeti</h4>
+                      <h4>{t('experiments.overview.description')}</h4>
                       <p>{detailExperiment.description}</p>
                     </div>
                   )}
 
                   {detailExperiment.notes && (
                     <div className="sample-detail-block">
-                      <h4>Notlar</h4>
+                      <h4>{t('experiments.overview.notes')}</h4>
                       <pre className="sample-notes-pre">
                         {detailExperiment.notes}
                       </pre>
@@ -1557,7 +1614,7 @@ export const ExperimentManagementSection: React.FC<
 
                   {Object.keys(detailExperiment.metadata ?? {}).length > 0 && (
                     <div className="sample-detail-block">
-                      <h4>Ek Metadata</h4>
+                      <h4>{t('experiments.overview.metadata')}</h4>
                       <div className="metadata-kv-grid">
                         {Object.entries(detailExperiment.metadata).map(([k, v]) => (
                           <div key={k} className="metadata-kv-item">
@@ -1577,8 +1634,7 @@ export const ExperimentManagementSection: React.FC<
                 <div className="detail-tab-stack">
                   <div className="detail-tab-toolbar">
                     <p className="section-subtitle">
-                      Kontrol ve uygulama gruplarını, doz/birim bilgilerini ve grup
-                      bazlı tekerrür sayısını yönetin.
+                      {t('experiments.groups.subtitle')}
                     </p>
                     {canWrite && detailExperiment.status !== 'archived' && (
                       <button
@@ -1586,7 +1642,7 @@ export const ExperimentManagementSection: React.FC<
                         className="primary-btn"
                         onClick={handleOpenNewGroupForm}
                       >
-                        + Yeni Grup Ekle
+                        {t('experiments.groups.addBtn')}
                       </button>
                     )}
                   </div>
@@ -1598,8 +1654,8 @@ export const ExperimentManagementSection: React.FC<
                     >
                       <h4>
                         {editingGroupId
-                          ? 'Deney Grubunu Düzenle'
-                          : 'Yeni Deney Grubu Oluştur'}
+                          ? t('experiments.groups.formEditTitle')
+                          : t('experiments.groups.formCreateTitle')}
                       </h4>
                       {groupFormError && (
                         <div className="error-banner" role="alert">
@@ -1608,27 +1664,27 @@ export const ExperimentManagementSection: React.FC<
                       )}
                       <div className="form-grid-2">
                         <div className="form-group">
-                          <label>Grup Kodu *</label>
+                          <label>{t('experiments.groups.codeLabel')}</label>
                           <input
                             type="text"
                             required
                             value={groupCode}
                             onChange={(e) => setGroupCode(e.target.value)}
-                            placeholder="Örn: G-CTRL veya G-ALG2"
+                            placeholder={t('experiments.groups.codePlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Grup Adı *</label>
+                          <label>{t('experiments.groups.nameLabel')}</label>
                           <input
                             type="text"
                             required
                             value={groupName}
                             onChange={(e) => setGroupName(e.target.value)}
-                            placeholder="Örn: %2 Sodyum Aljinat Grubu"
+                            placeholder={t('experiments.groups.namePlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Grup Tipi *</label>
+                          <label>{t('experiments.groups.typeLabel')}</label>
                           <select
                             value={groupType}
                             onChange={(e) =>
@@ -1636,45 +1692,45 @@ export const ExperimentManagementSection: React.FC<
                             }
                             className="status-select"
                           >
-                            {Object.entries(GROUP_TYPE_LABELS).map(([k, label]) => (
+                            {(Object.entries(GROUP_TYPE_KEYS) as Array<[ExperimentGroupType, TranslationKey]>).map(([k, key]) => (
                               <option key={k} value={k}>
-                                {label}
+                                {t(key)}
                               </option>
                             ))}
                           </select>
                         </div>
                         <div className="form-group">
-                          <label>Uygulama Adı *</label>
+                          <label>{t('experiments.groups.treatmentNameLabel')}</label>
                           <input
                             type="text"
                             required
                             value={treatmentName}
                             onChange={(e) => setTreatmentName(e.target.value)}
-                            placeholder="Örn: Sodyum Aljinat + CaCl2"
+                            placeholder={t('experiments.groups.treatmentNamePlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Uygulama Dozu</label>
+                          <label>{t('experiments.groups.doseLabel')}</label>
                           <input
                             type="number"
                             step="any"
                             min={0}
                             value={treatmentDose}
                             onChange={(e) => setTreatmentDose(e.target.value)}
-                            placeholder="Örn: 2.5"
+                            placeholder={t('experiments.groups.dosePlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Doz Birimi</label>
+                          <label>{t('experiments.groups.doseUnitLabel')}</label>
                           <input
                             type="text"
                             value={treatmentUnit}
                             onChange={(e) => setTreatmentUnit(e.target.value)}
-                            placeholder="Örn: % (w/v), mM, mg/L"
+                            placeholder={t('experiments.groups.doseUnitPlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Tekerrür Sayısı *</label>
+                          <label>{t('experiments.groups.replicateCountLabel')}</label>
                           <input
                             type="number"
                             min={1}
@@ -1687,32 +1743,32 @@ export const ExperimentManagementSection: React.FC<
                           />
                         </div>
                         <div className="form-group">
-                          <label>Deneysel Birim</label>
+                          <label>{t('experiments.groups.experimentalUnitLabel')}</label>
                           <input
                             type="text"
                             value={groupExperimentalUnit}
                             onChange={(e) =>
                               setGroupExperimentalUnit(e.target.value)
                             }
-                            placeholder="Örn: 25 kapsül içeren petri kabı"
+                            placeholder={t('experiments.groups.experimentalUnitPlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Blok Etiketi (Opsiyonel)</label>
+                          <label>{t('experiments.groups.blockLabel')}</label>
                           <input
                             type="text"
                             value={groupBlockLabel}
                             onChange={(e) => setGroupBlockLabel(e.target.value)}
-                            placeholder="Örn: Blok-A"
+                            placeholder={t('experiments.groups.blockPlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Açıklama</label>
+                          <label>{t('experiments.groups.descriptionLabel')}</label>
                           <input
                             type="text"
                             value={groupDescription}
                             onChange={(e) => setGroupDescription(e.target.value)}
-                            placeholder="Grup protokolü ve uygulama detayları..."
+                            placeholder={t('experiments.groups.descriptionPlaceholder')}
                           />
                         </div>
                       </div>
@@ -1726,7 +1782,7 @@ export const ExperimentManagementSection: React.FC<
                               setAutoGenReplicates(e.target.checked)
                             }
                           />
-                          Grup oluşturulurken tekerrür kayıtlarını otomatik üret
+                          {t('experiments.groups.autoGenReplicates')}
                         </label>
                       )}
 
@@ -1736,14 +1792,16 @@ export const ExperimentManagementSection: React.FC<
                           className="secondary-btn"
                           onClick={() => setGroupFormOpen(false)}
                         >
-                          Vazgeç
+                          {t('experiments.groups.cancelBtn')}
                         </button>
                         <button
                           type="submit"
                           className="primary-btn"
                           disabled={submittingGroup}
                         >
-                          {submittingGroup ? 'Kaydediliyor...' : 'Grubu Kaydet'}
+                          {submittingGroup
+                            ? t('experiments.groups.savingBtn')
+                            : t('experiments.groups.saveBtn')}
                         </button>
                       </div>
                     </form>
@@ -1751,19 +1809,19 @@ export const ExperimentManagementSection: React.FC<
 
                   {detailExperiment.groups.length === 0 ? (
                     <div className="empty-state">
-                      Bu deney için henüz kontrol veya uygulama grubu tanımlanmadı.
+                      {t('experiments.groups.empty')}
                     </div>
                   ) : (
                     <div className="samples-table-wrapper">
                       <table className="samples-table">
                         <thead>
                           <tr>
-                            <th>Kod</th>
-                            <th>Grup Adı &amp; Tipi</th>
-                            <th>Uygulama &amp; Doz</th>
-                            <th>Deneysel Birim</th>
-                            <th>Planlanan Tekerrür</th>
-                            <th>İşlemler</th>
+                            <th>{t('experiments.groups.colCode')}</th>
+                            <th>{t('experiments.groups.colNameType')}</th>
+                            <th>{t('experiments.groups.colTreatmentDose')}</th>
+                            <th>{t('experiments.groups.colUnit')}</th>
+                            <th>{t('experiments.groups.colPlannedReps')}</th>
+                            <th>{t('experiments.groups.colActions')}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -1776,7 +1834,7 @@ export const ExperimentManagementSection: React.FC<
                                 <div className="sample-primary-cell">
                                   <strong>{g.name}</strong>
                                   <span className="sample-submeta">
-                                    {GROUP_TYPE_LABELS[g.groupType]}
+                                    {t(GROUP_TYPE_KEYS[g.groupType])}
                                     {g.blockLabel ? ` • ${g.blockLabel}` : ''}
                                   </span>
                                 </div>
@@ -1786,8 +1844,10 @@ export const ExperimentManagementSection: React.FC<
                                   <span>{g.treatmentName}</span>
                                   {g.treatmentDose !== null && (
                                     <span className="sample-submeta">
-                                      Doz: {g.treatmentDose}{' '}
-                                      {g.treatmentUnit ?? ''}
+                                      {t('experiments.groups.doseDisplay', {
+                                        dose: g.treatmentDose,
+                                        unit: g.treatmentUnit ?? '',
+                                      }).trim()}
                                     </span>
                                   )}
                                 </div>
@@ -1806,14 +1866,14 @@ export const ExperimentManagementSection: React.FC<
                                             void handleGenerateReplicates(g.id)
                                           }
                                         >
-                                          Tekerrür Üret
+                                          {t('experiments.groups.generateRepsBtn')}
                                         </button>
                                         <button
                                           type="button"
                                           className="table-action-btn"
                                           onClick={() => handleOpenEditGroupForm(g)}
                                         >
-                                          Düzenle
+                                          {t('experiments.groups.editBtn')}
                                         </button>
                                         <button
                                           type="button"
@@ -1822,7 +1882,7 @@ export const ExperimentManagementSection: React.FC<
                                             void handleDeactivateGroup(g.id)
                                           }
                                         >
-                                          Pasife Al
+                                          {t('experiments.groups.deactivateBtn')}
                                         </button>
                                       </>
                                     )}
@@ -1836,10 +1896,10 @@ export const ExperimentManagementSection: React.FC<
                   )}
 
                   <h4 style={{ marginTop: '1.25rem' }}>
-                    Geçmiş Arşiv Analizleri ({expAnalyses.length})
+                    {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
-                    <p className="muted-text">Bu deneye bağlı istatistiksel analiz bulunmuyor.</p>
+                    <p className="muted-text">{t('experiments.analyses.empty')}</p>
                   ) : (
                     <ul className="eln-correction-list">
                       {expAnalyses.map((an) => (
@@ -1870,8 +1930,7 @@ export const ExperimentManagementSection: React.FC<
                 <div className="detail-tab-stack">
                   <div className="detail-tab-toolbar">
                     <p className="section-subtitle">
-                      Her deney grubunun tekerrürlerini, deneysel birim etiketlerini ve
-                      durumlarını takip edin.
+                      {t('experiments.replicates.subtitle')}
                     </p>
                     {canWrite &&
                       detailExperiment.status !== 'archived' &&
@@ -1881,7 +1940,7 @@ export const ExperimentManagementSection: React.FC<
                           className="primary-btn"
                           onClick={handleOpenNewReplicateForm}
                         >
-                          + Manuel Tekerrür Ekle
+                          {t('experiments.replicates.addBtn')}
                         </button>
                       )}
                   </div>
@@ -1891,7 +1950,7 @@ export const ExperimentManagementSection: React.FC<
                       onSubmit={(e) => void handleReplicateSubmit(e)}
                       className="inline-subform"
                     >
-                      <h4>Yeni Tekerrür Kaydı Ekle</h4>
+                      <h4>{t('experiments.replicates.formTitle')}</h4>
                       {repFormError && (
                         <div className="error-banner" role="alert">
                           {repFormError}
@@ -1899,7 +1958,7 @@ export const ExperimentManagementSection: React.FC<
                       )}
                       <div className="form-grid-2">
                         <div className="form-group">
-                          <label>Deney Grubu *</label>
+                          <label>{t('experiments.replicates.groupLabel')}</label>
                           <select
                             value={repGroupId}
                             onChange={(e) => setRepGroupId(e.target.value)}
@@ -1913,7 +1972,7 @@ export const ExperimentManagementSection: React.FC<
                           </select>
                         </div>
                         <div className="form-group">
-                          <label>Tekerrür No *</label>
+                          <label>{t('experiments.replicates.numberLabel')}</label>
                           <input
                             type="number"
                             min={1}
@@ -1924,7 +1983,7 @@ export const ExperimentManagementSection: React.FC<
                           />
                         </div>
                         <div className="form-group">
-                          <label>Tekerrür Kodu *</label>
+                          <label>{t('experiments.replicates.codeLabel')}</label>
                           <input
                             type="text"
                             required
@@ -1933,16 +1992,16 @@ export const ExperimentManagementSection: React.FC<
                           />
                         </div>
                         <div className="form-group">
-                          <label>Deneysel Birim Etiketi</label>
+                          <label>{t('experiments.replicates.unitLabel')}</label>
                           <input
                             type="text"
                             value={repUnitLabel}
                             onChange={(e) => setRepUnitLabel(e.target.value)}
-                            placeholder="Örn: Petri-4 / Saksı-B2"
+                            placeholder={t('experiments.replicates.unitPlaceholder')}
                           />
                         </div>
                         <div className="form-group">
-                          <label>Blok No (Opsiyonel)</label>
+                          <label>{t('experiments.replicates.blockLabel')}</label>
                           <input
                             type="number"
                             min={1}
@@ -1951,13 +2010,13 @@ export const ExperimentManagementSection: React.FC<
                           />
                         </div>
                         <div className="form-group">
-                          <label>İlişkili Numune (Opsiyonel)</label>
+                          <label>{t('experiments.replicates.sampleLabel')}</label>
                           <select
                             value={repSampleId}
                             onChange={(e) => setRepSampleId(e.target.value)}
                             className="status-select"
                           >
-                            <option value="">— Seçilmedi —</option>
+                            <option value="">{t('experiments.replicates.notSelected')}</option>
                             {linkableSamples.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.sampleCode} — {s.name}
@@ -1966,7 +2025,7 @@ export const ExperimentManagementSection: React.FC<
                           </select>
                         </div>
                         <div className="form-group">
-                          <label>Durum</label>
+                          <label>{t('experiments.replicates.statusLabel')}</label>
                           <select
                             value={repStatus}
                             onChange={(e) =>
@@ -1976,17 +2035,17 @@ export const ExperimentManagementSection: React.FC<
                             }
                             className="status-select"
                           >
-                            {Object.entries(REPLICATE_STATUS_LABELS).map(
-                              ([k, label]) => (
+                            {(Object.entries(REPLICATE_STATUS_KEYS) as Array<[ExperimentReplicateStatus, TranslationKey]>).map(
+                              ([k, key]) => (
                                 <option key={k} value={k}>
-                                  {label}
+                                  {t(key)}
                                 </option>
                               )
                             )}
                           </select>
                         </div>
                         <div className="form-group">
-                          <label>Gözlem / Sonuç Notu</label>
+                          <label>{t('experiments.replicates.notesLabel')}</label>
                           <input
                             type="text"
                             value={repNotes}
@@ -2000,14 +2059,16 @@ export const ExperimentManagementSection: React.FC<
                           className="secondary-btn"
                           onClick={() => setRepFormOpen(false)}
                         >
-                          Vazgeç
+                          {t('experiments.groups.cancelBtn')}
                         </button>
                         <button
                           type="submit"
                           className="primary-btn"
                           disabled={submittingRep}
                         >
-                          {submittingRep ? 'Ekleniyor...' : 'Tekerrürü Ekle'}
+                          {submittingRep
+                            ? t('experiments.replicates.addingBtn')
+                            : t('experiments.replicates.submitBtn')}
                         </button>
                       </div>
                     </form>
@@ -2015,21 +2076,20 @@ export const ExperimentManagementSection: React.FC<
 
                   {detailExperiment.replicates.length === 0 ? (
                     <div className="empty-state">
-                      Henüz tekerrür kaydı oluşturulmadı. Deney Grupları sekmesinden
-                      &ldquo;Tekerrür Üret&rdquo; butonunu kullanabilirsiniz.
+                      {t('experiments.replicates.empty')}
                     </div>
                   ) : (
                     <div className="samples-table-wrapper">
                       <table className="samples-table">
                         <thead>
                           <tr>
-                            <th>Tekerrür Kodu</th>
-                            <th>Grup</th>
-                            <th>No</th>
-                            <th>Deneysel Birim</th>
-                            <th>İlişkili Numune</th>
-                            <th>Durum</th>
-                            <th>İşlemler</th>
+                            <th>{t('experiments.replicates.colCode')}</th>
+                            <th>{t('experiments.replicates.colGroup')}</th>
+                            <th>{t('experiments.replicates.colNumber')}</th>
+                            <th>{t('experiments.replicates.colUnit')}</th>
+                            <th>{t('experiments.replicates.colSample')}</th>
+                            <th>{t('experiments.replicates.colStatus')}</th>
+                            <th>{t('experiments.replicates.colActions')}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2054,14 +2114,16 @@ export const ExperimentManagementSection: React.FC<
                                 <span
                                   className={`badge rep-status-${rep.status}`}
                                 >
-                                  {REPLICATE_STATUS_LABELS[rep.status]}
+                                  {t(REPLICATE_STATUS_KEYS[rep.status])}
                                 </span>
                               </td>
                               <td>
                                 {canWrite &&
                                   detailExperiment.status !== 'archived' && (
                                     <select
-                                      aria-label={`${rep.replicateCode} durumu`}
+                                      aria-label={t('experiments.replicates.statusSelectAria', {
+                                        code: rep.replicateCode,
+                                      })}
                                       value={rep.status}
                                       onChange={(e) =>
                                         void handleQuickReplicateStatus(
@@ -2072,11 +2134,11 @@ export const ExperimentManagementSection: React.FC<
                                       }
                                       className="status-select"
                                     >
-                                      {Object.entries(
-                                        REPLICATE_STATUS_LABELS
-                                      ).map(([k, label]) => (
+                                      {(Object.entries(
+                                        REPLICATE_STATUS_KEYS
+                                      ) as Array<[ExperimentReplicateStatus, TranslationKey]>).map(([k, key]) => (
                                         <option key={k} value={k}>
-                                          {label}
+                                          {t(key)}
                                         </option>
                                       ))}
                                     </select>
@@ -2090,10 +2152,10 @@ export const ExperimentManagementSection: React.FC<
                   )}
 
                   <h4 style={{ marginTop: '1.25rem' }}>
-                    Geçmiş Arşiv Analizleri ({expAnalyses.length})
+                    {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
-                    <p className="muted-text">Bu deneye bağlı istatistiksel analiz bulunmuyor.</p>
+                    <p className="muted-text">{t('experiments.analyses.empty')}</p>
                   ) : (
                     <ul className="eln-correction-list">
                       {expAnalyses.map((an) => (
@@ -2127,7 +2189,7 @@ export const ExperimentManagementSection: React.FC<
                       onSubmit={(e) => void handleLinkSampleSubmit(e)}
                       className="inline-subform"
                     >
-                      <h4>Mevcut Numuneyi Deneye Bağla</h4>
+                      <h4>{t('experiments.samples.formTitle')}</h4>
                       {linkError && (
                         <div className="error-banner" role="alert">
                           {linkError}
@@ -2135,7 +2197,7 @@ export const ExperimentManagementSection: React.FC<
                       )}
                       <div className="form-grid-2">
                         <div className="form-group">
-                          <label>Numune Seçin *</label>
+                          <label>{t('experiments.samples.selectLabel')}</label>
                           <select
                             required
                             value={linkSampleId}
@@ -2145,20 +2207,20 @@ export const ExperimentManagementSection: React.FC<
                           >
                             <option value="">
                               {loadingLinkableSamples
-                                ? 'Yetkili numuneler yükleniyor...'
-                                : '— Numune Seçin —'}
+                                ? t('experiments.samples.loadingOptions')
+                                : t('experiments.samples.selectPlaceholder')}
                             </option>
                             {availableSamplesToLink.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.sampleCode} — {s.name} (
-                                {s.project ? s.project.code : 'Genel Lab'})
+                                {s.project ? s.project.code : t('experiments.samples.generalLab')})
                               </option>
                             ))}
                           </select>
                         </div>
 
                         <div className="form-group">
-                          <label>Kullanım Rolü</label>
+                          <label>{t('experiments.samples.usageRoleLabel')}</label>
                           <select
                             value={linkUsageRole}
                             onChange={(e) =>
@@ -2168,10 +2230,10 @@ export const ExperimentManagementSection: React.FC<
                             }
                             className="status-select"
                           >
-                            {Object.entries(USAGE_ROLE_LABELS).map(
-                              ([k, label]) => (
+                            {(Object.entries(USAGE_ROLE_KEYS) as Array<[ExperimentSampleUsageRole, TranslationKey]>).map(
+                              ([k, key]) => (
                                 <option key={k} value={k}>
-                                  {label}
+                                  {t(key)}
                                 </option>
                               )
                             )}
@@ -2179,13 +2241,13 @@ export const ExperimentManagementSection: React.FC<
                         </div>
 
                         <div className="form-group">
-                          <label>Deney Grubu (Opsiyonel)</label>
+                          <label>{t('experiments.samples.groupLabel')}</label>
                           <select
                             value={linkGroupId}
                             onChange={(e) => setLinkGroupId(e.target.value)}
                             className="status-select"
                           >
-                            <option value="">— Tüm Deney —</option>
+                            <option value="">{t('experiments.samples.allExperimentOption')}</option>
                             {detailExperiment.groups.map((g) => (
                               <option key={g.id} value={g.id}>
                                 {g.groupCode} — {g.name}
@@ -2195,13 +2257,13 @@ export const ExperimentManagementSection: React.FC<
                         </div>
 
                         <div className="form-group">
-                          <label>Tekerrür (Opsiyonel)</label>
+                          <label>{t('experiments.samples.replicateLabel')}</label>
                           <select
                             value={linkReplicateId}
                             onChange={(e) => setLinkReplicateId(e.target.value)}
                             className="status-select"
                           >
-                            <option value="">— Belirtilmedi —</option>
+                            <option value="">{t('experiments.samples.notSpecifiedOption')}</option>
                             {detailExperiment.replicates
                               .filter(
                                 (r) => !linkGroupId || r.groupId === linkGroupId
@@ -2216,12 +2278,12 @@ export const ExperimentManagementSection: React.FC<
                       </div>
 
                       <div className="form-group">
-                        <label>İlişki Notu</label>
+                        <label>{t('experiments.samples.notesLabel')}</label>
                         <input
                           type="text"
                           value={linkNotes}
                           onChange={(e) => setLinkNotes(e.target.value)}
-                          placeholder="Örn: Başlangıç eksplant materyali olarak kullanıldı"
+                          placeholder={t('experiments.samples.notesPlaceholder')}
                         />
                       </div>
 
@@ -2232,8 +2294,8 @@ export const ExperimentManagementSection: React.FC<
                           disabled={submittingLink || !linkSampleId}
                         >
                           {submittingLink
-                            ? 'Bağlanıyor...'
-                            : 'Numuneyi Deneye Bağla'}
+                            ? t('experiments.samples.linkingBtn')
+                            : t('experiments.samples.linkBtn')}
                         </button>
                       </div>
                     </form>
@@ -2241,24 +2303,25 @@ export const ExperimentManagementSection: React.FC<
 
                   <div>
                     <h4 className="subblock-heading">
-                      Aktif İlişkili Numuneler (
-                      {detailExperiment.linkedSamples.length})
+                      {t('experiments.samples.activeHeading', {
+                        count: detailExperiment.linkedSamples.length,
+                      })}
                     </h4>
                     {detailExperiment.linkedSamples.length === 0 ? (
                       <div className="empty-state">
-                        Bu deneyle aktif olarak ilişkilendirilmiş numune bulunmuyor.
+                        {t('experiments.samples.empty')}
                       </div>
                     ) : (
                       <div className="samples-table-wrapper">
                         <table className="samples-table">
                           <thead>
                             <tr>
-                              <th>Numune Kodu</th>
-                              <th>Numune Adı</th>
-                              <th>Kullanım Rolü</th>
-                              <th>Grup / Tekerrür</th>
-                              <th>Bağlanma Tarihi</th>
-                              <th>İşlemler</th>
+                              <th>{t('experiments.samples.colCode')}</th>
+                              <th>{t('experiments.samples.colName')}</th>
+                              <th>{t('experiments.samples.colRole')}</th>
+                              <th>{t('experiments.samples.colGroupRep')}</th>
+                              <th>{t('experiments.samples.colLinkedAt')}</th>
+                              <th>{t('experiments.samples.colActions')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2295,7 +2358,7 @@ export const ExperimentManagementSection: React.FC<
                                     </span>
                                   </div>
                                 </td>
-                                <td>{USAGE_ROLE_LABELS[link.usageRole]}</td>
+                                <td>{t(USAGE_ROLE_KEYS[link.usageRole])}</td>
                                 <td>
                                   {link.groupCode ? (
                                     <span>
@@ -2305,7 +2368,7 @@ export const ExperimentManagementSection: React.FC<
                                         : ''}
                                     </span>
                                   ) : (
-                                    'Genel Deney'
+                                    t('experiments.samples.generalExperiment')
                                   )}
                                 </td>
                                 <td>{formatDateTime(link.linkedAt)}</td>
@@ -2323,7 +2386,7 @@ export const ExperimentManagementSection: React.FC<
                                             )
                                           }
                                         >
-                                          İlişkiyi Kaldır
+                                          {t('experiments.samples.unlinkBtn')}
                                         </button>
                                       )}
                                   </div>
@@ -2339,16 +2402,16 @@ export const ExperimentManagementSection: React.FC<
                   {detailExperiment.sampleLinkHistory.some((h) => !h.isActive) && (
                     <div>
                       <h4 className="subblock-heading">
-                        Numune İlişki Geçmişi (Kaldırılanlar Dahil)
+                        {t('experiments.samples.historyHeading')}
                       </h4>
                       <div className="samples-table-wrapper">
                         <table className="samples-table">
                           <thead>
                             <tr>
-                              <th>Numune</th>
-                              <th>Rol</th>
-                              <th>Durum</th>
-                              <th>Bağlanma / Kaldırılma</th>
+                              <th>{t('experiments.samples.historyColSample')}</th>
+                              <th>{t('experiments.samples.historyColRole')}</th>
+                              <th>{t('experiments.samples.historyColStatus')}</th>
+                              <th>{t('experiments.samples.historyColDates')}</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -2357,9 +2420,11 @@ export const ExperimentManagementSection: React.FC<
                                 <td>
                                   <code>{h.sampleCode}</code> — {h.sampleName}
                                 </td>
-                                <td>{USAGE_ROLE_LABELS[h.usageRole]}</td>
+                                <td>{t(USAGE_ROLE_KEYS[h.usageRole])}</td>
                                 <td>
-                                  {h.isActive ? 'Aktif' : 'İlişki Kaldırıldı'}
+                                  {h.isActive
+                                    ? t('experiments.samples.historyActive')
+                                    : t('experiments.samples.historyUnlinked')}
                                 </td>
                                 <td>
                                   {formatDateTime(h.linkedAt)}
@@ -2403,42 +2468,44 @@ export const ExperimentManagementSection: React.FC<
                           })
                           .catch((err) => {
                             setQuickElnError(
-                              err instanceof Error ? err.message : 'Defter kaydı eklenemedi.'
+                              err instanceof Error
+                                ? err.message
+                                : t('experiments.error.quickElnCreate')
                             );
                           })
                           .finally(() => setSubmittingQuickEln(false));
                       }}
                     >
-                      <h4 className="subblock-heading">Hızlı Defter Kaydı Oluştur (Taslak)</h4>
+                      <h4 className="subblock-heading">{t('experiments.eln.quickFormTitle')}</h4>
                       {quickElnError && <div className="error-banner">{quickElnError}</div>}
                       <div className="form-grid">
                         <label>
-                          Kayıt Kodu
+                          {t('experiments.eln.codeLabel')}
                           <input
                             type="text"
-                            placeholder="Örn: ELN-2026-001"
+                            placeholder={t('experiments.eln.codePlaceholder')}
                             value={quickElnCode}
                             onChange={(e) => setQuickElnCode(e.target.value)}
                           />
                         </label>
                         <label>
-                          Kayıt Türü
+                          {t('experiments.eln.typeLabel')}
                           <select
                             value={quickElnType}
                             onChange={(e) => setQuickElnType(e.target.value as ElnEntryType)}
                           >
-                            <option value="experiment_prep">Deney Hazırlığı</option>
-                            <option value="materials_methods">Materyal ve Yöntem</option>
-                            <option value="procedure_log">Uygulama / İşlem Kaydı</option>
-                            <option value="observation">Gözlem</option>
-                            <option value="measurement">Ölçüm</option>
-                            <option value="result">Sonuç</option>
-                            <option value="protocol_deviation">Protokol Sapması</option>
-                            <option value="general_note">Genel Laboratuvar Notu</option>
+                            <option value="experiment_prep">{t('experiments.elnType.experiment_prep')}</option>
+                            <option value="materials_methods">{t('experiments.elnType.materials_methods')}</option>
+                            <option value="procedure_log">{t('experiments.elnType.procedure_log')}</option>
+                            <option value="observation">{t('experiments.elnType.observation')}</option>
+                            <option value="measurement">{t('experiments.elnType.measurement')}</option>
+                            <option value="result">{t('experiments.elnType.result')}</option>
+                            <option value="protocol_deviation">{t('experiments.elnType.protocol_deviation')}</option>
+                            <option value="general_note">{t('experiments.elnType.general_note')}</option>
                           </select>
                         </label>
                         <label className="full-width">
-                          Başlık *
+                          {t('experiments.eln.titleLabel')}
                           <input
                             type="text"
                             required
@@ -2447,7 +2514,7 @@ export const ExperimentManagementSection: React.FC<
                           />
                         </label>
                         <label className="full-width">
-                          İçerik / Gözlem *
+                          {t('experiments.eln.contentLabel')}
                           <textarea
                             rows={3}
                             required
@@ -2462,7 +2529,9 @@ export const ExperimentManagementSection: React.FC<
                           className="primary-btn"
                           disabled={submittingQuickEln}
                         >
-                          {submittingQuickEln ? 'Kaydediliyor...' : 'Taslak Kaydet'}
+                          {submittingQuickEln
+                            ? t('experiments.groups.savingBtn')
+                            : t('experiments.eln.saveDraftBtn')}
                         </button>
                         {onNavigateToEln && (
                           <button
@@ -2473,7 +2542,7 @@ export const ExperimentManagementSection: React.FC<
                               onNavigateToEln(detailExperiment.id);
                             }}
                           >
-                            Tam ELN Ekranında Aç
+                            {t('experiments.eln.openFullElnBtn')}
                           </button>
                         )}
                       </div>
@@ -2482,13 +2551,13 @@ export const ExperimentManagementSection: React.FC<
 
                   <div>
                     <h4 className="subblock-heading">
-                      Kronolojik Laboratuvar Defteri Kayıtları ({expElnEntries.length})
+                      {t('experiments.eln.listHeading', { count: expElnEntries.length })}
                     </h4>
                     {loadingExpEln ? (
-                      <p className="muted-text">Defter kayıtları yükleniyor...</p>
+                      <p className="muted-text">{t('experiments.eln.loading')}</p>
                     ) : expElnEntries.length === 0 ? (
                       <div className="empty-state">
-                        Bu deney için henüz laboratuvar defteri kaydı oluşturulmamış.
+                        {t('experiments.eln.empty')}
                       </div>
                     ) : (
                       <div className="eln-versions-list">
@@ -2500,10 +2569,10 @@ export const ExperimentManagementSection: React.FC<
                                 <strong>{entry.title}</strong>{' '}
                                 <span className={`badge badge-eln-${entry.status}`}>
                                   {entry.status === 'finalized'
-                                    ? 'Kesinleştirilmiş'
+                                    ? t('experiments.elnStatus.finalized')
                                     : entry.status === 'archived'
-                                    ? 'Arşivlenmiş'
-                                    : 'Taslak'}
+                                    ? t('experiments.elnStatus.archived')
+                                    : t('experiments.elnStatus.draft')}
                                 </span>
                               </div>
                               <span className="muted-text small-text">
@@ -2520,7 +2589,7 @@ export const ExperimentManagementSection: React.FC<
                                   onNavigateToEln(detailExperiment.id, entry.id);
                                 }}
                               >
-                                Kaydı İncele / Kesinleştir →
+                                {t('experiments.eln.inspectFinalizeBtn')}
                               </button>
                             )}
                           </div>
@@ -2533,24 +2602,24 @@ export const ExperimentManagementSection: React.FC<
 
               {detailTab === 'inventory' && (
                 <div className="detail-tab-section">
-                  <h4>Deneyde Kullanılan Kimyasal ve Sarf Malzemeleri</h4>
+                  <h4>{t('experiments.inventory.heading')}</h4>
                   {loadingExpInventory ? (
-                    <p className="muted-text">Stok hareketleri yükleniyor...</p>
+                    <p className="muted-text">{t('experiments.inventory.loading')}</p>
                   ) : expInventoryMovements.length === 0 ? (
                     <p className="muted-text">
-                      Bu deneyle ilişkilendirilmiş stok hareketi henüz bulunmuyor.
+                      {t('experiments.inventory.empty')}
                     </p>
                   ) : (
                     <div className="table-wrap">
                       <table className="data-table">
                         <thead>
                           <tr>
-                            <th>Tarih</th>
-                            <th>Stok Kalemi</th>
-                            <th>Lot No</th>
-                            <th>Miktar</th>
-                            <th>ELN Kaydı</th>
-                            <th>İşlemi Yapan</th>
+                            <th>{t('experiments.inventory.colDate')}</th>
+                            <th>{t('experiments.inventory.colItem')}</th>
+                            <th>{t('experiments.inventory.colLot')}</th>
+                            <th>{t('experiments.inventory.colQty')}</th>
+                            <th>{t('experiments.inventory.colEln')}</th>
+                            <th>{t('experiments.inventory.colPerformedBy')}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2590,10 +2659,10 @@ export const ExperimentManagementSection: React.FC<
                   )}
 
                   <h4 style={{ marginTop: '1.25rem' }}>
-                    Geçmiş Arşiv Analizleri ({expAnalyses.length})
+                    {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
-                    <p className="muted-text">Bu deneye bağlı istatistiksel analiz bulunmuyor.</p>
+                    <p className="muted-text">{t('experiments.analyses.empty')}</p>
                   ) : (
                     <ul className="eln-correction-list">
                       {expAnalyses.map((an) => (
@@ -2622,31 +2691,35 @@ export const ExperimentManagementSection: React.FC<
 
               {detailTab === 'equipment' && (
                 <div className="detail-tab-section">
-                  <h4>Deneyde Kullanılan Laboratuvar Cihazları</h4>
+                  <h4>{t('experiments.equipment.heading')}</h4>
                   {loadingExpEquipment ? (
-                    <p className="muted-text">Cihaz kullanım kayıtları yükleniyor...</p>
+                    <p className="muted-text">{t('experiments.equipment.loading')}</p>
                   ) : expEquipmentLogs.length === 0 ? (
                     <p className="muted-text">
-                      Bu deneyle ilişkilendirilmiş cihaz kullanım kaydı henüz bulunmuyor.
+                      {t('experiments.equipment.empty')}
                     </p>
                   ) : (
                     <div className="table-wrap">
                       <table className="data-table">
                         <thead>
                           <tr>
-                            <th>Başlangıç</th>
-                            <th>Bitiş</th>
-                            <th>Cihaz</th>
-                            <th>Amaç</th>
-                            <th>Durum</th>
-                            <th>Kullanan</th>
+                            <th>{t('experiments.equipment.colStart')}</th>
+                            <th>{t('experiments.equipment.colEnd')}</th>
+                            <th>{t('experiments.equipment.colEquipment')}</th>
+                            <th>{t('experiments.equipment.colPurpose')}</th>
+                            <th>{t('experiments.equipment.colStatus')}</th>
+                            <th>{t('experiments.equipment.colUser')}</th>
                           </tr>
                         </thead>
                         <tbody>
                           {expEquipmentLogs.map((u) => (
                             <tr key={u.id}>
                               <td>{formatDateTime(u.startedAt)}</td>
-                              <td>{u.endedAt ? formatDateTime(u.endedAt) : 'Devam Ediyor'}</td>
+                              <td>
+                                {u.endedAt
+                                  ? formatDateTime(u.endedAt)
+                                  : t('experiments.equipmentStatus.ongoing')}
+                              </td>
                               <td>
                                 {onNavigateToEquipment ? (
                                   <button
@@ -2664,7 +2737,11 @@ export const ExperimentManagementSection: React.FC<
                                 )}
                               </td>
                               <td>{u.purpose}</td>
-                              <td>{u.status === 'completed' ? 'Tamamlandı' : 'Kullanımda'}</td>
+                              <td>
+                                {u.status === 'completed'
+                                  ? t('experiments.equipmentStatus.completed')
+                                  : t('experiments.equipmentStatus.inUse')}
+                              </td>
                               <td>{u.userName}</td>
                             </tr>
                           ))}
@@ -2674,10 +2751,10 @@ export const ExperimentManagementSection: React.FC<
                   )}
 
                   <h4 style={{ marginTop: '1.25rem' }}>
-                    Geçmiş Arşiv Analizleri ({expAnalyses.length})
+                    {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
-                    <p className="muted-text">Bu deneye bağlı istatistiksel analiz bulunmuyor.</p>
+                    <p className="muted-text">{t('experiments.analyses.empty')}</p>
                   ) : (
                     <ul className="eln-correction-list">
                       {expAnalyses.map((an) => (
@@ -2704,25 +2781,34 @@ export const ExperimentManagementSection: React.FC<
                 </div>
               )}
 
+              {detailTab === 'spatial' && (
+                <div className="detail-tab-section">
+                  <ExperimentSpatialMapPanel
+                    experiment={detailExperiment}
+                    canWrite={canWrite}
+                  />
+                </div>
+              )}
+
               {detailTab === 'datasets' && (
                 <div className="detail-tab-section">
-                  <h4>Deneye Bağlı Bilimsel Veri Setleri</h4>
+                  <h4>{t('experiments.datasets.heading')}</h4>
                   {loadingExpDatasets ? (
-                    <p className="muted-text">Veri setleri yükleniyor...</p>
+                    <p className="muted-text">{t('experiments.datasets.loading')}</p>
                   ) : expDatasets.length === 0 ? (
                     <p className="muted-text">
-                      Bu deneyle ilişkilendirilmiş bilimsel veri seti henüz bulunmuyor.
+                      {t('experiments.datasets.empty')}
                     </p>
                   ) : (
                     <div className="table-wrap">
                       <table className="data-table">
                         <thead>
                           <tr>
-                            <th>Kod</th>
-                            <th>Veri Seti Adı</th>
-                            <th>Tür</th>
-                            <th>Değişken / Gözlem</th>
-                            <th>Durum</th>
+                            <th>{t('experiments.datasets.colCode')}</th>
+                            <th>{t('experiments.datasets.colTitle')}</th>
+                            <th>{t('experiments.datasets.colType')}</th>
+                            <th>{t('experiments.datasets.colVarObs')}</th>
+                            <th>{t('experiments.datasets.colStatus')}</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -2756,10 +2842,10 @@ export const ExperimentManagementSection: React.FC<
                   )}
 
                   <h4 style={{ marginTop: '1.25rem' }}>
-                    Geçmiş Arşiv Analizleri ({expAnalyses.length})
+                    {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
-                    <p className="muted-text">Bu deneye bağlı istatistiksel analiz bulunmuyor.</p>
+                    <p className="muted-text">{t('experiments.analyses.empty')}</p>
                   ) : (
                     <ul className="eln-correction-list">
                       {expAnalyses.map((an) => (
@@ -2803,11 +2889,12 @@ export const ExperimentManagementSection: React.FC<
               <div>
                 <h3 id="exp-form-title">
                   {formMode === 'create'
-                    ? 'Yeni Bilimsel Deney Oluştur'
-                    : 'Deney Bilgilerini Güncelle'}
+                    ? t('experiments.form.createTitle')
+                    : t('experiments.form.editTitle')}
                 </h3>
                 <p className="section-subtitle">
-                  Laboratuvar: <strong>{session.activeLab.name}</strong> (
+                  {t('experiments.form.labPrefix')}{' '}
+                  <strong>{session.activeLab.name}</strong> (
                   <code>{session.activeLab.code}</code>)
                 </p>
               </div>
@@ -2816,7 +2903,7 @@ export const ExperimentManagementSection: React.FC<
                 className="secondary-btn"
                 onClick={handleCloseFormModal}
               >
-                İptal
+                {t('experiments.form.cancelBtn')}
               </button>
             </div>
 
@@ -2833,7 +2920,7 @@ export const ExperimentManagementSection: React.FC<
               <div className="form-grid-2">
                 <div className="form-group">
                   <label htmlFor="exp-form-code">
-                    Deney Kodu (Laboratuvar İçi Benzersiz) *
+                    {t('experiments.form.codeLabel')}
                   </label>
                   <input
                     id="exp-form-code"
@@ -2841,7 +2928,7 @@ export const ExperimentManagementSection: React.FC<
                     required
                     minLength={2}
                     maxLength={64}
-                    placeholder="Örn: EXP-2026-MAIZE-SYN01"
+                    placeholder={t('experiments.form.codePlaceholder')}
                     value={formState.experimentCode}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -2853,14 +2940,16 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-title-input">Deney Adı *</label>
+                  <label htmlFor="exp-form-title-input">
+                    {t('experiments.form.titleLabel')}
+                  </label>
                   <input
                     id="exp-form-title-input"
                     type="text"
                     required
                     minLength={2}
                     maxLength={240}
-                    placeholder="Örn: Mısır Embriyolarında Sentetik Tohum Uygulamaları"
+                    placeholder={t('experiments.form.titlePlaceholder')}
                     value={formState.title}
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, title: e.target.value }))
@@ -2870,7 +2959,7 @@ export const ExperimentManagementSection: React.FC<
 
                 <div className="form-group">
                   <label htmlFor="exp-form-project">
-                    Bağlı Araştırma Projesi *
+                    {t('experiments.form.projectLabel')}
                   </label>
                   <select
                     id="exp-form-project"
@@ -2882,7 +2971,7 @@ export const ExperimentManagementSection: React.FC<
                     }
                     className="status-select"
                   >
-                    <option value="">— Proje Seçin —</option>
+                    <option value="">{t('experiments.form.projectPlaceholder')}</option>
                     {writableProjects.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.code} — {p.title}
@@ -2892,7 +2981,9 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-lead">Deney Sorumlusu *</label>
+                  <label htmlFor="exp-form-lead">
+                    {t('experiments.form.leadLabel')}
+                  </label>
                   <select
                     id="exp-form-lead"
                     value={formState.leadResearcherId}
@@ -2911,7 +3002,7 @@ export const ExperimentManagementSection: React.FC<
                     ) : (
                       labMembers.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.fullName} — {LAB_ROLE_LABELS[m.role]}
+                          {m.fullName} — {t(LAB_ROLE_KEYS[m.role])}
                         </option>
                       ))
                     )}
@@ -2919,7 +3010,9 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-type">Deney Tipi *</label>
+                  <label htmlFor="exp-form-type">
+                    {t('experiments.form.typeLabel')}
+                  </label>
                   <select
                     id="exp-form-type"
                     value={formState.experimentType}
@@ -2931,10 +3024,10 @@ export const ExperimentManagementSection: React.FC<
                     }
                     className="status-select"
                   >
-                    {Object.entries(EXPERIMENT_TYPE_LABELS).map(
-                      ([k, label]) => (
+                    {Object.entries(EXPERIMENT_TYPE_KEYS).map(
+                      ([k, key]) => (
                         <option key={k} value={k}>
-                          {label}
+                          {t(key)}
                         </option>
                       )
                     )}
@@ -2942,7 +3035,9 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-design">Deney Tasarımı *</label>
+                  <label htmlFor="exp-form-design">
+                    {t('experiments.form.designLabel')}
+                  </label>
                   <select
                     id="exp-form-design"
                     value={formState.designType}
@@ -2954,10 +3049,10 @@ export const ExperimentManagementSection: React.FC<
                     }
                     className="status-select"
                   >
-                    {Object.entries(EXPERIMENT_DESIGN_LABELS).map(
-                      ([k, label]) => (
+                    {Object.entries(EXPERIMENT_DESIGN_KEYS).map(
+                      ([k, key]) => (
                         <option key={k} value={k}>
-                          {label}
+                          {t(key)}
                         </option>
                       )
                     )}
@@ -2965,12 +3060,14 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-organism">Organizma / Tür</label>
+                  <label htmlFor="exp-form-organism">
+                    {t('experiments.form.organismLabel')}
+                  </label>
                   <input
                     id="exp-form-organism"
                     type="text"
                     maxLength={160}
-                    placeholder="Örn: Zea mays L."
+                    placeholder={t('experiments.form.organismPlaceholder')}
                     value={formState.organismSpecies}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -2982,12 +3079,14 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-genotype">Genotip / Çeşit</label>
+                  <label htmlFor="exp-form-genotype">
+                    {t('experiments.form.genotypeLabel')}
+                  </label>
                   <input
                     id="exp-form-genotype"
                     type="text"
                     maxLength={160}
-                    placeholder="Örn: B73 / Hi-II"
+                    placeholder={t('experiments.form.genotypePlaceholder')}
                     value={formState.genotypeCultivar}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -2999,12 +3098,14 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-material">Deney Materyali</label>
+                  <label htmlFor="exp-form-material">
+                    {t('experiments.form.materialLabel')}
+                  </label>
                   <input
                     id="exp-form-material"
                     type="text"
                     maxLength={200}
-                    placeholder="Örn: Olgunlaşmamış embriyo"
+                    placeholder={t('experiments.form.materialPlaceholder')}
                     value={formState.experimentalMaterial}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -3016,12 +3117,14 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-unit">Deneysel Birim Bilgisi</label>
+                  <label htmlFor="exp-form-unit">
+                    {t('experiments.form.unitLabel')}
+                  </label>
                   <input
                     id="exp-form-unit"
                     type="text"
                     maxLength={200}
-                    placeholder="Örn: 25 sentetik tohum içeren petri kabı"
+                    placeholder={t('experiments.form.unitPlaceholder')}
                     value={formState.experimentalUnit}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -3034,7 +3137,7 @@ export const ExperimentManagementSection: React.FC<
 
                 <div className="form-group">
                   <label htmlFor="exp-form-reps">
-                    Planlanan Tekerrür Sayısı / Grup *
+                    {t('experiments.form.plannedRepsLabel')}
                   </label>
                   <input
                     id="exp-form-reps"
@@ -3053,7 +3156,9 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-status">Deney Durumu *</label>
+                  <label htmlFor="exp-form-status">
+                    {t('experiments.form.statusLabel')}
+                  </label>
                   <select
                     id="exp-form-status"
                     value={formState.status}
@@ -3068,15 +3173,17 @@ export const ExperimentManagementSection: React.FC<
                     }
                     className="status-select"
                   >
-                    <option value="planned">Planlandı</option>
-                    <option value="active">Aktif Yürütülüyor</option>
-                    <option value="on_hold">Askıda</option>
-                    <option value="completed">Tamamlandı</option>
+                    <option value="planned">{t('experiments.status.planned')}</option>
+                    <option value="active">{t('experiments.status.active')}</option>
+                    <option value="on_hold">{t('experiments.status.on_hold')}</option>
+                    <option value="completed">{t('experiments.status.completed')}</option>
                   </select>
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-start">Başlangıç Tarihi</label>
+                  <label htmlFor="exp-form-start">
+                    {t('experiments.form.startDateLabel')}
+                  </label>
                   <input
                     id="exp-form-start"
                     type="date"
@@ -3088,7 +3195,9 @@ export const ExperimentManagementSection: React.FC<
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="exp-form-end">Bitiş Tarihi</label>
+                  <label htmlFor="exp-form-end">
+                    {t('experiments.form.endDateLabel')}
+                  </label>
                   <input
                     id="exp-form-end"
                     type="date"
@@ -3102,13 +3211,13 @@ export const ExperimentManagementSection: React.FC<
 
               <div className="form-group">
                 <label htmlFor="exp-form-treatment-summary">
-                  Uygulamalar ve Doz Özeti
+                  {t('experiments.form.treatmentSummaryLabel')}
                 </label>
                 <input
                   id="exp-form-treatment-summary"
                   type="text"
                   maxLength={1000}
-                  placeholder="Örn: Sodyum Aljinat %2, %3, %4 + 100 mM CaCl2"
+                  placeholder={t('experiments.form.treatmentSummaryPlaceholder')}
                   value={formState.treatmentSummary}
                   onChange={(e) =>
                     setFormState((s) => ({
@@ -3120,7 +3229,9 @@ export const ExperimentManagementSection: React.FC<
               </div>
 
               <div className="form-group">
-                <label htmlFor="exp-form-objective">Deney Amacı</label>
+                <label htmlFor="exp-form-objective">
+                  {t('experiments.form.objectiveLabel')}
+                </label>
                 <textarea
                   id="exp-form-objective"
                   rows={2}
@@ -3133,7 +3244,9 @@ export const ExperimentManagementSection: React.FC<
               </div>
 
               <div className="form-group">
-                <label htmlFor="exp-form-desc">Deney Açıklaması</label>
+                <label htmlFor="exp-form-desc">
+                  {t('experiments.form.descriptionLabel')}
+                </label>
                 <textarea
                   id="exp-form-desc"
                   rows={2}
@@ -3147,7 +3260,7 @@ export const ExperimentManagementSection: React.FC<
 
               <div className="metadata-editor-block">
                 <div className="metadata-editor-header">
-                  <label>Ek Teknik Özellikler (Metadata)</label>
+                  <label>{t('experiments.form.metadataLabel')}</label>
                   <button
                     type="button"
                     className="secondary-btn"
@@ -3161,14 +3274,14 @@ export const ExperimentManagementSection: React.FC<
                       }))
                     }
                   >
-                    + Ek Alan Ekle
+                    {t('experiments.form.addMetadataBtn')}
                   </button>
                 </div>
                 {formState.metadataEntries.map((entry, idx) => (
                   <div key={idx} className="metadata-editor-row">
                     <input
                       type="text"
-                      placeholder="Özellik adı"
+                      placeholder={t('experiments.form.metadataKeyPlaceholder')}
                       value={entry.key}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -3182,7 +3295,7 @@ export const ExperimentManagementSection: React.FC<
                     />
                     <input
                       type="text"
-                      placeholder="Değer"
+                      placeholder={t('experiments.form.metadataValuePlaceholder')}
                       value={entry.value}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -3206,7 +3319,7 @@ export const ExperimentManagementSection: React.FC<
                         }))
                       }
                     >
-                      Sil
+                      {t('experiments.form.deleteMetadataBtn')}
                     </button>
                   </div>
                 ))}
@@ -3232,7 +3345,7 @@ export const ExperimentManagementSection: React.FC<
                   disabled={submittingForm}
                   onClick={handleCloseFormModal}
                 >
-                  Vazgeç
+                  {t('experiments.form.discardBtn')}
                 </button>
                 <button
                   type="submit"
@@ -3240,12 +3353,12 @@ export const ExperimentManagementSection: React.FC<
                   disabled={submittingForm}
                 >
                   {submittingForm
-                    ? 'Kaydediliyor...'
+                    ? t('experiments.groups.savingBtn')
                     : pendingCreatedExperiment
-                      ? 'Özel Alanları Tekrar Kaydet'
+                      ? t('experiments.form.retryCustomFieldsBtn')
                       : formMode === 'create'
-                        ? 'Deneyi Oluştur'
-                        : 'Değişiklikleri Kaydet'}
+                        ? t('experiments.form.createSubmitBtn')
+                        : t('experiments.form.editSubmitBtn')}
                 </button>
               </div>
             </form>
@@ -3263,13 +3376,13 @@ export const ExperimentManagementSection: React.FC<
         >
           <div className="modal-panel">
             <div className="modal-header">
-              <h3 id="archive-exp-title">Deneyi Arşivle</h3>
+              <h3 id="archive-exp-title">{t('experiments.archive.title')}</h3>
               <button
                 type="button"
                 className="secondary-btn"
                 onClick={() => setArchivingExperiment(null)}
               >
-                Kapat
+                {t('experiments.detail.closeBtn')}
               </button>
             </div>
             <form onSubmit={(e) => void handleConfirmArchive(e)}>
@@ -3280,14 +3393,14 @@ export const ExperimentManagementSection: React.FC<
                   </div>
                 )}
                 <p>
-                  <code>{archivingExperiment.experimentCode}</code> kodlu{' '}
-                  <strong>{archivingExperiment.title}</strong> deneyini arşivlemek
-                  üzeresiniz. Tüm deney grupları, tekerrürler ve numune ilişkileri
-                  denetim iziyle birlikte kalıcı olarak korunur.
+                  {t('experiments.archive.confirmMessage', {
+                    code: archivingExperiment.experimentCode,
+                    title: archivingExperiment.title,
+                  })}
                 </p>
                 <div className="form-group">
                   <label htmlFor="archive-exp-reason">
-                    Arşivleme Gerekçesi (Opsiyonel)
+                    {t('experiments.archive.reasonLabel')}
                   </label>
                   <textarea
                     id="archive-exp-reason"
@@ -3305,14 +3418,16 @@ export const ExperimentManagementSection: React.FC<
                   disabled={submittingArchive}
                   onClick={() => setArchivingExperiment(null)}
                 >
-                  Vazgeç
+                  {t('experiments.form.discardBtn')}
                 </button>
                 <button
                   type="submit"
                   className="primary-btn danger-primary-btn"
                   disabled={submittingArchive}
                 >
-                  {submittingArchive ? 'Arşivleniyor...' : 'Onayla ve Arşivle'}
+                  {submittingArchive
+                    ? t('experiments.archive.archivingBtn')
+                    : t('experiments.archive.confirmBtn')}
                 </button>
               </div>
             </form>

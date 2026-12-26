@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
+import { BulkCsvImportDrawer } from './BulkCsvImportDrawer.js';
+import { LabelPrintDrawer } from './LabelPrintDrawer.js';
+import { StoragePlateMapPanel } from './StoragePlateMapPanel.js';
 import { Drawer } from './ui/Drawer.js';
 import {
   archiveInventoryItemApi,
@@ -45,61 +49,47 @@ interface InventorySectionProps {
   onNavigateToEln?: (experimentId: string, entryId: string) => void;
 }
 
-const MATERIAL_TYPE_LABELS: Record<InventoryMaterialType, string> = {
-  chemical: 'Kimyasal',
-  consumable: 'Sarf Malzemesi',
-  media_component: 'Besiyeri Bileşeni',
-  biological_material: 'Biyolojik Materyal',
-  lab_ware: 'Laboratuvar Gereci',
-  other: 'Diğer',
+const MATERIAL_TYPE_KEYS: Record<InventoryMaterialType, TranslationKey> = {
+  chemical: 'inventory.materialType.chemical',
+  consumable: 'inventory.materialType.consumable',
+  media_component: 'inventory.materialType.media_component',
+  biological_material: 'inventory.materialType.biological_material',
+  lab_ware: 'inventory.materialType.lab_ware',
+  other: 'inventory.materialType.other',
 };
 
-const LOT_STATUS_LABELS: Record<InventoryLotStatus, string> = {
-  active: 'Aktif',
-  quarantined: 'Karantinada',
-  depleted: 'Tükenmiş',
-  expired: 'SKT Geçmiş',
-  archived: 'Arşivlenmiş',
+const LOT_STATUS_KEYS: Record<InventoryLotStatus, TranslationKey> = {
+  active: 'inventory.lotStatus.active',
+  quarantined: 'inventory.lotStatus.quarantined',
+  depleted: 'inventory.lotStatus.depleted',
+  expired: 'inventory.lotStatus.expired',
+  archived: 'inventory.lotStatus.archived',
 };
 
-const LOCATION_TYPE_LABELS: Record<StorageLocationType, string> = {
-  room: 'Oda',
-  cabinet: 'Dolap',
-  shelf: 'Raf',
-  drawer: 'Çekmece',
-  refrigerator: 'Buzdolabı',
-  freezer: 'Derin Dondurucu',
-  other: 'Diğer',
+const LOCATION_TYPE_KEYS: Record<StorageLocationType, TranslationKey> = {
+  room: 'inventory.locationType.room',
+  cabinet: 'inventory.locationType.cabinet',
+  shelf: 'inventory.locationType.shelf',
+  drawer: 'inventory.locationType.drawer',
+  refrigerator: 'inventory.locationType.refrigerator',
+  freezer: 'inventory.locationType.freezer',
+  other: 'inventory.locationType.other',
 };
 
-const MOVEMENT_TYPE_LABELS: Record<StockMovementType, string> = {
-  initial_stock: 'İlk Stok Girişi',
-  purchase_receipt: 'Satın Alma Girişi',
-  lab_use: 'Laboratuvar İçi Kullanım',
-  experiment_use: 'Deney İçin Kullanım',
-  eln_use: 'ELN Kaydıyla Kullanım',
-  return_in: 'İade',
-  loss_waste: 'Fire / Kayıp',
-  disposal: 'İmha',
-  count_adjustment: 'Sayım Düzeltmesi',
-  transfer_out: 'Transfer Çıkışı',
-  transfer_in: 'Transfer Girişi',
-  reversal: 'Ters Kayıt',
+const MOVEMENT_TYPE_KEYS: Record<StockMovementType, TranslationKey> = {
+  initial_stock: 'inventory.movementType.initial_stock',
+  purchase_receipt: 'inventory.movementType.purchase_receipt',
+  lab_use: 'inventory.movementType.lab_use',
+  experiment_use: 'inventory.movementType.experiment_use',
+  eln_use: 'inventory.movementType.eln_use',
+  return_in: 'inventory.movementType.return_in',
+  loss_waste: 'inventory.movementType.loss_waste',
+  disposal: 'inventory.movementType.disposal',
+  count_adjustment: 'inventory.movementType.count_adjustment',
+  transfer_out: 'inventory.movementType.transfer_out',
+  transfer_in: 'inventory.movementType.transfer_in',
+  reversal: 'inventory.movementType.reversal',
 };
-
-function formatDate(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('tr-TR');
-}
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('tr-TR');
-}
 
 export function InventorySection({
   activeLab,
@@ -108,9 +98,19 @@ export function InventorySection({
   onNavigateToExperiment,
   onNavigateToEln,
 }: InventorySectionProps) {
+  const { t, formatDate } = useI18n();
+  const formatDateTime = (iso: string | null) =>
+    formatDate(iso, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   const canWrite = activeLab.role !== 'viewer';
 
-  const [subView, setSubView] = useState<'items' | 'movements' | 'locations'>('items');
+  const [subView, setSubView] = useState<'items' | 'movements' | 'locations' | 'containers'>('items');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
@@ -227,6 +227,8 @@ export function InventorySection({
   // Reversal modal
   const [reversalTarget, setReversalTarget] = useState<StockMovementItem | null>(null);
   const [reversalReason, setReversalReason] = useState('');
+  const [labelDrawerOpen, setLabelDrawerOpen] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
 
   const loadAlertsAndRefs = useCallback(async () => {
     try {
@@ -243,9 +245,9 @@ export function InventorySection({
       setExperiments(expRes.items);
       setElnEntries(elnRes.items);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok uyarıları yüklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.loadAlerts'));
     }
-  }, []);
+  }, [t]);
 
   const loadItems = useCallback(async () => {
     setItemsLoading(true);
@@ -266,7 +268,7 @@ export function InventorySection({
       setTotalPages(res.pagination.totalPages);
       setTotalItems(res.pagination.total);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok kalemleri yüklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.loadItems'));
     } finally {
       setItemsLoading(false);
     }
@@ -280,6 +282,7 @@ export function InventorySection({
     sortBy,
     sortDir,
     page,
+    t,
   ]);
 
   const loadMovements = useCallback(async () => {
@@ -289,11 +292,11 @@ export function InventorySection({
       setMovements(res.items);
       setMovementsTotalPages(res.pagination.totalPages);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok hareketleri yüklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.loadMovements'));
     } finally {
       setMovementsLoading(false);
     }
-  }, [movementsPage]);
+  }, [movementsPage, t]);
 
   const openItemDetail = useCallback(async (itemId: string) => {
     setDetailLoading(true);
@@ -302,11 +305,11 @@ export function InventorySection({
       const res = await getInventoryItemApi(itemId);
       setSelectedItem(res.item);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok detayı yüklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.loadItemDetail'));
     } finally {
       setDetailLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     void loadAlertsAndRefs();
@@ -409,7 +412,7 @@ export function InventorySection({
           hazardInfo: itemForm.hazardInfo || null,
           description: itemForm.description || null,
         });
-        setSuccessMsg('Stok kalemi güncellendi.');
+        setSuccessMsg(t('inventory.success.itemUpdated'));
       } else {
         await createInventoryItemApi({
           itemCode: itemForm.itemCode,
@@ -429,12 +432,12 @@ export function InventorySection({
           hazardInfo: itemForm.hazardInfo || null,
           description: itemForm.description || null,
         });
-        setSuccessMsg('Yeni stok kalemi oluşturuldu.');
+        setSuccessMsg(t('inventory.success.itemCreated'));
       }
       setItemModalOpen(false);
       await refreshAll(selectedItem?.id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok kalemi kaydedilemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.saveItem'));
     }
   };
 
@@ -442,11 +445,11 @@ export function InventorySection({
     setErrorMsg(null);
     try {
       await archiveInventoryItemApi(itemId);
-      setSuccessMsg('Stok kalemi arşivlendi.');
+      setSuccessMsg(t('inventory.success.itemArchived'));
       setSelectedItem(null);
       await refreshAll();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Arşivleme başarısız.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.archiveItem'));
     }
   };
 
@@ -493,10 +496,10 @@ export function InventorySection({
         notes: lotForm.notes || null,
       });
       setLotModalOpen(false);
-      setSuccessMsg('Yeni lot kaydedildi.');
+      setSuccessMsg(t('inventory.success.lotCreated'));
       await refreshAll(selectedItem?.id === lotForm.inventoryItemId ? selectedItem.id : undefined);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Lot kaydedilemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.saveLot'));
     }
   };
 
@@ -508,7 +511,7 @@ export function InventorySection({
     setErrorMsg(null);
     const targetId = itemId ?? selectedItem?.id ?? items[0]?.id ?? '';
     if (!targetId) {
-      setErrorMsg('Önce bir stok kalemi oluşturmalısınız.');
+      setErrorMsg(t('inventory.error.createItemFirst'));
       return;
     }
     try {
@@ -533,7 +536,7 @@ export function InventorySection({
       });
       setMovementModalOpen(true);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok kalemi lotları yüklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.loadItemLots'));
     }
   };
 
@@ -549,7 +552,7 @@ export function InventorySection({
         unit: firstLot?.unit ?? res.item.baseUnit,
       }));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok kalemi yüklenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.loadItem'));
     }
   };
 
@@ -573,10 +576,10 @@ export function InventorySection({
         notes: movementForm.notes || null,
       });
       setMovementModalOpen(false);
-      setSuccessMsg('Stok hareketi atomik olarak kaydedildi.');
+      setSuccessMsg(t('inventory.success.movementRecorded'));
       await refreshAll(selectedItem?.id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Stok hareketi kaydedilemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.saveMovement'));
     }
   };
 
@@ -589,10 +592,10 @@ export function InventorySection({
       await reverseStockMovementApi(reversalTarget.id, reversalReason);
       setReversalTarget(null);
       setReversalReason('');
-      setSuccessMsg('Ters kayıt başarıyla oluşturuldu ve stok miktarı güncellendi.');
+      setSuccessMsg(t('inventory.success.reversalCreated'));
       await refreshAll(selectedItem?.id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Ters kayıt oluşturulamadı.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.createReversal'));
     }
   };
 
@@ -608,13 +611,13 @@ export function InventorySection({
       );
       setMoveModalLotId(null);
       setMoveReason('');
-      setSuccessMsg('Lot konumu güncellendi ve konum geçmişine işlendi.');
+      setSuccessMsg(t('inventory.success.lotMoved'));
       if (selectedLotDetail?.id === res.lot.id) {
         setSelectedLotDetail(res.lot);
       }
       await refreshAll(selectedItem?.id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Lot taşınamadı.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.moveLot'));
     }
   };
 
@@ -622,10 +625,12 @@ export function InventorySection({
     setErrorMsg(null);
     try {
       await updateInventoryLotStatusApi(lotId, { status });
-      setSuccessMsg(`Lot durumu "${LOT_STATUS_LABELS[status]}" olarak güncellendi.`);
+      setSuccessMsg(
+        t('inventory.success.lotStatusUpdated', { status: t(LOT_STATUS_KEYS[status]) })
+      );
       await refreshAll(selectedItem?.id);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Lot durumu güncellenemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.updateLotStatus'));
     }
   };
 
@@ -650,10 +655,10 @@ export function InventorySection({
         temperatureCondition: '',
         description: '',
       });
-      setSuccessMsg('Depolama konumu eklendi.');
+      setSuccessMsg(t('inventory.success.locationCreated'));
       await loadAlertsAndRefs();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Depolama konumu kaydedilemedi.');
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.saveLocation'));
     }
   };
 
@@ -663,32 +668,56 @@ export function InventorySection({
     <section className="section-stack">
       <div className="section-topbar">
         <div>
-          <h2 className="section-title">Laboratuvar Stok ve Sarf Malzeme Yönetimi</h2>
+          <h2 className="section-title">{t('inventory.title')}</h2>
           <p className="section-desc">
-            Aktif Laboratuvar: <strong>{activeLab.name}</strong> ({activeLab.code}) — Lot bazlı
-            izleme, atomik stok hareketleri ve depolama konumları.
+            {t('inventory.subtitlePrefix')} <strong>{activeLab.name}</strong> ({activeLab.code}){' '}
+            {t('inventory.subtitleSuffix')}
           </p>
         </div>
-        {canWrite ? (
-          <div className="ui-action-row">
-            <button type="button" className="btn-secondary" onClick={() => setLocationModalOpen(true)}>
-              + Konum Ekle
-            </button>
-            <button type="button" className="btn-secondary" onClick={() => handleOpenCreateLot()}>
-              + Lot Ekle
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              onClick={() => void handleOpenMovementModal()}
-            >
-              Stok Hareketi Kaydet
-            </button>
-            <button type="button" className="btn-primary" onClick={handleOpenCreateItem}>
-              + Yeni Stok Kalemi
-            </button>
-          </div>
-        ) : null}
+        <div className="ui-action-row">
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="inventory-label-print-btn"
+            disabled={!selectedItem || selectedItem.lots.length === 0}
+            title={
+              selectedItem
+                ? t('inventory.action.printLabelsTitleSelected')
+                : t('inventory.action.printLabelsTitleEmpty')
+            }
+            onClick={() => setLabelDrawerOpen(true)}
+          >
+            {t('inventory.action.printLabels')}
+          </button>
+          {canWrite ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                data-testid="inventory-csv-import-btn"
+                onClick={() => setCsvImportOpen(true)}
+              >
+                {t('inventory.action.bulkCsvImport')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => setLocationModalOpen(true)}>
+                {t('inventory.action.addLocation')}
+              </button>
+              <button type="button" className="btn-secondary" onClick={() => handleOpenCreateLot()}>
+                {t('inventory.action.addLot')}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void handleOpenMovementModal()}
+              >
+                {t('inventory.action.recordMovement')}
+              </button>
+              <button type="button" className="btn-primary" onClick={handleOpenCreateItem}>
+                {t('inventory.action.newItem')}
+              </button>
+            </>
+          ) : null}
+        </div>
       </div>
 
       {errorMsg ? <div className="error-banner">{errorMsg}</div> : null}
@@ -706,7 +735,7 @@ export function InventorySection({
               setPage(1);
             }}
           >
-            <span className="metric-label">Kritik Stok Altı Ürün</span>
+            <span className="metric-label">{t('inventory.alerts.criticalItems')}</span>
             <strong className="metric-value tabular-nums">{alerts.criticalItems.length}</strong>
           </button>
           <button
@@ -718,7 +747,9 @@ export function InventorySection({
               setPage(1);
             }}
           >
-            <span className="metric-label">SKT Yaklaşan Lot ({alerts.expiringWindowDays} gün)</span>
+            <span className="metric-label">
+              {t('inventory.alerts.expiringSoonLots', { days: alerts.expiringWindowDays })}
+            </span>
             <strong className="metric-value tabular-nums">{alerts.expiringSoonLots.length}</strong>
           </button>
           <button
@@ -729,7 +760,7 @@ export function InventorySection({
               if (alerts.expiredLots[0]) void openItemDetail(alerts.expiredLots[0].inventoryItemId);
             }}
           >
-            <span className="metric-label">SKT Geçmiş Lot</span>
+            <span className="metric-label">{t('inventory.alerts.expiredLots')}</span>
             <strong className="metric-value tabular-nums">{alerts.expiredLots.length}</strong>
           </button>
           <button
@@ -741,7 +772,7 @@ export function InventorySection({
               setPage(1);
             }}
           >
-            <span className="metric-label">Tükenmiş Lot</span>
+            <span className="metric-label">{t('inventory.alerts.depletedLots')}</span>
             <strong className="metric-value tabular-nums">{alerts.depletedLots.length}</strong>
           </button>
         </div>
@@ -754,21 +785,29 @@ export function InventorySection({
           className={`ui-tab-pill ${subView === 'items' ? 'active' : ''}`}
           onClick={() => setSubView('items')}
         >
-          Stok Kalemleri ({totalItems})
+          {t('inventory.tabs.items', { count: totalItems })}
         </button>
         <button
           type="button"
           className={`ui-tab-pill ${subView === 'movements' ? 'active' : ''}`}
           onClick={() => setSubView('movements')}
         >
-          Stok Hareket Geçmişi
+          {t('inventory.tabs.movements')}
         </button>
         <button
           type="button"
           className={`ui-tab-pill ${subView === 'locations' ? 'active' : ''}`}
           onClick={() => setSubView('locations')}
         >
-          Depolama Konumları ({locations.length})
+          {t('inventory.tabs.locations', { count: locations.length })}
+        </button>
+        <button
+          type="button"
+          className={`ui-tab-pill ${subView === 'containers' ? 'active' : ''}`}
+          onClick={() => setSubView('containers')}
+          data-testid="inventory-tab-containers"
+        >
+          {t('inventory.tabs.containers')}
         </button>
       </div>
 
@@ -779,7 +818,7 @@ export function InventorySection({
             <input
               type="search"
               className="ui-input filter-grid-search"
-              placeholder="Ürün adı, stok kodu, CAS veya katalog no ara..."
+              placeholder={t('inventory.filters.searchPlaceholder')}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -789,7 +828,7 @@ export function InventorySection({
             <input
               type="text"
               className="ui-input"
-              placeholder="Kategori..."
+              placeholder={t('inventory.filters.categoryPlaceholder')}
               value={categoryFilter}
               onChange={(e) => {
                 setCategoryFilter(e.target.value);
@@ -804,10 +843,10 @@ export function InventorySection({
                 setPage(1);
               }}
             >
-              <option value="">Tüm Malzeme Türleri</option>
-              {(Object.keys(MATERIAL_TYPE_LABELS) as InventoryMaterialType[]).map((t) => (
-                <option key={t} value={t}>
-                  {MATERIAL_TYPE_LABELS[t]}
+              <option value="">{t('inventory.filters.allMaterialTypes')}</option>
+              {(Object.keys(MATERIAL_TYPE_KEYS) as InventoryMaterialType[]).map((materialType) => (
+                <option key={materialType} value={materialType}>
+                  {t(MATERIAL_TYPE_KEYS[materialType])}
                 </option>
               ))}
             </select>
@@ -823,12 +862,12 @@ export function InventorySection({
                 setSortDir(sd);
               }}
             >
-              <option value="name:asc">Ad (A-Z)</option>
-              <option value="name:desc">Ad (Z-A)</option>
-              <option value="itemCode:asc">Stok Kodu (A-Z)</option>
-              <option value="totalQuantity:asc">Miktar (Artan)</option>
-              <option value="totalQuantity:desc">Miktar (Azalan)</option>
-              <option value="createdAt:desc">En Yeni</option>
+              <option value="name:asc">{t('inventory.sort.nameAsc')}</option>
+              <option value="name:desc">{t('inventory.sort.nameDesc')}</option>
+              <option value="itemCode:asc">{t('inventory.sort.itemCodeAsc')}</option>
+              <option value="totalQuantity:asc">{t('inventory.sort.quantityAsc')}</option>
+              <option value="totalQuantity:desc">{t('inventory.sort.quantityDesc')}</option>
+              <option value="createdAt:desc">{t('inventory.sort.newest')}</option>
             </select>
             <div className="filter-checkbox-group">
               <label className="filter-checkbox-label">
@@ -840,7 +879,7 @@ export function InventorySection({
                     setPage(1);
                   }}
                 />
-                Kritik Stok
+                {t('inventory.filters.criticalOnly')}
               </label>
               <label className="filter-checkbox-label">
                 <input
@@ -851,7 +890,7 @@ export function InventorySection({
                     setPage(1);
                   }}
                 />
-                SKT Yaklaşan
+                {t('inventory.filters.expiringSoonOnly')}
               </label>
               <label className="filter-checkbox-label">
                 <input
@@ -862,29 +901,29 @@ export function InventorySection({
                     setPage(1);
                   }}
                 />
-                Tükenmiş
+                {t('inventory.filters.depletedOnly')}
               </label>
             </div>
           </div>
 
           {itemsLoading ? (
-            <p className="muted-text">Stok kalemleri yükleniyor...</p>
+            <p className="muted-text">{t('inventory.items.loading')}</p>
           ) : items.length === 0 ? (
-            <p className="muted-text">Seçilen kriterlere uygun stok kalemi bulunamadı.</p>
+            <p className="muted-text">{t('inventory.items.empty')}</p>
           ) : (
             <div className="table-responsive">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Stok Kodu</th>
-                    <th>Ürün / Malzeme</th>
-                    <th>Tür / Kategori</th>
-                    <th>Toplam Miktar</th>
-                    <th>Kritik Seviye</th>
-                    <th>Aktif Lot</th>
-                    <th>En Yakın SKT</th>
-                    <th>Uyarılar</th>
-                    <th>İşlemler</th>
+                    <th>{t('inventory.items.col.itemCode')}</th>
+                    <th>{t('inventory.items.col.itemName')}</th>
+                    <th>{t('inventory.items.col.typeCategory')}</th>
+                    <th>{t('inventory.items.col.totalQuantity')}</th>
+                    <th>{t('inventory.items.col.criticalLevel')}</th>
+                    <th>{t('inventory.items.col.activeLots')}</th>
+                    <th>{t('inventory.items.col.nearestExpiry')}</th>
+                    <th>{t('inventory.items.col.alerts')}</th>
+                    <th>{t('inventory.items.col.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -897,12 +936,12 @@ export function InventorySection({
                         <strong>{item.name}</strong>
                         {item.casNumber ? (
                           <div className="muted-text small-text">
-                            CAS: {item.casNumber}
+                            {t('inventory.items.casLabel', { cas: item.casNumber })}
                           </div>
                         ) : null}
                       </td>
                       <td>
-                        <div>{MATERIAL_TYPE_LABELS[item.materialType]}</div>
+                        <div>{t(MATERIAL_TYPE_KEYS[item.materialType])}</div>
                         <div className="muted-text small-text">
                           {item.category}
                         </div>
@@ -920,22 +959,22 @@ export function InventorySection({
                       <td>
                         <div className="ui-action-row">
                           {item.isBelowCritical ? (
-                            <span className="badge badge-warning">Kritik Stok</span>
+                            <span className="badge badge-warning">{t('inventory.badge.criticalStock')}</span>
                           ) : null}
                           {item.hasExpiringSoonLot ? (
-                            <span className="badge badge-warning">SKT Yakın</span>
+                            <span className="badge badge-warning">{t('inventory.badge.expiringSoon')}</span>
                           ) : null}
                           {item.hasExpiredLot ? (
-                            <span className="badge badge-danger">SKT Geçmiş</span>
+                            <span className="badge badge-danger">{t('inventory.badge.expired')}</span>
                           ) : null}
                           {item.hasDepletedLot ? (
-                            <span className="badge">Tükenmiş Lot</span>
+                            <span className="badge">{t('inventory.badge.depletedLot')}</span>
                           ) : null}
                           {!item.isBelowCritical &&
                           !item.hasExpiringSoonLot &&
                           !item.hasExpiredLot &&
                           !item.hasDepletedLot ? (
-                            <span className="badge badge-success">Normal</span>
+                            <span className="badge badge-success">{t('inventory.badge.normal')}</span>
                           ) : null}
                         </div>
                       </td>
@@ -946,7 +985,7 @@ export function InventorySection({
                             className="btn-secondary btn-sm"
                             onClick={() => void openItemDetail(item.id)}
                           >
-                            Detay
+                            {t('inventory.items.actionDetail')}
                           </button>
                           {canWrite ? (
                             <button
@@ -954,7 +993,7 @@ export function InventorySection({
                               className="btn-secondary btn-sm"
                               onClick={() => void handleOpenMovementModal(item.id)}
                             >
-                              Hareket
+                              {t('inventory.items.actionMovement')}
                             </button>
                           ) : null}
                         </div>
@@ -974,10 +1013,10 @@ export function InventorySection({
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
-                Önceki
+                {t('inventory.pagination.previous')}
               </button>
               <span className="muted-text">
-                Sayfa {page} / {totalPages}
+                {t('inventory.pagination.pageInfo', { page, totalPages })}
               </span>
               <button
                 type="button"
@@ -985,7 +1024,7 @@ export function InventorySection({
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => p + 1)}
               >
-                Sonraki
+                {t('inventory.pagination.next')}
               </button>
             </div>
           ) : null}
@@ -996,23 +1035,23 @@ export function InventorySection({
       {subView === 'movements' ? (
         <>
           {movementsLoading ? (
-            <p className="muted-text">Stok hareketleri yükleniyor...</p>
+            <p className="muted-text">{t('inventory.movements.loading')}</p>
           ) : movements.length === 0 ? (
-            <p className="muted-text">Henüz stok hareketi kaydı yok.</p>
+            <p className="muted-text">{t('inventory.movements.empty')}</p>
           ) : (
             <div className="table-responsive">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Tarih</th>
-                    <th>Stok Kalemi</th>
-                    <th>Lot</th>
-                    <th>Hareket Türü</th>
-                    <th>Miktar</th>
-                    <th>Önce → Sonra</th>
-                    <th>Deney / ELN</th>
-                    <th>İşlemi Yapan</th>
-                    <th>İşlem</th>
+                    <th>{t('inventory.movements.col.date')}</th>
+                    <th>{t('inventory.movements.col.item')}</th>
+                    <th>{t('inventory.movements.col.lot')}</th>
+                    <th>{t('inventory.movements.col.type')}</th>
+                    <th>{t('inventory.movements.col.quantity')}</th>
+                    <th>{t('inventory.movements.col.beforeAfter')}</th>
+                    <th>{t('inventory.movements.col.experimentEln')}</th>
+                    <th>{t('inventory.movements.col.performedBy')}</th>
+                    <th>{t('inventory.movements.col.action')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1025,7 +1064,7 @@ export function InventorySection({
                       <td>
                         <code>{m.lotNumber}</code>
                       </td>
-                      <td>{MOVEMENT_TYPE_LABELS[m.movementType]}</td>
+                      <td>{t(MOVEMENT_TYPE_KEYS[m.movementType])}</td>
                       <td>
                         <strong className={m.direction === 1 ? 'text-success tabular-nums' : 'text-danger tabular-nums'}>
                           {m.direction === 1 ? '+' : '-'}
@@ -1071,10 +1110,10 @@ export function InventorySection({
                               setReversalReason('');
                             }}
                           >
-                            Ters Kayıt
+                            {t('inventory.movements.reverseBtn')}
                           </button>
                         ) : m.isReversed ? (
-                          <span className="badge">Terslendi</span>
+                          <span className="badge">{t('inventory.movements.reversedBadge')}</span>
                         ) : (
                           '—'
                         )}
@@ -1093,10 +1132,13 @@ export function InventorySection({
                 disabled={movementsPage <= 1}
                 onClick={() => setMovementsPage((p) => Math.max(1, p - 1))}
               >
-                Önceki
+                {t('inventory.pagination.previous')}
               </button>
               <span className="muted-text">
-                Sayfa {movementsPage} / {movementsTotalPages}
+                {t('inventory.pagination.pageInfo', {
+                  page: movementsPage,
+                  totalPages: movementsTotalPages,
+                })}
               </span>
               <button
                 type="button"
@@ -1104,7 +1146,7 @@ export function InventorySection({
                 disabled={movementsPage >= movementsTotalPages}
                 onClick={() => setMovementsPage((p) => p + 1)}
               >
-                Sonraki
+                {t('inventory.pagination.next')}
               </button>
             </div>
           ) : null}
@@ -1117,12 +1159,12 @@ export function InventorySection({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Konum Kodu</th>
-                <th>Konum Adı</th>
-                <th>Tür</th>
-                <th>Üst Konum</th>
-                <th>Sıcaklık / Koşul</th>
-                <th>Durum</th>
+                <th>{t('inventory.locations.col.code')}</th>
+                <th>{t('inventory.locations.col.name')}</th>
+                <th>{t('inventory.locations.col.type')}</th>
+                <th>{t('inventory.locations.col.parent')}</th>
+                <th>{t('inventory.locations.col.temperature')}</th>
+                <th>{t('inventory.locations.col.status')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1132,12 +1174,14 @@ export function InventorySection({
                     <code className="mono-code">{loc.locationCode}</code>
                   </td>
                   <td>{loc.name}</td>
-                  <td>{LOCATION_TYPE_LABELS[loc.locationType]}</td>
+                  <td>{t(LOCATION_TYPE_KEYS[loc.locationType])}</td>
                   <td>{loc.parentLocationName ?? '—'}</td>
                   <td>{loc.temperatureCondition ?? '—'}</td>
                   <td>
                     <span className={`badge ${loc.isActive ? 'badge-success' : ''}`}>
-                      {loc.isActive ? 'Aktif' : 'Pasif'}
+                      {loc.isActive
+                        ? t('inventory.locations.statusActive')
+                        : t('inventory.locations.statusInactive')}
                     </span>
                   </td>
                 </tr>
@@ -1145,6 +1189,15 @@ export function InventorySection({
             </tbody>
           </table>
         </div>
+      ) : null}
+
+      {/* 4. Görsel Depolama Kutusu / 96-Well Plaka Haritası */}
+      {subView === 'containers' ? (
+        <StoragePlateMapPanel
+          activeLab={activeLab}
+          locations={locations}
+          canWrite={canWrite}
+        />
       ) : null}
 
       {/* Stok Detay Çekmecesi */}
@@ -1158,21 +1211,21 @@ export function InventorySection({
               <>
                 <code className="mono-code">{selectedItem.itemCode}</code>
                 <span className="badge badge-neutral">
-                  {MATERIAL_TYPE_LABELS[selectedItem.materialType]}
+                  {t(MATERIAL_TYPE_KEYS[selectedItem.materialType])}
                 </span>
                 <span className="badge badge-neutral">{selectedItem.category}</span>
               </>
             ) : undefined
           }
-          title={selectedItem ? selectedItem.name : 'Stok Detayı'}
+          title={selectedItem ? selectedItem.name : t('inventory.detail.defaultTitle')}
           subtitle={
             selectedItem ? (
               <>
-                Toplam Stok:{' '}
+                {t('inventory.detail.totalStockPrefix')}{' '}
                 <strong className="tabular-nums">
                   {selectedItem.totalCurrentQuantity} {selectedItem.baseUnit}
                 </strong>{' '}
-                (Kritik Seviye:{' '}
+                ({t('inventory.detail.criticalLevelPrefix')}{' '}
                 <span className="tabular-nums">
                   {selectedItem.criticalStockLevel} {selectedItem.baseUnit}
                 </span>
@@ -1182,7 +1235,7 @@ export function InventorySection({
           }
         >
           {detailLoading && !selectedItem ? (
-            <p className="muted">Stok detayı yükleniyor...</p>
+            <p className="muted">{t('inventory.detail.loading')}</p>
           ) : selectedItem ? (
             <div className="drawer-section-stack">
 
@@ -1193,21 +1246,21 @@ export function InventorySection({
                       className="btn-primary btn-sm"
                       onClick={() => void handleOpenMovementModal(selectedItem.id)}
                     >
-                      + Stok Hareketi
+                      {t('inventory.detail.actionAddMovement')}
                     </button>
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
                       onClick={() => handleOpenCreateLot(selectedItem)}
                     >
-                      + Yeni Lot Ekle
+                      {t('inventory.detail.actionAddLot')}
                     </button>
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
                       onClick={() => handleOpenEditItem(selectedItem)}
                     >
-                      Düzenle
+                      {t('inventory.detail.actionEdit')}
                     </button>
                     {selectedItem.status === 'active' ? (
                       <button
@@ -1215,7 +1268,7 @@ export function InventorySection({
                         className="btn-secondary btn-sm"
                         onClick={() => void handleArchiveItem(selectedItem.id)}
                       >
-                        Arşivle
+                        {t('inventory.detail.actionArchive')}
                       </button>
                     ) : null}
                   </div>
@@ -1224,44 +1277,46 @@ export function InventorySection({
                 {/* Genel Ürün Bilgileri */}
                 <div className="detail-grid" style={{ marginBottom: '1rem' }}>
                   <div>
-                    <strong>Üretici / Tedarikçi:</strong> {selectedItem.manufacturer ?? '—'} /{' '}
-                    {selectedItem.supplier ?? '—'}
+                    <strong>{t('inventory.detail.manufacturerSupplier')}</strong>{' '}
+                    {selectedItem.manufacturer ?? '—'} / {selectedItem.supplier ?? '—'}
                   </div>
                   <div>
-                    <strong>Katalog No / CAS:</strong> {selectedItem.catalogNumber ?? '—'} /{' '}
-                    {selectedItem.casNumber ?? '—'}
+                    <strong>{t('inventory.detail.catalogCas')}</strong>{' '}
+                    {selectedItem.catalogNumber ?? '—'} / {selectedItem.casNumber ?? '—'}
                   </div>
                   <div>
-                    <strong>Formül / Molekül Ağırlığı:</strong>{' '}
+                    <strong>{t('inventory.detail.formulaMw')}</strong>{' '}
                     {selectedItem.molecularFormula ?? '—'} / {selectedItem.molecularWeight ?? '—'}
                   </div>
                   <div>
-                    <strong>Saflık / Konsantrasyon:</strong>{' '}
+                    <strong>{t('inventory.detail.purityConcentration')}</strong>{' '}
                     {selectedItem.purityOrConcentration ?? '—'}
                   </div>
                   <div>
-                    <strong>Depolama Koşulları:</strong> {selectedItem.storageConditions ?? '—'}
+                    <strong>{t('inventory.detail.storageConditions')}</strong>{' '}
+                    {selectedItem.storageConditions ?? '—'}
                   </div>
                   <div>
-                    <strong>Tehlike / Güvenlik:</strong> {selectedItem.hazardInfo ?? '—'}
+                    <strong>{t('inventory.detail.hazardSafety')}</strong>{' '}
+                    {selectedItem.hazardInfo ?? '—'}
                   </div>
                 </div>
 
                 {/* Lot Listesi */}
-                <h4>Lotlar ({selectedItem.lots.length})</h4>
+                <h4>{t('inventory.detail.lotsTitle', { count: selectedItem.lots.length })}</h4>
                 {selectedItem.lots.length === 0 ? (
-                  <p className="muted">Bu stok kalemine ait lot kaydı bulunmuyor.</p>
+                  <p className="muted">{t('inventory.detail.lotsEmpty')}</p>
                 ) : (
                   <div className="table-wrap" style={{ marginBottom: '1rem' }}>
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>Lot No</th>
-                          <th>Güncel / İlk Miktar</th>
-                          <th>SKT</th>
-                          <th>Konum</th>
-                          <th>Durum</th>
-                          <th>İşlemler</th>
+                          <th>{t('inventory.detail.lotsCol.lotNo')}</th>
+                          <th>{t('inventory.detail.lotsCol.currentInitial')}</th>
+                          <th>{t('inventory.detail.lotsCol.expiry')}</th>
+                          <th>{t('inventory.detail.lotsCol.location')}</th>
+                          <th>{t('inventory.detail.lotsCol.status')}</th>
+                          <th>{t('inventory.detail.lotsCol.actions')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1279,11 +1334,11 @@ export function InventorySection({
                               {formatDate(lot.expirationDate)}
                               {lot.isExpired ? (
                                 <span className="badge badge-danger" style={{ marginLeft: '0.4rem' }}>
-                                  Süresi Dolmuş
+                                  {t('inventory.detail.lotExpiredBadge')}
                                 </span>
                               ) : lot.isExpiringSoon ? (
                                 <span className="badge badge-warn" style={{ marginLeft: '0.4rem' }}>
-                                  Yaklaşıyor
+                                  {t('inventory.detail.lotExpiringSoonBadge')}
                                 </span>
                               ) : null}
                             </td>
@@ -1293,7 +1348,7 @@ export function InventorySection({
                                 : '—'}
                             </td>
                             <td>
-                              <span className="badge">{LOT_STATUS_LABELS[lot.status]}</span>
+                              <span className="badge">{t(LOT_STATUS_KEYS[lot.status])}</span>
                             </td>
                             <td>
                               <div className="action-row">
@@ -1305,7 +1360,7 @@ export function InventorySection({
                                     setSelectedLotDetail(res.lot);
                                   }}
                                 >
-                                  Geçmiş
+                                  {t('inventory.detail.lotHistoryBtn')}
                                 </button>
                                 {canWrite ? (
                                   <>
@@ -1318,7 +1373,7 @@ export function InventorySection({
                                         setMoveReason('');
                                       }}
                                     >
-                                      Taşı
+                                      {t('inventory.detail.lotMoveBtn')}
                                     </button>
                                     {lot.status === 'active' ? (
                                       <button
@@ -1328,7 +1383,7 @@ export function InventorySection({
                                           void handleUpdateLotStatus(lot.id, 'quarantined')
                                         }
                                       >
-                                        Karantina
+                                        {t('inventory.detail.lotQuarantineBtn')}
                                       </button>
                                     ) : lot.status === 'quarantined' ? (
                                       <button
@@ -1336,7 +1391,7 @@ export function InventorySection({
                                         className="btn-secondary btn-sm"
                                         onClick={() => void handleUpdateLotStatus(lot.id, 'active')}
                                       >
-                                        Aktifleştir
+                                        {t('inventory.detail.lotActivateBtn')}
                                       </button>
                                     ) : null}
                                   </>
@@ -1353,9 +1408,13 @@ export function InventorySection({
                 {/* İlişkili Deneyler & ELN */}
                 <div className="detail-grid" style={{ marginBottom: '1rem' }}>
                   <div>
-                    <h4>İlişkili Deneyler ({selectedItem.linkedExperiments.length})</h4>
+                    <h4>
+                      {t('inventory.detail.linkedExperimentsTitle', {
+                        count: selectedItem.linkedExperiments.length,
+                      })}
+                    </h4>
                     {selectedItem.linkedExperiments.length === 0 ? (
-                      <p className="muted">Deney kullanımı yok.</p>
+                      <p className="muted">{t('inventory.detail.linkedExperimentsEmpty')}</p>
                     ) : (
                       <ul className="simple-list">
                         {selectedItem.linkedExperiments.map((exp) => (
@@ -1374,9 +1433,13 @@ export function InventorySection({
                     )}
                   </div>
                   <div>
-                    <h4>İlişkili ELN Kayıtları ({selectedItem.linkedElnEntries.length})</h4>
+                    <h4>
+                      {t('inventory.detail.linkedElnTitle', {
+                        count: selectedItem.linkedElnEntries.length,
+                      })}
+                    </h4>
                     {selectedItem.linkedElnEntries.length === 0 ? (
-                      <p className="muted">ELN bağlantılı kullanım yok.</p>
+                      <p className="muted">{t('inventory.detail.linkedElnEmpty')}</p>
                     ) : (
                       <ul className="simple-list">
                         {selectedItem.linkedElnEntries.map((eln) => (
@@ -1399,21 +1462,25 @@ export function InventorySection({
                 </div>
 
                 {/* Son Hareketler */}
-                <h4>Son Stok Hareketleri ({selectedItem.recentMovements.length})</h4>
+                <h4>
+                  {t('inventory.detail.recentMovementsTitle', {
+                    count: selectedItem.recentMovements.length,
+                  })}
+                </h4>
                 {selectedItem.recentMovements.length === 0 ? (
-                  <p className="muted">Hareket kaydı yok.</p>
+                  <p className="muted">{t('inventory.detail.recentMovementsEmpty')}</p>
                 ) : (
                   <div className="table-wrap">
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>Tarih</th>
-                          <th>Lot</th>
-                          <th>Tür</th>
-                          <th>Miktar</th>
-                          <th>Önce → Sonra</th>
-                          <th>Kullanıcı</th>
-                          <th>İşlem</th>
+                          <th>{t('inventory.movements.col.date')}</th>
+                          <th>{t('inventory.movements.col.lot')}</th>
+                          <th>{t('inventory.detail.recentCol.type')}</th>
+                          <th>{t('inventory.movements.col.quantity')}</th>
+                          <th>{t('inventory.movements.col.beforeAfter')}</th>
+                          <th>{t('inventory.detail.recentCol.user')}</th>
+                          <th>{t('inventory.movements.col.action')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1423,7 +1490,7 @@ export function InventorySection({
                             <td>
                               <code>{m.lotNumber}</code>
                             </td>
-                            <td>{MOVEMENT_TYPE_LABELS[m.movementType]}</td>
+                            <td>{t(MOVEMENT_TYPE_KEYS[m.movementType])}</td>
                             <td>
                               {m.direction === 1 ? '+' : '-'}
                               {m.quantity} {m.unit}
@@ -1442,10 +1509,12 @@ export function InventorySection({
                                     setReversalReason('');
                                   }}
                                 >
-                                  Ters Kayıt
+                                  {t('inventory.movements.reverseBtn')}
                                 </button>
                               ) : m.isReversed ? (
-                                <span className="badge">Terslendi</span>
+                                <span className="badge">
+                                  {t('inventory.movements.reversedBadge')}
+                                </span>
                               ) : (
                                 '—'
                               )}
@@ -1468,17 +1537,19 @@ export function InventorySection({
           onClose={() => setSelectedLotDetail(null)}
           size="md"
           headerMeta={<code className="mono-code">{selectedLotDetail.lotNumber}</code>}
-          title="Lot Konum Geçmişi"
+          title={t('inventory.lotHistory.drawerTitle')}
         >
-            <h4>Depolama Konum Değişiklik Geçmişi</h4>
+            <h4>{t('inventory.lotHistory.sectionTitle')}</h4>
             {selectedLotDetail.locationHistory.length === 0 ? (
-              <p className="muted">Konum geçmişi kaydı yok.</p>
+              <p className="muted">{t('inventory.lotHistory.empty')}</p>
             ) : (
               <ul className="simple-list">
                 {selectedLotDetail.locationHistory.map((h) => (
                   <li key={h.id}>
-                    <strong>{formatDateTime(h.movedAt)}</strong>: {h.fromLocationName ?? 'Başlangıç'}{' '}
-                    → <strong>{h.toLocationName ?? 'Konumsuz'}</strong> ({h.movedByName})
+                    <strong>{formatDateTime(h.movedAt)}</strong>:{' '}
+                    {h.fromLocationName ?? t('inventory.lotHistory.initial')} →{' '}
+                    <strong>{h.toLocationName ?? t('inventory.lotHistory.unassigned')}</strong> (
+                    {h.movedByName})
                     {h.reason ? ` — ${h.reason}` : ''}
                   </li>
                 ))}
@@ -1493,7 +1564,11 @@ export function InventorySection({
           open
           onClose={() => setItemModalOpen(false)}
           size="lg"
-          title={editingItemId ? 'Stok Kalemini Düzenle' : 'Yeni Stok Kalemi'}
+          title={
+            editingItemId
+              ? t('inventory.itemForm.editTitle')
+              : t('inventory.itemForm.createTitle')
+          }
           footer={
             <>
               <button
@@ -1501,10 +1576,10 @@ export function InventorySection({
                 className="btn-secondary"
                 onClick={() => setItemModalOpen(false)}
               >
-                İptal
+                {t('inventory.common.cancel')}
               </button>
               <button type="submit" form="inv-item-form" className="btn-primary">
-                Kaydet
+                {t('inventory.common.save')}
               </button>
             </>
           }
@@ -1512,17 +1587,17 @@ export function InventorySection({
             <form id="inv-item-form" onSubmit={(e) => void handleSaveItem(e)} className="form-grid">
               {!editingItemId ? (
                 <div className="field-group">
-                  <label>Stok Kodu *</label>
+                  <label>{t('inventory.itemForm.itemCode')}</label>
                   <input
                     required
                     value={itemForm.itemCode}
                     onChange={(e) => setItemForm({ ...itemForm, itemCode: e.target.value })}
-                    placeholder="Örn: INV-GEN-PEG6000"
+                    placeholder={t('inventory.itemForm.itemCodePlaceholder')}
                   />
                 </div>
               ) : null}
               <div className="field-group">
-                <label>Ürün / Malzeme Adı *</label>
+                <label>{t('inventory.itemForm.name')}</label>
                 <input
                   required
                   value={itemForm.name}
@@ -1530,7 +1605,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Kategori *</label>
+                <label>{t('inventory.itemForm.category')}</label>
                 <input
                   required
                   value={itemForm.category}
@@ -1538,7 +1613,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Malzeme Türü *</label>
+                <label>{t('inventory.itemForm.materialType')}</label>
                 <select
                   value={itemForm.materialType}
                   onChange={(e) =>
@@ -1548,24 +1623,26 @@ export function InventorySection({
                     })
                   }
                 >
-                  {(Object.keys(MATERIAL_TYPE_LABELS) as InventoryMaterialType[]).map((t) => (
-                    <option key={t} value={t}>
-                      {MATERIAL_TYPE_LABELS[t]}
-                    </option>
-                  ))}
+                  {(Object.keys(MATERIAL_TYPE_KEYS) as InventoryMaterialType[]).map(
+                    (materialType) => (
+                      <option key={materialType} value={materialType}>
+                        {t(MATERIAL_TYPE_KEYS[materialType])}
+                      </option>
+                    )
+                  )}
                 </select>
               </div>
               <div className="field-group">
-                <label>Temel Ölçü Birimi *</label>
+                <label>{t('inventory.itemForm.baseUnit')}</label>
                 <input
                   required
                   value={itemForm.baseUnit}
                   onChange={(e) => setItemForm({ ...itemForm, baseUnit: e.target.value })}
-                  placeholder="g, mL, L, adet, kutu..."
+                  placeholder={t('inventory.itemForm.baseUnitPlaceholder')}
                 />
               </div>
               <div className="field-group">
-                <label>Kritik Stok Seviyesi</label>
+                <label>{t('inventory.itemForm.criticalStockLevel')}</label>
                 <input
                   type="number"
                   step="0.0001"
@@ -1575,49 +1652,49 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Üretici</label>
+                <label>{t('inventory.itemForm.manufacturer')}</label>
                 <input
                   value={itemForm.manufacturer}
                   onChange={(e) => setItemForm({ ...itemForm, manufacturer: e.target.value })}
                 />
               </div>
               <div className="field-group">
-                <label>Tedarikçi</label>
+                <label>{t('inventory.itemForm.supplier')}</label>
                 <input
                   value={itemForm.supplier}
                   onChange={(e) => setItemForm({ ...itemForm, supplier: e.target.value })}
                 />
               </div>
               <div className="field-group">
-                <label>Katalog / Ürün No</label>
+                <label>{t('inventory.itemForm.catalogNumber')}</label>
                 <input
                   value={itemForm.catalogNumber}
                   onChange={(e) => setItemForm({ ...itemForm, catalogNumber: e.target.value })}
                 />
               </div>
               <div className="field-group">
-                <label>CAS Numarası</label>
+                <label>{t('inventory.itemForm.casNumber')}</label>
                 <input
                   value={itemForm.casNumber}
                   onChange={(e) => setItemForm({ ...itemForm, casNumber: e.target.value })}
                 />
               </div>
               <div className="field-group">
-                <label>Molekül Formülü</label>
+                <label>{t('inventory.itemForm.molecularFormula')}</label>
                 <input
                   value={itemForm.molecularFormula}
                   onChange={(e) => setItemForm({ ...itemForm, molecularFormula: e.target.value })}
                 />
               </div>
               <div className="field-group">
-                <label>Molekül Ağırlığı</label>
+                <label>{t('inventory.itemForm.molecularWeight')}</label>
                 <input
                   value={itemForm.molecularWeight}
                   onChange={(e) => setItemForm({ ...itemForm, molecularWeight: e.target.value })}
                 />
               </div>
               <div className="field-group">
-                <label>Saflık / Konsantrasyon</label>
+                <label>{t('inventory.itemForm.purityOrConcentration')}</label>
                 <input
                   value={itemForm.purityOrConcentration}
                   onChange={(e) =>
@@ -1626,14 +1703,14 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Depolama Koşulları</label>
+                <label>{t('inventory.itemForm.storageConditions')}</label>
                 <input
                   value={itemForm.storageConditions}
                   onChange={(e) => setItemForm({ ...itemForm, storageConditions: e.target.value })}
                 />
               </div>
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Tehlike ve Güvenlik Bilgileri</label>
+                <label>{t('inventory.itemForm.hazardInfo')}</label>
                 <textarea
                   rows={2}
                   value={itemForm.hazardInfo}
@@ -1641,7 +1718,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Açıklama</label>
+                <label>{t('inventory.itemForm.description')}</label>
                 <textarea
                   rows={2}
                   value={itemForm.description}
@@ -1658,7 +1735,7 @@ export function InventorySection({
           open
           onClose={() => setLotModalOpen(false)}
           size="md"
-          title="Yeni Lot / Parti Kaydı"
+          title={t('inventory.lotForm.title')}
           footer={
             <>
               <button
@@ -1666,17 +1743,17 @@ export function InventorySection({
                 className="btn-secondary"
                 onClick={() => setLotModalOpen(false)}
               >
-                İptal
+                {t('inventory.common.cancel')}
               </button>
               <button type="submit" form="inv-lot-form" className="btn-primary">
-                Lotu Kaydet
+                {t('inventory.lotForm.submit')}
               </button>
             </>
           }
         >
             <form id="inv-lot-form" onSubmit={(e) => void handleSaveLot(e)} className="form-grid">
               <div className="field-group">
-                <label>Stok Kalemi *</label>
+                <label>{t('inventory.lotForm.item')}</label>
                 <select
                   required
                   value={lotForm.inventoryItemId}
@@ -1689,7 +1766,7 @@ export function InventorySection({
                     });
                   }}
                 >
-                  <option value="">Seçiniz...</option>
+                  <option value="">{t('inventory.lotForm.selectPlaceholder')}</option>
                   {items.map((it) => (
                     <option key={it.id} value={it.id}>
                       {it.itemCode} — {it.name}
@@ -1698,7 +1775,7 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group">
-                <label>Lot / Parti Numarası *</label>
+                <label>{t('inventory.lotForm.lotNumber')}</label>
                 <input
                   required
                   value={lotForm.lotNumber}
@@ -1706,7 +1783,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>İlk Miktar *</label>
+                <label>{t('inventory.lotForm.initialQuantity')}</label>
                 <input
                   type="number"
                   step="0.0001"
@@ -1717,7 +1794,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Ölçü Birimi *</label>
+                <label>{t('inventory.lotForm.unit')}</label>
                 <input
                   required
                   value={lotForm.unit}
@@ -1725,7 +1802,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Son Kullanma Tarihi</label>
+                <label>{t('inventory.lotForm.expirationDate')}</label>
                 <input
                   type="date"
                   value={lotForm.expirationDate}
@@ -1733,7 +1810,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Teslim Alma Tarihi</label>
+                <label>{t('inventory.lotForm.receivedDate')}</label>
                 <input
                   type="date"
                   value={lotForm.receivedDate}
@@ -1741,12 +1818,12 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Depolama Konumu</label>
+                <label>{t('inventory.lotForm.storageLocation')}</label>
                 <select
                   value={lotForm.storageLocationId}
                   onChange={(e) => setLotForm({ ...lotForm, storageLocationId: e.target.value })}
                 >
-                  <option value="">Seçilmedi</option>
+                  <option value="">{t('inventory.common.notSelected')}</option>
                   {locations
                     .filter((l) => l.isActive)
                     .map((l) => (
@@ -1757,14 +1834,14 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group">
-                <label>Belge / COA Referansı</label>
+                <label>{t('inventory.lotForm.documentReference')}</label>
                 <input
                   value={lotForm.documentReference}
                   onChange={(e) => setLotForm({ ...lotForm, documentReference: e.target.value })}
                 />
               </div>
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Notlar</label>
+                <label>{t('inventory.lotForm.notes')}</label>
                 <textarea
                   rows={2}
                   value={lotForm.notes}
@@ -1781,7 +1858,7 @@ export function InventorySection({
           open
           onClose={() => setMovementModalOpen(false)}
           size="lg"
-          title="Stok Hareketi Kaydet"
+          title={t('inventory.movementForm.title')}
           footer={
             <>
               <button
@@ -1789,17 +1866,17 @@ export function InventorySection({
                 className="btn-secondary"
                 onClick={() => setMovementModalOpen(false)}
               >
-                İptal
+                {t('inventory.common.cancel')}
               </button>
               <button type="submit" form="inv-movement-form" className="btn-primary">
-                Hareketi Kaydet
+                {t('inventory.movementForm.submit')}
               </button>
             </>
           }
         >
             <form id="inv-movement-form" onSubmit={(e) => void handleSaveMovement(e)} className="form-grid">
               <div className="field-group">
-                <label>Stok Kalemi *</label>
+                <label>{t('inventory.lotForm.item')}</label>
                 <select
                   required
                   value={movementForm.inventoryItemId}
@@ -1813,7 +1890,7 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group">
-                <label>Lot Seçimi *</label>
+                <label>{t('inventory.movementForm.lotSelect')}</label>
                 <select
                   required
                   value={movementForm.lotId}
@@ -1826,10 +1903,15 @@ export function InventorySection({
                     });
                   }}
                 >
-                  <option value="">Lot seçiniz...</option>
+                  <option value="">{t('inventory.movementForm.lotPlaceholder')}</option>
                   {(movementModalItem?.lots ?? []).map((l) => (
                     <option key={l.id} value={l.id}>
-                      {l.lotNumber} (Mevcut: {l.currentQuantity} {l.unit}, {LOT_STATUS_LABELS[l.status]})
+                      {t('inventory.movementForm.lotOption', {
+                        lotNumber: l.lotNumber,
+                        quantity: l.currentQuantity,
+                        unit: l.unit,
+                        status: t(LOT_STATUS_KEYS[l.status]),
+                      })}
                     </option>
                   ))}
                 </select>
@@ -1837,18 +1919,20 @@ export function InventorySection({
 
               {selectedLotInMovement ? (
                 <div className="alert-banner alert-info" style={{ gridColumn: '1 / -1' }}>
-                  İşlem Öncesi Güncel Lot Miktarı:{' '}
+                  {t('inventory.movementForm.currentLotQtyPrefix')}{' '}
                   <strong>
                     {selectedLotInMovement.currentQuantity} {selectedLotInMovement.unit}
                   </strong>
                   {selectedLotInMovement.expirationDate
-                    ? ` · SKT: ${formatDate(selectedLotInMovement.expirationDate)}`
+                    ? t('inventory.movementForm.currentLotExpiry', {
+                        date: formatDate(selectedLotInMovement.expirationDate),
+                      })
                     : ''}
                 </div>
               ) : null}
 
               <div className="field-group">
-                <label>Hareket Türü *</label>
+                <label>{t('inventory.movementForm.movementType')}</label>
                 <select
                   value={movementForm.movementType}
                   onChange={(e) =>
@@ -1858,20 +1942,36 @@ export function InventorySection({
                     })
                   }
                 >
-                  <option value="experiment_use">Deney İçin Kullanım (-)</option>
-                  <option value="eln_use">ELN Kaydıyla Kullanım (-)</option>
-                  <option value="lab_use">Laboratuvar İçi Kullanım (-)</option>
-                  <option value="purchase_receipt">Satın Alma Girişi (+)</option>
-                  <option value="return_in">İade (+)</option>
-                  <option value="loss_waste">Fire / Kayıp (-)</option>
-                  <option value="disposal">İmha (-)</option>
-                  <option value="count_adjustment">Sayım Düzeltmesi (+/-)</option>
+                  <option value="experiment_use">
+                    {t('inventory.movementForm.typeOption.experiment_use')}
+                  </option>
+                  <option value="eln_use">
+                    {t('inventory.movementForm.typeOption.eln_use')}
+                  </option>
+                  <option value="lab_use">
+                    {t('inventory.movementForm.typeOption.lab_use')}
+                  </option>
+                  <option value="purchase_receipt">
+                    {t('inventory.movementForm.typeOption.purchase_receipt')}
+                  </option>
+                  <option value="return_in">
+                    {t('inventory.movementForm.typeOption.return_in')}
+                  </option>
+                  <option value="loss_waste">
+                    {t('inventory.movementForm.typeOption.loss_waste')}
+                  </option>
+                  <option value="disposal">
+                    {t('inventory.movementForm.typeOption.disposal')}
+                  </option>
+                  <option value="count_adjustment">
+                    {t('inventory.movementForm.typeOption.count_adjustment')}
+                  </option>
                 </select>
               </div>
 
               {movementForm.movementType === 'count_adjustment' ? (
                 <div className="field-group">
-                  <label>Düzeltme Yönü</label>
+                  <label>{t('inventory.movementForm.adjustmentDirection')}</label>
                   <select
                     value={movementForm.direction}
                     onChange={(e) =>
@@ -1881,14 +1981,14 @@ export function InventorySection({
                       })
                     }
                   >
-                    <option value={1}>Artış (+)</option>
-                    <option value={-1}>Azalış (-)</option>
+                    <option value={1}>{t('inventory.movementForm.directionIncrease')}</option>
+                    <option value={-1}>{t('inventory.movementForm.directionDecrease')}</option>
                   </select>
                 </div>
               ) : null}
 
               <div className="field-group">
-                <label>Miktar *</label>
+                <label>{t('inventory.movementForm.quantity')}</label>
                 <input
                   type="number"
                   step="0.0001"
@@ -1899,7 +1999,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Birim *</label>
+                <label>{t('inventory.movementForm.unit')}</label>
                 <input
                   required
                   value={movementForm.unit}
@@ -1907,12 +2007,12 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>İlgili Proje</label>
+                <label>{t('inventory.movementForm.project')}</label>
                 <select
                   value={movementForm.projectId}
                   onChange={(e) => setMovementForm({ ...movementForm, projectId: e.target.value })}
                 >
-                  <option value="">Seçilmedi</option>
+                  <option value="">{t('inventory.common.notSelected')}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.code} — {p.title}
@@ -1921,14 +2021,14 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group">
-                <label>İlişkili Deney</label>
+                <label>{t('inventory.movementForm.experiment')}</label>
                 <select
                   value={movementForm.experimentId}
                   onChange={(e) =>
                     setMovementForm({ ...movementForm, experimentId: e.target.value })
                   }
                 >
-                  <option value="">Seçilmedi</option>
+                  <option value="">{t('inventory.common.notSelected')}</option>
                   {experiments.map((exp) => (
                     <option key={exp.id} value={exp.id}>
                       {exp.experimentCode} — {exp.title}
@@ -1937,12 +2037,12 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group">
-                <label>İlişkili ELN Kaydı</label>
+                <label>{t('inventory.movementForm.elnEntry')}</label>
                 <select
                   value={movementForm.elnEntryId}
                   onChange={(e) => setMovementForm({ ...movementForm, elnEntryId: e.target.value })}
                 >
-                  <option value="">Seçilmedi</option>
+                  <option value="">{t('inventory.common.notSelected')}</option>
                   {elnEntries.map((eln) => (
                     <option key={eln.id} value={eln.id}>
                       {eln.entryCode} — {eln.title}
@@ -1951,7 +2051,7 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Açıklama</label>
+                <label>{t('inventory.movementForm.notes')}</label>
                 <textarea
                   rows={2}
                   value={movementForm.notes}
@@ -1968,7 +2068,7 @@ export function InventorySection({
           open
           onClose={() => setMoveModalLotId(null)}
           size="md"
-          title="Lot Depolama Konumunu Değiştir"
+          title={t('inventory.moveLot.title')}
           footer={
             <>
               <button
@@ -1976,22 +2076,22 @@ export function InventorySection({
                 className="btn-secondary"
                 onClick={() => setMoveModalLotId(null)}
               >
-                İptal
+                {t('inventory.common.cancel')}
               </button>
               <button type="submit" form="inv-move-lot-form" className="btn-primary">
-                Konumu Güncelle
+                {t('inventory.moveLot.submit')}
               </button>
             </>
           }
         >
             <form id="inv-move-lot-form" onSubmit={(e) => void handleMoveLot(e)} className="form-grid">
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Hedef Konum</label>
+                <label>{t('inventory.moveLot.targetLocation')}</label>
                 <select
                   value={moveToLocationId}
                   onChange={(e) => setMoveToLocationId(e.target.value)}
                 >
-                  <option value="">Konumsuz</option>
+                  <option value="">{t('inventory.lotHistory.unassigned')}</option>
                   {locations
                     .filter((l) => l.isActive)
                     .map((l) => (
@@ -2002,11 +2102,11 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Taşıma Gerekçesi</label>
+                <label>{t('inventory.moveLot.reason')}</label>
                 <input
                   value={moveReason}
                   onChange={(e) => setMoveReason(e.target.value)}
-                  placeholder="Örn: Soğuk zincir transferi"
+                  placeholder={t('inventory.moveLot.reasonPlaceholder')}
                 />
               </div>
             </form>
@@ -2019,7 +2119,7 @@ export function InventorySection({
           open
           onClose={() => setLocationModalOpen(false)}
           size="md"
-          title="Yeni Depolama Konumu"
+          title={t('inventory.locationForm.title')}
           footer={
             <>
               <button
@@ -2027,17 +2127,17 @@ export function InventorySection({
                 className="btn-secondary"
                 onClick={() => setLocationModalOpen(false)}
               >
-                İptal
+                {t('inventory.common.cancel')}
               </button>
               <button type="submit" form="inv-location-form" className="btn-primary">
-                Konumu Kaydet
+                {t('inventory.locationForm.submit')}
               </button>
             </>
           }
         >
             <form id="inv-location-form" onSubmit={(e) => void handleSaveLocation(e)} className="form-grid">
               <div className="field-group">
-                <label>Konum Kodu *</label>
+                <label>{t('inventory.locationForm.code')}</label>
                 <input
                   required
                   value={locationForm.locationCode}
@@ -2047,7 +2147,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Konum Adı *</label>
+                <label>{t('inventory.locationForm.name')}</label>
                 <input
                   required
                   value={locationForm.name}
@@ -2055,7 +2155,7 @@ export function InventorySection({
                 />
               </div>
               <div className="field-group">
-                <label>Konum Türü *</label>
+                <label>{t('inventory.locationForm.type')}</label>
                 <select
                   value={locationForm.locationType}
                   onChange={(e) =>
@@ -2065,22 +2165,24 @@ export function InventorySection({
                     })
                   }
                 >
-                  {(Object.keys(LOCATION_TYPE_LABELS) as StorageLocationType[]).map((t) => (
-                    <option key={t} value={t}>
-                      {LOCATION_TYPE_LABELS[t]}
-                    </option>
-                  ))}
+                  {(Object.keys(LOCATION_TYPE_KEYS) as StorageLocationType[]).map(
+                    (locationType) => (
+                      <option key={locationType} value={locationType}>
+                        {t(LOCATION_TYPE_KEYS[locationType])}
+                      </option>
+                    )
+                  )}
                 </select>
               </div>
               <div className="field-group">
-                <label>Üst Konum</label>
+                <label>{t('inventory.locationForm.parent')}</label>
                 <select
                   value={locationForm.parentLocationId}
                   onChange={(e) =>
                     setLocationForm({ ...locationForm, parentLocationId: e.target.value })
                   }
                 >
-                  <option value="">Ana Konum (Yok)</option>
+                  <option value="">{t('inventory.locationForm.rootOption')}</option>
                   {locations.map((l) => (
                     <option key={l.id} value={l.id}>
                       {l.locationCode} — {l.name}
@@ -2089,13 +2191,13 @@ export function InventorySection({
                 </select>
               </div>
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Sıcaklık / Koşul</label>
+                <label>{t('inventory.locationForm.temperature')}</label>
                 <input
                   value={locationForm.temperatureCondition}
                   onChange={(e) =>
                     setLocationForm({ ...locationForm, temperatureCondition: e.target.value })
                   }
-                  placeholder="-20 °C, 4 °C, Oda Sıcaklığı..."
+                  placeholder={t('inventory.locationForm.temperaturePlaceholder')}
                 />
               </div>
             </form>
@@ -2107,24 +2209,26 @@ export function InventorySection({
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="modal-card">
             <div className="modal-header">
-              <h3>Stok Hareketi Ters Kaydı</h3>
+              <h3>{t('inventory.reversal.title')}</h3>
               <button
                 type="button"
                 className="btn-secondary btn-sm"
                 onClick={() => setReversalTarget(null)}
               >
-                İptal
+                {t('inventory.common.cancel')}
               </button>
             </div>
             <p className="muted">
-              <code>{reversalTarget.itemCode}</code> ({reversalTarget.lotNumber}) —{' '}
-              {reversalTarget.direction === 1 ? '+' : '-'}
-              {reversalTarget.quantity} {reversalTarget.unit} hareketini terslemek için gerekçe
-              girin.
+              {t('inventory.reversal.prompt', {
+                itemCode: reversalTarget.itemCode,
+                lotNumber: reversalTarget.lotNumber,
+                signedQuantity: `${reversalTarget.direction === 1 ? '+' : '-'}${reversalTarget.quantity}`,
+                unit: reversalTarget.unit,
+              })}
             </p>
             <form onSubmit={(e) => void handleReverseMovement(e)} className="form-grid">
               <div className="field-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Ters Kayıt Gerekçesi *</label>
+                <label>{t('inventory.reversal.reasonLabel')}</label>
                 <textarea
                   required
                   rows={2}
@@ -2134,13 +2238,32 @@ export function InventorySection({
               </div>
               <div className="action-row" style={{ gridColumn: '1 / -1' }}>
                 <button type="submit" className="btn-primary">
-                  Ters Kayıt Oluştur
+                  {t('inventory.reversal.submit')}
                 </button>
               </div>
             </form>
           </div>
         </div>
       ) : null}
+      <LabelPrintDrawer
+        open={labelDrawerOpen}
+        onClose={() => setLabelDrawerOpen(false)}
+        targetType="inventory_lot"
+        targetTypeLabel={t('inventory.drawer.labelPrintTarget')}
+        items={(selectedItem?.lots ?? []).map((l) => ({
+          id: l.id,
+          code: l.lotNumber,
+          label: `${selectedItem?.name ?? ''} (${l.currentQuantity} ${l.unit})`,
+        }))}
+      />
+
+      <BulkCsvImportDrawer
+        open={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        entity="inventory_items"
+        entityLabel={t('inventory.drawer.csvImportEntity')}
+        onImported={() => void loadItems()}
+      />
     </section>
   );
 }

@@ -32,11 +32,24 @@ import { registerAnalyticalChemistryRoutes } from './modules/analytical-chemistr
 import { registerPlantMaterialsIntegration } from './modules/plant-materials/plant-materials.integration.js';
 import { registerPlantMaterialRoutes } from './modules/plant-materials/plant-materials.routes.js';
 import { registerActivityRoutes } from './modules/activities/activities.routes.js';
+import { registerComplianceRoutes } from './modules/compliance/compliance.routes.js';
+import { registerImportRoutes } from './modules/imports/imports.routes.js';
+import { registerInstrumentParserRoutes } from './modules/instrument-parsers/instrument-parsers.routes.js';
+import { registerLabelRoutes } from './modules/labels/labels.routes.js';
+import { registerNotificationRoutes } from './modules/notifications/notifications.routes.js';
 import { registerProjectRoutes } from './modules/projects/projects.routes.js';
 import { registerQualityRoutes } from './modules/quality/quality.routes.js';
 import { registerSampleRoutes } from './modules/samples/samples.routes.js';
 import { registerSetupRoutes } from './modules/setup/setup.routes.js';
 import { registerWorkflowRoutes } from './modules/workflows/workflows.routes.js';
+import { registerWorklistRoutes } from './modules/worklists/worklists.routes.js';
+import { registerApiTokenRoutes } from './modules/api-tokens/api-tokens.routes.js';
+import { registerIntegrationRoutes } from './modules/integrations/integrations.routes.js';
+import { registerOpenApiRoutes } from './modules/openapi/openapi.routes.js';
+import { createOpenApiRouteRegistry } from './modules/openapi/openapi.service.js';
+import { registerResourceRoutes } from './modules/resources/resources.routes.js';
+import { registerMolecularBiologyRoutes } from './modules/molecular-biology/molecular-biology.routes.js';
+import { registerSchedulerRoutes } from './modules/scheduler/scheduler.routes.js';
 import { AppError } from './security/errors.js';
 
 function isAllowedDuringRestoreRecovery(method: string, rawUrl: string): boolean {
@@ -109,6 +122,11 @@ export async function buildApp(options: {
       : false,
   });
 
+  const openApiRouteRegistry = createOpenApiRouteRegistry();
+  app.addHook('onRoute', (routeOptions) => {
+    openApiRouteRegistry.recordRoute(routeOptions.method, routeOptions.url);
+  });
+
   await app.register(fastifyCookie);
 
   app.addHook('onRequest', async (request) => {
@@ -153,7 +171,7 @@ export async function buildApp(options: {
   await app.register(fastifyCors, {
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Accept'],
+    allowedHeaders: ['Content-Type', 'X-CSRF-Token', 'Accept', 'Authorization'],
     origin: (origin, cb) => {
       if (!origin || config.ALLOWED_ORIGINS.includes(origin)) {
         cb(null, true);
@@ -189,6 +207,7 @@ export async function buildApp(options: {
         error: {
           code: error.code,
           message: error.message,
+          ...(error.details !== undefined ? { details: error.details } : {}),
         },
       });
     }
@@ -230,9 +249,11 @@ export async function buildApp(options: {
     await registerElnRoutes(rootScope, { pool, config });
     await registerInventoryRoutes(rootScope, { pool, config });
     await registerEquipmentRoutes(rootScope, { pool, config });
+    await registerResourceRoutes(rootScope, { pool, config });
     await registerDatasetRoutes(rootScope, { pool, config });
     await registerAnalysisRoutes(rootScope, { pool, config });
     await registerPlantMaterialRoutes(rootScope, { pool, config });
+    await registerMolecularBiologyRoutes(rootScope, { pool, config });
     await registerQualityRoutes(rootScope, { pool, config });
     await registerAdminRoutes(rootScope, { pool, config });
     await registerOpsRoutes(rootScope, { pool, config });
@@ -241,6 +262,20 @@ export async function buildApp(options: {
     await registerPlatformRegistryRoutes(rootScope, { pool, config });
     await registerUnitRoutes(rootScope, { pool, config });
     await registerFieldRoutes(rootScope, { pool, config });
+    await registerLabelRoutes(rootScope, { pool, config });
+    await registerComplianceRoutes(rootScope, { pool, config });
+    await registerNotificationRoutes(rootScope, { pool, config });
+    await registerImportRoutes(rootScope, { pool, config });
+    await registerWorklistRoutes(rootScope, { pool, config });
+    await registerInstrumentParserRoutes(rootScope, { pool, config });
+    await registerApiTokenRoutes(rootScope, { pool, config });
+    await registerIntegrationRoutes(rootScope, { pool, config });
+    await registerSchedulerRoutes(rootScope, { pool, config });
+    await registerOpenApiRoutes(rootScope, {
+      config,
+      routeRegistry: openApiRouteRegistry,
+      specUrl: '/openapi.json',
+    });
   });
 
   await app.register(
@@ -255,10 +290,12 @@ export async function buildApp(options: {
       await registerElnRoutes(v1Scope, { pool, config });
       await registerInventoryRoutes(v1Scope, { pool, config });
       await registerEquipmentRoutes(v1Scope, { pool, config });
+      await registerResourceRoutes(v1Scope, { pool, config });
       await registerDatasetRoutes(v1Scope, { pool, config });
       await registerAnalysisRoutes(v1Scope, { pool, config });
       await registerPlantMaterialRoutes(v1Scope, { pool, config });
       await registerAnalyticalChemistryRoutes(v1Scope, { pool, config });
+      await registerMolecularBiologyRoutes(v1Scope, { pool, config });
       await registerQualityRoutes(v1Scope, { pool, config });
       await registerAdminRoutes(v1Scope, { pool, config });
       await registerOpsRoutes(v1Scope, { pool, config });
@@ -267,6 +304,20 @@ export async function buildApp(options: {
       await registerPlatformRegistryRoutes(v1Scope, { pool, config });
       await registerUnitRoutes(v1Scope, { pool, config });
       await registerFieldRoutes(v1Scope, { pool, config });
+      await registerLabelRoutes(v1Scope, { pool, config });
+      await registerComplianceRoutes(v1Scope, { pool, config });
+      await registerNotificationRoutes(v1Scope, { pool, config });
+      await registerImportRoutes(v1Scope, { pool, config });
+      await registerWorklistRoutes(v1Scope, { pool, config });
+      await registerInstrumentParserRoutes(v1Scope, { pool, config });
+      await registerApiTokenRoutes(v1Scope, { pool, config });
+      await registerIntegrationRoutes(v1Scope, { pool, config });
+      await registerSchedulerRoutes(v1Scope, { pool, config });
+      await registerOpenApiRoutes(v1Scope, {
+        config,
+        routeRegistry: openApiRouteRegistry,
+        specUrl: '/api/v1/openapi.json',
+      });
     },
     { prefix: '/api/v1' }
   );

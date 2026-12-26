@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ApiClientError,
   approveAnalyticalResultApi,
   archiveAnalyticalMethodApi,
   createAnalyticalCalibrationApi,
@@ -7,6 +8,7 @@ import {
   createAnalyticalPrepApi,
   createAnalyticalQcApi,
   createAnalyticalRunApi,
+  downloadCoaPdfApi,
   fetchAnalyticalCalibrationsApi,
   fetchAnalyticalMethodsApi,
   fetchAnalyticalPrepsApi,
@@ -16,9 +18,14 @@ import {
   fetchSamples,
   fetchUnitsApi,
   recordAnalyticalResultApi,
+  triggerBrowserDownload,
   verifyAnalyticalCalibrationApi,
 } from '../api/client.js';
-import type { LabRole, SampleItem, UnitDefinitionItem } from '../types/api.js';
+import type { InlineSignaturePayload, LabRole, SampleItem, UnitDefinitionItem } from '../types/api.js';
+import { useI18n } from '../i18n/index.js';
+import type { trAnalytical } from '../i18n/locales/tr/analytical.js';
+import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
+import { InstrumentParserDrawer } from './InstrumentParserDrawer.js';
 import { UnitSelector } from './UnitSelector.js';
 
 interface AnalyticalChemistrySectionProps {
@@ -28,22 +35,23 @@ interface AnalyticalChemistrySectionProps {
 }
 
 type AnalyticalTab = 'methods' | 'preparations' | 'calibrations' | 'runs_results' | 'qc';
+type AnalyticalKey = keyof typeof trAnalytical;
 
-const TECHNIQUES = [
-  { key: 'hplc', label: 'HPLC' },
-  { key: 'gc', label: 'GC' },
-  { key: 'gc_ms', label: 'GC-MS' },
-  { key: 'lc_ms_ms', label: 'LC-MS/MS' },
-  { key: 'uv_vis', label: 'UV-Vis Spektrofotometri' },
-  { key: 'ftir', label: 'FTIR' },
-  { key: 'aas', label: 'AAS' },
-  { key: 'icp_oes', label: 'ICP-OES' },
-  { key: 'icp_ms', label: 'ICP-MS' },
-  { key: 'ion_chromatography', label: 'İyon Kromatografisi' },
-  { key: 'titration', label: 'Titrasyon' },
-  { key: 'gravimetric', label: 'Gravimetrik Analiz' },
-  { key: 'electrochemical', label: 'Elektrokimyasal Analiz' },
-  { key: 'other', label: 'Diğer' },
+const TECHNIQUES: Array<{ key: string; labelKey: AnalyticalKey }> = [
+  { key: 'hplc', labelKey: 'analytical.technique.hplc' },
+  { key: 'gc', labelKey: 'analytical.technique.gc' },
+  { key: 'gc_ms', labelKey: 'analytical.technique.gc_ms' },
+  { key: 'lc_ms_ms', labelKey: 'analytical.technique.lc_ms_ms' },
+  { key: 'uv_vis', labelKey: 'analytical.technique.uv_vis' },
+  { key: 'ftir', labelKey: 'analytical.technique.ftir' },
+  { key: 'aas', labelKey: 'analytical.technique.aas' },
+  { key: 'icp_oes', labelKey: 'analytical.technique.icp_oes' },
+  { key: 'icp_ms', labelKey: 'analytical.technique.icp_ms' },
+  { key: 'ion_chromatography', labelKey: 'analytical.technique.ion_chromatography' },
+  { key: 'titration', labelKey: 'analytical.technique.titration' },
+  { key: 'gravimetric', labelKey: 'analytical.technique.gravimetric' },
+  { key: 'electrochemical', labelKey: 'analytical.technique.electrochemical' },
+  { key: 'other', labelKey: 'analytical.technique.other' },
 ];
 
 export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProps> = ({
@@ -51,6 +59,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
   userRole,
   moduleWritable = true,
 }) => {
+  const { t } = useI18n();
   const canWrite = moduleWritable && userRole !== 'viewer';
   const [activeTab, setActiveTab] = useState<AnalyticalTab>('methods');
   const [loading, setLoading] = useState(true);
@@ -72,6 +81,10 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
   const [mTech, setMTech] = useState('hplc');
   const [mAnalyte, setMAnalyte] = useState('');
   const [mUnitId, setMUnitId] = useState('');
+  const [mSpecMin, setMSpecMin] = useState('');
+  const [mSpecMax, setMSpecMax] = useState('');
+  const [mSpecUnit, setMSpecUnit] = useState('');
+  const [mUncertainty, setMUncertainty] = useState('');
 
   // Prep form
   const [pCode, setPCode] = useState('');
@@ -103,6 +116,15 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
   const [rIsConc, setRIsConc] = useState('');
   const [resRunId, setResRunId] = useState('');
   const [resUnitId, setResUnitId] = useState('');
+  const [resSpecMin, setResSpecMin] = useState('');
+  const [resSpecMax, setResSpecMax] = useState('');
+  const [resUncertainty, setResUncertainty] = useState('');
+  const [esignTarget, setEsignTarget] = useState<{
+    resultId: string;
+    label: string;
+    forApproval: boolean;
+  } | null>(null);
+  const [parserOpen, setParserOpen] = useState(false);
 
   // QC form
   const [qCode, setQCode] = useState('');
@@ -135,11 +157,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       setSamples(sRes.items ?? []);
       setUnits(uRes.units ?? []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Analitik kimya verileri yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('analytical.error.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [labId]);
+  }, [labId, t]);
 
   useEffect(() => {
     void loadAll();
@@ -156,14 +178,22 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         technique: mTech,
         analyteName: mAnalyte.trim(),
         defaultUnitId: mUnitId || null,
+        specMin: mSpecMin !== '' ? Number(mSpecMin) : null,
+        specMax: mSpecMax !== '' ? Number(mSpecMax) : null,
+        specUnit: mSpecUnit.trim() || null,
+        measurementUncertainty: mUncertainty !== '' ? Number(mUncertainty) : null,
       });
       setMCode('');
       setMName('');
       setMAnalyte('');
-      setNotice('Analitik metot kaydedildi.');
+      setMSpecMin('');
+      setMSpecMax('');
+      setMSpecUnit('');
+      setMUncertainty('');
+      setNotice(t('analytical.notice.methodSaved'));
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Metot oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('analytical.error.methodCreateFailed'));
     }
   };
 
@@ -180,10 +210,10 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         dilutionFactor: Number(pDilution) || 1,
       });
       setPCode('');
-      setNotice('Numune hazırlama kaydı eklendi.');
+      setNotice(t('analytical.notice.prepSaved'));
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Numune hazırlama kaydedilemedi.');
+      setError(err instanceof Error ? err.message : t('analytical.error.prepCreateFailed'));
     }
   };
 
@@ -233,10 +263,10 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         standardsPoints,
       });
       setCCode('');
-      setNotice('Kalibrasyon eğrisi hesaplandı ve kaydedildi.');
+      setNotice(t('analytical.notice.calibrationSaved'));
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kalibrasyon oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('analytical.error.calibrationCreateFailed'));
     }
   };
 
@@ -261,10 +291,10 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       setRCode('');
       setRSignal('');
       setRIsSignal('');
-      setNotice('Cihaz çalıştırma kaydı oluşturuldu.');
+      setNotice(t('analytical.notice.runSaved'));
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Çalıştırma oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('analytical.error.runCreateFailed'));
     }
   };
 
@@ -276,11 +306,51 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       await recordAnalyticalResultApi({
         runId: resRunId,
         unitId: resUnitId,
+        ...(resSpecMin !== '' ? { specMin: Number(resSpecMin) } : {}),
+        ...(resSpecMax !== '' ? { specMax: Number(resSpecMax) } : {}),
+        ...(resUncertainty !== '' ? { measurementUncertainty: Number(resUncertainty) } : {}),
       });
-      setNotice('Analitik sonuç kalibrasyon ve seyreltme ile hesaplanıp kaydedildi.');
+      setResSpecMin('');
+      setResSpecMax('');
+      setResUncertainty('');
+      setNotice(t('analytical.notice.resultRecorded'));
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sonuç kaydedilemedi.');
+      setError(err instanceof Error ? err.message : t('analytical.error.resultRecordFailed'));
+    }
+  };
+
+  const handleApproveResult = async (
+    resultId: string,
+    label: string,
+    signature?: InlineSignaturePayload
+  ) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await approveAnalyticalResultApi(resultId, signature);
+      setNotice(t('analytical.notice.resultApproved'));
+      await loadAll();
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.statusCode === 428 || err.code === 'ELECTRONIC_SIGNATURE_REQUIRED')) {
+        setEsignTarget({ resultId, label, forApproval: true });
+        return;
+      }
+      if (signature) {
+        throw err;
+      }
+      setError(err instanceof Error ? err.message : t('analytical.error.resultApproveFailed'));
+    }
+  };
+
+  const handleDownloadCoa = async (runId: string) => {
+    setError(null);
+    try {
+      const { blob, fileName } = await downloadCoaPdfApi(runId);
+      triggerBrowserDownload(blob, fileName);
+      setNotice(t('analytical.notice.coaDownloaded', { fileName }));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('analytical.error.coaDownloadFailed'));
     }
   };
 
@@ -299,26 +369,34 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       });
       setQCode('');
       setQMeasured('');
-      setNotice('QC kaydı oluşturuldu.');
+      setNotice(t('analytical.notice.qcSaved'));
       await loadAll();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'QC kaydı oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('analytical.error.qcCreateFailed'));
     }
   };
 
   if (loading) {
-    return <div className="empty-state">Analitik kimya modülü yükleniyor...</div>;
+    return <div className="empty-state">{t('analytical.loading')}</div>;
   }
 
   return (
     <section className="section-container">
       <div className="section-header">
         <div>
-          <h2>Analitik Kimya ve Enstrümantal Analiz</h2>
-          <p className="section-subtitle">
-            Kromatografi, spektroskopi, numune hazırlama, kalibrasyon, kantifikasyon ve QC izleme.
-          </p>
+          <h2>{t('analytical.sectionTitle')}</h2>
+          <p className="section-subtitle">{t('analytical.sectionSubtitle')}</p>
         </div>
+        {canWrite && runs.length > 0 && (
+          <button
+            type="button"
+            className="secondary-btn"
+            data-testid="analytical-open-parser-btn"
+            onClick={() => setParserOpen(true)}
+          >
+            {t('analytical.openParserBtn')}
+          </button>
+        )}
       </div>
 
       {error && <div className="error-banner" role="alert">{error}</div>}
@@ -331,11 +409,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       <div className="subtabs-bar" style={{ marginBottom: '1rem' }}>
         {(
           [
-            ['methods', `Analitik Yöntemler (${methods.length})`],
-            ['preparations', `Numune Hazırlama (${preps.length})`],
-            ['calibrations', `Kalibrasyon & Standartlar (${calibrations.length})`],
-            ['runs_results', `Çalıştırmalar & Sonuçlar (${results.length})`],
-            ['qc', `QC & Validasyon (${qcRecords.length})`],
+            ['methods', t('analytical.tab.methods', { count: methods.length })],
+            ['preparations', t('analytical.tab.preparations', { count: preps.length })],
+            ['calibrations', t('analytical.tab.calibrations', { count: calibrations.length })],
+            ['runs_results', t('analytical.tab.runsResults', { count: results.length })],
+            ['qc', t('analytical.tab.qc', { count: qcRecords.length })],
           ] as Array<[AnalyticalTab, string]>
         ).map(([k, label]) => (
           <button
@@ -353,20 +431,24 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         <div style={{ display: 'grid', gap: '1rem' }}>
           {canWrite && (
             <form onSubmit={(e) => void handleCreateMethod(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>Yeni Analitik Metot Tanımla</h4>
+              <h4>{t('analytical.methods.formTitle')}</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
-                <input required placeholder="Metot Kodu (ör. HPLC-01)" value={mCode} onChange={(e) => setMCode(e.target.value)} />
-                <input required placeholder="Metot Adı" value={mName} onChange={(e) => setMName(e.target.value)} />
+                <input required placeholder={t('analytical.methods.codePlaceholder')} value={mCode} onChange={(e) => setMCode(e.target.value)} />
+                <input required placeholder={t('analytical.methods.namePlaceholder')} value={mName} onChange={(e) => setMName(e.target.value)} />
                 <select value={mTech} onChange={(e) => setMTech(e.target.value)}>
-                  {TECHNIQUES.map((t) => (
-                    <option key={t.key} value={t.key}>{t.label}</option>
+                  {TECHNIQUES.map((tech) => (
+                    <option key={tech.key} value={tech.key}>{t(tech.labelKey)}</option>
                   ))}
                 </select>
-                <input required placeholder="Analit (ör. Kafein)" value={mAnalyte} onChange={(e) => setMAnalyte(e.target.value)} />
+                <input required placeholder={t('analytical.methods.analytePlaceholder')} value={mAnalyte} onChange={(e) => setMAnalyte(e.target.value)} />
                 <UnitSelector units={units} value={mUnitId || null} onChange={(id) => setMUnitId(id ?? '')} />
+                <input type="number" step="any" placeholder={t('analytical.methods.specMinPlaceholder')} value={mSpecMin} onChange={(e) => setMSpecMin(e.target.value)} />
+                <input type="number" step="any" placeholder={t('analytical.methods.specMaxPlaceholder')} value={mSpecMax} onChange={(e) => setMSpecMax(e.target.value)} />
+                <input placeholder={t('analytical.methods.specUnitPlaceholder')} value={mSpecUnit} onChange={(e) => setMSpecUnit(e.target.value)} />
+                <input type="number" step="any" min="0" placeholder={t('analytical.methods.uncertaintyPlaceholder')} value={mUncertainty} onChange={(e) => setMUncertainty(e.target.value)} />
               </div>
               <div>
-                <button type="submit" className="primary-btn">Metodu Kaydet</button>
+                <button type="submit" className="primary-btn">{t('analytical.methods.saveBtn')}</button>
               </div>
             </form>
           )}
@@ -374,7 +456,13 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Kod</th><th>Ad</th><th>Teknik</th><th>Analit</th><th>Sürüm</th><th>Durum</th><th>İşlem</th>
+                  <th>{t('analytical.methods.colCode')}</th>
+                  <th>{t('analytical.methods.colName')}</th>
+                  <th>{t('analytical.methods.colTechnique')}</th>
+                  <th>{t('analytical.methods.colAnalyte')}</th>
+                  <th>{t('analytical.methods.colVersion')}</th>
+                  <th>{t('analytical.methods.colStatus')}</th>
+                  <th>{t('analytical.methods.colAction')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -393,7 +481,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                           className="secondary-btn"
                           onClick={() => void archiveAnalyticalMethodApi(String(m.id)).then(loadAll)}
                         >
-                          Arşivle
+                          {t('analytical.methods.archiveBtn')}
                         </button>
                       )}
                     </td>
@@ -409,38 +497,46 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         <div style={{ display: 'grid', gap: '1rem' }}>
           {canWrite && (
             <form onSubmit={(e) => void handleCreatePrep(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>Numune Hazırlama Kaydı</h4>
+              <h4>{t('analytical.preps.formTitle')}</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.5rem' }}>
-                <input required placeholder="Hazırlık Kodu (ör. PREP-01)" value={pCode} onChange={(e) => setPCode(e.target.value)} />
+                <input required placeholder={t('analytical.preps.codePlaceholder')} value={pCode} onChange={(e) => setPCode(e.target.value)} />
                 <select required value={pSampleId} onChange={(e) => setPSampleId(e.target.value)}>
-                  <option value="">Numune seçin...</option>
+                  <option value="">{t('analytical.preps.selectSample')}</option>
                   {samples.map((s) => (
                     <option key={s.id} value={s.id}>{s.sampleCode} — {s.name}</option>
                   ))}
                 </select>
                 <select value={pType} onChange={(e) => setPType(e.target.value)}>
-                  <option value="acceptance">Kabul</option>
-                  <option value="extraction">Ekstraksiyon</option>
-                  <option value="dilution">Seyreltme</option>
-                  <option value="filtration">Filtrasyon</option>
-                  <option value="digestion">Sindirim (Digestion)</option>
-                  <option value="subsampling">Alt Örnekleme</option>
+                  <option value="acceptance">{t('analytical.preps.type.acceptance')}</option>
+                  <option value="extraction">{t('analytical.preps.type.extraction')}</option>
+                  <option value="dilution">{t('analytical.preps.type.dilution')}</option>
+                  <option value="filtration">{t('analytical.preps.type.filtration')}</option>
+                  <option value="digestion">{t('analytical.preps.type.digestion')}</option>
+                  <option value="subsampling">{t('analytical.preps.type.subsampling')}</option>
                 </select>
                 <select value={pRole} onChange={(e) => setPRole(e.target.value)}>
-                  <option value="unknown">Numune (Unknown)</option>
-                  <option value="blank">Kör (Blank)</option>
-                  <option value="control">Kontrol</option>
-                  <option value="spike">Spike</option>
-                  <option value="reference_material">Referans Materyal</option>
+                  <option value="unknown">{t('analytical.preps.role.unknown')}</option>
+                  <option value="blank">{t('analytical.preps.role.blank')}</option>
+                  <option value="control">{t('analytical.preps.role.control')}</option>
+                  <option value="spike">{t('analytical.preps.role.spike')}</option>
+                  <option value="reference_material">{t('analytical.preps.role.reference_material')}</option>
                 </select>
-                <input type="number" step="0.01" min="0.0001" placeholder="Seyreltme Faktörü" value={pDilution} onChange={(e) => setPDilution(e.target.value)} />
+                <input type="number" step="0.01" min="0.0001" placeholder={t('analytical.preps.dilutionPlaceholder')} value={pDilution} onChange={(e) => setPDilution(e.target.value)} />
               </div>
-              <div><button type="submit" className="primary-btn">Hazırlığı Kaydet</button></div>
+              <div><button type="submit" className="primary-btn">{t('analytical.preps.saveBtn')}</button></div>
             </form>
           )}
           <div className="card">
             <table className="data-table">
-              <thead><tr><th>Kod</th><th>Numune</th><th>İşlem</th><th>Rol</th><th>Seyreltme</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>{t('analytical.preps.colCode')}</th>
+                  <th>{t('analytical.preps.colSample')}</th>
+                  <th>{t('analytical.preps.colOperation')}</th>
+                  <th>{t('analytical.preps.colRole')}</th>
+                  <th>{t('analytical.preps.colDilution')}</th>
+                </tr>
+              </thead>
               <tbody>
                 {preps.map((p) => (
                   <tr key={String(p.id)}>
@@ -461,11 +557,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         <div style={{ display: 'grid', gap: '1rem' }}>
           {canWrite && (
             <form onSubmit={(e) => void handleCreateCalibration(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>Kalibrasyon Eğrisi Oluştur</h4>
+              <h4>{t('analytical.calibrations.formTitle')}</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
-                <input required placeholder="Kalibrasyon Kodu" value={cCode} onChange={(e) => setCCode(e.target.value)} />
+                <input required placeholder={t('analytical.calibrations.codePlaceholder')} value={cCode} onChange={(e) => setCCode(e.target.value)} />
                 <select required value={cMethodId} onChange={(e) => setCMethodId(e.target.value)}>
-                  <option value="">Analitik Metot seçin...</option>
+                  <option value="">{t('analytical.calibrations.selectMethod')}</option>
                   {methods.filter((m) => m.status === 'active').map((m) => (
                     <option key={String(m.id)} value={String(m.id)}>{String(m.methodCode)} — {String(m.name)}</option>
                   ))}
@@ -485,36 +581,36 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                     }
                   }}
                 >
-                  <option value="linear_ols">Standart Lineer OLS</option>
-                  <option value="weighted_1_x">Ağırlıklı 1/x</option>
-                  <option value="weighted_1_x2">Ağırlıklı 1/x²</option>
-                  <option value="standard_addition">Standart Ekleme (Standard Addition)</option>
-                  <option value="internal_standard">İç Standart (Internal Standard)</option>
+                  <option value="linear_ols">{t('analytical.calibrations.reg.linear_ols')}</option>
+                  <option value="weighted_1_x">{t('analytical.calibrations.reg.weighted_1_x')}</option>
+                  <option value="weighted_1_x2">{t('analytical.calibrations.reg.weighted_1_x2')}</option>
+                  <option value="standard_addition">{t('analytical.calibrations.reg.standard_addition')}</option>
+                  <option value="internal_standard">{t('analytical.calibrations.reg.internal_standard')}</option>
                 </select>
               </div>
               {cRegType === 'standard_addition' && (
                 <div className="ui-subtle-panel ui-form-grid-2">
                   <select value={cSaMode} onChange={(e) => setCSaMode(e.target.value as 'constant_volume' | 'variable_volume')}>
-                    <option value="constant_volume">Sabit Toplam Hacim (V₀ → Vf)</option>
-                    <option value="variable_volume">Değişen Toplam Hacim (Vᵢ = V₀ + Vstd)</option>
+                    <option value="constant_volume">{t('analytical.calibrations.saMode.constantVolume')}</option>
+                    <option value="variable_volume">{t('analytical.calibrations.saMode.variableVolume')}</option>
                   </select>
-                  <input type="number" step="any" min="0.0001" placeholder="Numune Hacmi V₀ (mL)" value={cSampleVol} onChange={(e) => setCSampleVol(e.target.value)} />
+                  <input type="number" step="any" min="0.0001" placeholder={t('analytical.calibrations.sampleVolPlaceholder')} value={cSampleVol} onChange={(e) => setCSampleVol(e.target.value)} />
                   {cSaMode === 'constant_volume' && (
-                    <input type="number" step="any" min="0.0001" placeholder="Son Hacim Vf (mL)" value={cFinalVol} onChange={(e) => setCFinalVol(e.target.value)} />
+                    <input type="number" step="any" min="0.0001" placeholder={t('analytical.calibrations.finalVolPlaceholder')} value={cFinalVol} onChange={(e) => setCFinalVol(e.target.value)} />
                   )}
                   <small style={{ gridColumn: '1 / -1', opacity: 0.85 }}>
                     {cSaMode === 'constant_volume'
-                      ? 'Format: eklenen_kons:sinyal (ör. 0:100, 5:200, 10:300). Negatif x-kesişimi (-b/m) ile C_meas ve Vf/V₀ düzeltmesi hesaplanır.'
-                      : 'Format: eklenen_kons:sinyal:toplam_hacim_mL (ör. 0:100:10, 5:190:10.5, 10:272.7:11). Sinyaller Vᵢ/V₀ ile düzeltilir.'}
+                      ? t('analytical.calibrations.saHintConstant')
+                      : t('analytical.calibrations.saHintVariable')}
                   </small>
                 </div>
               )}
               {cRegType === 'internal_standard' && (
                 <div className="ui-subtle-panel ui-form-grid-2">
-                  <input placeholder="İç Standart Adı (ör. Kafein-d3)" value={cIsName} onChange={(e) => setCIsName(e.target.value)} />
-                  <input required type="number" step="any" min="0.000001" placeholder="İç Standart Kons. C_IS (>0)" value={cIsConc} onChange={(e) => setCIsConc(e.target.value)} />
+                  <input placeholder={t('analytical.calibrations.isNamePlaceholder')} value={cIsName} onChange={(e) => setCIsName(e.target.value)} />
+                  <input required type="number" step="any" min="0.000001" placeholder={t('analytical.calibrations.isConcPlaceholder')} value={cIsConc} onChange={(e) => setCIsConc(e.target.value)} />
                   <small style={{ gridColumn: '1 / -1', opacity: 0.85 }}>
-                    Format: C_analit:S_analit:S_IS (ör. 1:50:100, 5:250:100). Regresyon sinyal oranı (S_analit / S_IS) ve konsantrasyon oranı (C_analit / C_IS) üzerinden kurulur.
+                    {t('analytical.calibrations.isHint')}
                   </small>
                 </div>
               )}
@@ -522,20 +618,30 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 required
                 placeholder={
                   cRegType === 'internal_standard'
-                    ? 'Noktalar: C_analit:S_analit:S_IS, ...'
+                    ? t('analytical.calibrations.pointsPlaceholderIs')
                     : cRegType === 'standard_addition' && cSaMode === 'variable_volume'
-                    ? 'Noktalar: C_eklenen:Sinyal:V_toplam_mL, ...'
-                    : 'Standartlar (kons:yanıt, ...)'
+                    ? t('analytical.calibrations.pointsPlaceholderSaVar')
+                    : t('analytical.calibrations.pointsPlaceholderDefault')
                 }
                 value={cPointsText}
                 onChange={(e) => setCPointsText(e.target.value)}
               />
-              <div><button type="submit" className="primary-btn">Kalibrasyonu Hesapla & Kaydet</button></div>
+              <div><button type="submit" className="primary-btn">{t('analytical.calibrations.saveBtn')}</button></div>
             </form>
           )}
           <div className="card">
             <table className="data-table">
-              <thead><tr><th>Kod (Sürüm)</th><th>Metot</th><th>Model</th><th>Eğim / Kesim / R²</th><th>LOD / LOQ / Özel</th><th>Durum</th><th>İşlem</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>{t('analytical.calibrations.colCodeVersion')}</th>
+                  <th>{t('analytical.calibrations.colMethod')}</th>
+                  <th>{t('analytical.calibrations.colModel')}</th>
+                  <th>{t('analytical.calibrations.colSlopeInterceptR2')}</th>
+                  <th>{t('analytical.calibrations.colLodLoqSpecial')}</th>
+                  <th>{t('analytical.calibrations.colStatus')}</th>
+                  <th>{t('analytical.calibrations.colAction')}</th>
+                </tr>
+              </thead>
               <tbody>
                 {calibrations.map((c) => {
                   const cp = (c.calculationParameters ?? {}) as Record<string, unknown>;
@@ -555,7 +661,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                       <td>
                         {canWrite && c.verificationStatus === 'pending' && (
                           <button type="button" className="secondary-btn" onClick={() => void verifyAnalyticalCalibrationApi(String(c.id), 'verified').then(loadAll)}>
-                            Doğrula
+                            {t('analytical.calibrations.verifyBtn')}
                           </button>
                         )}
                       </td>
@@ -572,78 +678,129 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         <div style={{ display: 'grid', gap: '1rem' }}>
           {canWrite && (
             <form onSubmit={(e) => void handleCreateRun(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>Yeni Cihaz Çalıştırması (Ham Veri)</h4>
+              <h4>{t('analytical.runs.formTitle')}</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem' }}>
-                <input required placeholder="Çalıştırma Kodu" value={rCode} onChange={(e) => setRCode(e.target.value)} />
+                <input required placeholder={t('analytical.runs.codePlaceholder')} value={rCode} onChange={(e) => setRCode(e.target.value)} />
                 <select required value={rSampleId} onChange={(e) => setRSampleId(e.target.value)}>
-                  <option value="">Numune...</option>
+                  <option value="">{t('analytical.runs.selectSample')}</option>
                   {samples.map((s) => <option key={s.id} value={s.id}>{s.sampleCode}</option>)}
                 </select>
                 <select required value={rMethodId} onChange={(e) => setRMethodId(e.target.value)}>
-                  <option value="">Metot...</option>
+                  <option value="">{t('analytical.runs.selectMethod')}</option>
                   {methods.filter((m) => m.status === 'active').map((m) => <option key={String(m.id)} value={String(m.id)}>{String(m.methodCode)}</option>)}
                 </select>
                 <select value={rCalId} onChange={(e) => setRCalId(e.target.value)}>
-                  <option value="">Kalibrasyon (opsiyonel)</option>
+                  <option value="">{t('analytical.runs.selectCalibration')}</option>
                   {calibrations.map((c) => <option key={String(c.id)} value={String(c.id)}>{String(c.calibrationCode)}</option>)}
                 </select>
                 <select value={rPrepId} onChange={(e) => setRPrepId(e.target.value)}>
-                  <option value="">Hazırlık (opsiyonel)</option>
+                  <option value="">{t('analytical.runs.selectPrep')}</option>
                   {preps.map((p) => <option key={String(p.id)} value={String(p.id)}>{String(p.prepCode)} ({String(p.dilutionFactor)}x)</option>)}
                 </select>
-                <input type="number" step="any" placeholder={selectedRunRegType === 'internal_standard' ? 'Analit Sinyali' : 'Ham Sinyal'} value={rSignal} onChange={(e) => setRSignal(e.target.value)} />
+                <input type="number" step="any" placeholder={selectedRunRegType === 'internal_standard' ? t('analytical.runs.analyteSignalPlaceholder') : t('analytical.runs.rawSignalPlaceholder')} value={rSignal} onChange={(e) => setRSignal(e.target.value)} />
                 {selectedRunRegType === 'internal_standard' && (
                   <>
-                    <input required type="number" step="any" min="0.000001" placeholder="İç Standart Sinyali (S_IS > 0)" value={rIsSignal} onChange={(e) => setRIsSignal(e.target.value)} />
-                    <input type="number" step="any" min="0.000001" placeholder="İç Standart Kons. C_IS (opsiyonel)" value={rIsConc} onChange={(e) => setRIsConc(e.target.value)} />
+                    <input required type="number" step="any" min="0.000001" placeholder={t('analytical.runs.isSignalPlaceholder')} value={rIsSignal} onChange={(e) => setRIsSignal(e.target.value)} />
+                    <input type="number" step="any" min="0.000001" placeholder={t('analytical.runs.isConcPlaceholder')} value={rIsConc} onChange={(e) => setRIsConc(e.target.value)} />
                   </>
                 )}
               </div>
               {selectedRunRegType === 'internal_standard' && rSignal && rIsSignal && Number(rIsSignal) > 0 && (
                 <small style={{ opacity: 0.85 }}>
-                  Hesaplanan Sinyal Oranı (S_analit / S_IS): <strong>{(Number(rSignal) / Number(rIsSignal)).toFixed(6)}</strong>
+                  {t('analytical.runs.calculatedSignalRatio')} <strong>{(Number(rSignal) / Number(rIsSignal)).toFixed(6)}</strong>
                 </small>
               )}
               {selectedRunRegType === 'standard_addition' && (
                 <small style={{ opacity: 0.85 }}>
-                  Standart Ekleme modu: Konsantrasyon doğrudan kalibrasyonun negatif x-kesişiminden (-b/m) ve hacim/seyreltme düzeltmesinden hesaplanır.
+                  {t('analytical.runs.saModeNote')}
                 </small>
               )}
-              <div><button type="submit" className="primary-btn">Çalıştırmayı Kaydet</button></div>
+              <div><button type="submit" className="primary-btn">{t('analytical.runs.saveBtn')}</button></div>
             </form>
           )}
           {canWrite && runs.length > 0 && (
             <form onSubmit={(e) => void handleRecordResult(e)} className="card" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <strong>Sonuç Hesapla:</strong>
+              <strong>{t('analytical.results.calculateLabel')}</strong>
               <select required value={resRunId} onChange={(e) => setResRunId(e.target.value)}>
-                <option value="">Çalıştırma seçin...</option>
+                <option value="">{t('analytical.results.selectRun')}</option>
                 {runs.map((r) => <option key={String(r.id)} value={String(r.id)}>{String(r.runCode)} ({String(r.sampleCode)})</option>)}
               </select>
               <UnitSelector units={units} value={resUnitId || null} onChange={(id) => setResUnitId(id ?? '')} />
-              <button type="submit" className="primary-btn">Kantifikasyon Hesapla</button>
+              <input type="number" step="any" placeholder={t('analytical.results.specMinPlaceholder')} value={resSpecMin} onChange={(e) => setResSpecMin(e.target.value)} style={{ width: '100px' }} />
+              <input type="number" step="any" placeholder={t('analytical.results.specMaxPlaceholder')} value={resSpecMax} onChange={(e) => setResSpecMax(e.target.value)} style={{ width: '100px' }} />
+              <input type="number" step="any" min="0" placeholder={t('analytical.results.uncertaintyPlaceholder')} value={resUncertainty} onChange={(e) => setResUncertainty(e.target.value)} style={{ width: '115px' }} />
+              <button type="submit" className="primary-btn">{t('analytical.results.calculateBtn')}</button>
             </form>
           )}
           <div className="card">
             <table className="data-table">
-              <thead><tr><th>Çalıştırma</th><th>Numune</th><th>Analit</th><th>Sürüm</th><th>Sonuç (Seyreltmeli)</th><th>Onay</th><th>İşlem</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>{t('analytical.results.colRun')}</th>
+                  <th>{t('analytical.results.colSample')}</th>
+                  <th>{t('analytical.results.colAnalyte')}</th>
+                  <th>{t('analytical.results.colVersion')}</th>
+                  <th>{t('analytical.results.colResultUncertainty')}</th>
+                  <th>{t('analytical.results.colCompliance')}</th>
+                  <th>{t('analytical.results.colApproval')}</th>
+                  <th>{t('analytical.results.colAction')}</th>
+                </tr>
+              </thead>
               <tbody>
-                {results.map((r) => (
-                  <tr key={String(r.id)}>
-                    <td><code>{String(r.runCode)}</code></td>
-                    <td>{String(r.sampleCode)}</td>
-                    <td>{String(r.analyteName)}</td>
-                    <td>v{String(r.resultVersion)}</td>
-                    <td>{Number(r.dilutionCorrectedConcentration).toFixed(4)} {String(r.unitSymbol ?? '')}</td>
-                    <td>{String(r.approvalStatus)}</td>
-                    <td>
-                      {canWrite && r.approvalStatus === 'draft' && (
-                        <button type="button" className="secondary-btn" onClick={() => void approveAnalyticalResultApi(String(r.id)).then(loadAll)}>
-                          Onayla
+                {results.map((r) => {
+                  const verdict = String(r.complianceVerdict ?? 'not_evaluated');
+                  const verdictLabel =
+                    verdict === 'pass'
+                      ? t('analytical.results.verdictPass')
+                      : verdict === 'fail'
+                      ? t('analytical.results.verdictFail')
+                      : '—';
+                  const verdictCls =
+                    verdict === 'pass' ? 'badge badge-success' : verdict === 'fail' ? 'badge badge-danger' : 'badge';
+                  const label = `${String(r.runCode)} · ${String(r.analyteName)} v${String(r.resultVersion)}`;
+                  return (
+                    <tr key={String(r.id)}>
+                      <td><code>{String(r.runCode)}</code></td>
+                      <td>{String(r.sampleCode)}</td>
+                      <td>{String(r.analyteName)}</td>
+                      <td>v{String(r.resultVersion)}</td>
+                      <td>
+                        {Number(r.dilutionCorrectedConcentration).toFixed(4)} {String(r.unitSymbol ?? '')}
+                        {r.measurementUncertainty != null && (
+                          <small> (±{Number(r.measurementUncertainty).toFixed(4)})</small>
+                        )}
+                      </td>
+                      <td><span className={verdictCls}>{verdictLabel}</span></td>
+                      <td>{String(r.approvalStatus)}</td>
+                      <td style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        {canWrite && r.approvalStatus === 'draft' && (
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            onClick={() => void handleApproveResult(String(r.id), label)}
+                          >
+                            {t('analytical.results.approveBtn')}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          data-testid={`coa-download-btn-${String(r.runId)}`}
+                          onClick={() => void handleDownloadCoa(String(r.runId))}
+                        >
+                          {t('analytical.results.downloadCoaBtn')}
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          onClick={() => setEsignTarget({ resultId: String(r.id), label, forApproval: false })}
+                        >
+                          {t('analytical.results.esignBtn')}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -654,29 +811,38 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         <div style={{ display: 'grid', gap: '1rem' }}>
           {canWrite && (
             <form onSubmit={(e) => void handleCreateQc(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>QC / Validasyon Kaydı</h4>
+              <h4>{t('analytical.qc.formTitle')}</h4>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem' }}>
-                <input required placeholder="QC Kodu" value={qCode} onChange={(e) => setQCode(e.target.value)} />
+                <input required placeholder={t('analytical.qc.codePlaceholder')} value={qCode} onChange={(e) => setQCode(e.target.value)} />
                 <select required value={qMethodId} onChange={(e) => setQMethodId(e.target.value)}>
-                  <option value="">Metot...</option>
+                  <option value="">{t('analytical.qc.selectMethod')}</option>
                   {methods.map((m) => <option key={String(m.id)} value={String(m.id)}>{String(m.methodCode)}</option>)}
                 </select>
                 <select value={qType} onChange={(e) => setQType(e.target.value)}>
-                  <option value="control_chart">Kontrol Grafiği</option>
-                  <option value="method_validation">Metot Validasyonu</option>
-                  <option value="spike_recovery">Spike Geri Kazanım</option>
-                  <option value="duplicate_precision">Tekrar Kesinlik</option>
+                  <option value="control_chart">{t('analytical.qc.type.control_chart')}</option>
+                  <option value="method_validation">{t('analytical.qc.type.method_validation')}</option>
+                  <option value="spike_recovery">{t('analytical.qc.type.spike_recovery')}</option>
+                  <option value="duplicate_precision">{t('analytical.qc.type.duplicate_precision')}</option>
                 </select>
-                <input required type="number" step="any" placeholder="Ölçülen Değer" value={qMeasured} onChange={(e) => setQMeasured(e.target.value)} />
-                <input type="number" step="any" placeholder="Alt Kontrol Sınırı (LCL)" value={qLcl} onChange={(e) => setQLcl(e.target.value)} />
-                <input type="number" step="any" placeholder="Üst Kontrol Sınırı (UCL)" value={qUcl} onChange={(e) => setQUcl(e.target.value)} />
+                <input required type="number" step="any" placeholder={t('analytical.qc.measuredPlaceholder')} value={qMeasured} onChange={(e) => setQMeasured(e.target.value)} />
+                <input type="number" step="any" placeholder={t('analytical.qc.lclPlaceholder')} value={qLcl} onChange={(e) => setQLcl(e.target.value)} />
+                <input type="number" step="any" placeholder={t('analytical.qc.uclPlaceholder')} value={qUcl} onChange={(e) => setQUcl(e.target.value)} />
               </div>
-              <div><button type="submit" className="primary-btn">QC Kaydet</button></div>
+              <div><button type="submit" className="primary-btn">{t('analytical.qc.saveBtn')}</button></div>
             </form>
           )}
           <div className="card">
             <table className="data-table">
-              <thead><tr><th>Kod</th><th>Metot</th><th>Tür</th><th>Ölçülen</th><th>Sınırlar (LCL–UCL)</th><th>Durum</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>{t('analytical.qc.colCode')}</th>
+                  <th>{t('analytical.qc.colMethod')}</th>
+                  <th>{t('analytical.qc.colType')}</th>
+                  <th>{t('analytical.qc.colMeasured')}</th>
+                  <th>{t('analytical.qc.colLimits')}</th>
+                  <th>{t('analytical.qc.colStatus')}</th>
+                </tr>
+              </thead>
               <tbody>
                 {qcRecords.map((q) => (
                   <tr key={String(q.id)}>
@@ -693,6 +859,40 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
           </div>
         </div>
       )}
+      <InstrumentParserDrawer
+        open={parserOpen}
+        onClose={() => setParserOpen(false)}
+        targetType="analytical_run"
+        targetId={resRunId || String(runs[0]?.id ?? '')}
+        targetLabel={
+          (() => {
+            const activeRun =
+              runs.find((r) => String(r.id) === resRunId) ?? runs[0];
+            return activeRun
+              ? t('analytical.parser.targetLabelWithCode', { runCode: String(activeRun.runCode) })
+              : t('analytical.parser.targetLabelFallback');
+          })()
+        }
+        onImported={async () => {
+          setNotice(t('analytical.notice.parserImported'));
+          await loadAll();
+        }}
+      />
+      <ElectronicSignatureModal
+        open={Boolean(esignTarget)}
+        onClose={() => setEsignTarget(null)}
+        entityType="analytical_result"
+        entityId={esignTarget?.resultId ?? ''}
+        entityLabel={esignTarget?.label ?? ''}
+        defaultMeaning="approved"
+        onSubmitInline={
+          esignTarget?.forApproval
+            ? async (sig) => {
+                await handleApproveResult(esignTarget.resultId, esignTarget.label, sig);
+              }
+            : undefined
+        }
+      />
     </section>
   );
 };

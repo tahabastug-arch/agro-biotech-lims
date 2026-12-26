@@ -1,5 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { formatScientificText } from '../utils/formatScientificText.js';
+import { BulkCsvImportDrawer } from './BulkCsvImportDrawer.js';
+import { LabelPrintDrawer } from './LabelPrintDrawer.js';
+import { SampleAliquotPoolDrawer } from './SampleAliquotPoolDrawer.js';
+import { SampleLineagePanel } from './SampleLineagePanel.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
 import { Drawer } from './ui/Drawer.js';
 import {
@@ -39,36 +44,36 @@ interface SampleManagementSectionProps {
   onNavigateToDataset?: (datasetId: string) => void;
 }
 
-export const SAMPLE_TYPE_LABELS: Record<string, string> = {
-  plant_tissue: 'Bitki Dokusu',
-  seed: 'Tohum / Germplazm',
-  dna_extract: 'Genomik / Plazmid DNA Ekstraktı',
-  rna_extract: 'Total RNA / cDNA Ekstraktı',
-  protein_extract: 'Protein / Enzim Ekstraktı',
-  tissue_culture: 'Doku Kültürü / Kallus',
-  soil: 'Toprak / Rizosfer Numunesi',
-  microbial_culture: 'Mikrobiyal / Patojen İzolatı',
-  water: 'Sulama / Besin Solüsyonu',
-  other: 'Diğer Biyolojik Materyal',
+const SAMPLE_TYPE_KEYS: Record<string, TranslationKey> = {
+  plant_tissue: 'samples.type.plant_tissue',
+  seed: 'samples.type.seed',
+  dna_extract: 'samples.type.dna_extract',
+  rna_extract: 'samples.type.rna_extract',
+  protein_extract: 'samples.type.protein_extract',
+  tissue_culture: 'samples.type.tissue_culture',
+  soil: 'samples.type.soil',
+  microbial_culture: 'samples.type.microbial_culture',
+  water: 'samples.type.water',
+  other: 'samples.type.other',
 };
 
-export const SAMPLE_STATUS_LABELS: Record<SampleStatus, string> = {
-  registered: 'Kayıtlı / Teslim Alındı',
-  in_analysis: 'Analizde / İşlemde',
-  stored: 'Depoda Saklanıyor',
-  depleted: 'Tükendi',
-  contaminated: 'Kontamine / Karantina',
-  archived: 'Arşivlendi',
+const SAMPLE_STATUS_KEYS: Record<SampleStatus, TranslationKey> = {
+  registered: 'samples.status.registered',
+  in_analysis: 'samples.status.in_analysis',
+  stored: 'samples.status.stored',
+  depleted: 'samples.status.depleted',
+  contaminated: 'samples.status.contaminated',
+  archived: 'samples.status.archived',
 };
 
-const LAB_ROLE_LABELS: Record<LabRole, string> = {
-  lab_admin: 'Laboratuvar Yöneticisi',
-  principal_investigator: 'Baş Araştırmacı (PI)',
-  researcher: 'Araştırmacı',
-  analyst: 'Analist',
-  technician: 'Teknisyen',
-  quality_manager: 'Kalite Yöneticisi',
-  viewer: 'Gözlemci',
+const LAB_ROLE_KEYS: Record<LabRole, TranslationKey> = {
+  lab_admin: 'samples.role.lab_admin',
+  principal_investigator: 'samples.role.principal_investigator',
+  researcher: 'samples.role.researcher',
+  analyst: 'samples.role.analyst',
+  technician: 'samples.role.technician',
+  quality_manager: 'samples.role.quality_manager',
+  viewer: 'samples.role.viewer',
 };
 
 interface MetadataEntry {
@@ -170,21 +175,6 @@ function serializeMetadataEntries(entries: MetadataEntry[]): SampleMetadata {
   return result;
 }
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString('tr-TR', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
-}
-
 export const SampleManagementSection: React.FC<SampleManagementSectionProps> = ({
   session,
   projects,
@@ -195,7 +185,22 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
   onNavigateToEln,
   onNavigateToDataset,
 }) => {
+  const { t, formatDate, formatNumber } = useI18n();
   const canWrite = session.activeLab.role !== 'viewer';
+
+  const getSampleTypeLabel = (sampleType: string): string => {
+    const key = SAMPLE_TYPE_KEYS[sampleType];
+    return key ? t(key) : sampleType;
+  };
+
+  const formatDateTime = (iso: string | null): string =>
+    formatDate(iso, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
 
   const [samples, setSamples] = useState<SampleItem[]>([]);
   const [labMembers, setLabMembers] = useState<LabResearcherOption[]>([]);
@@ -267,6 +272,15 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
   const [submittingArchive, setSubmittingArchive] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
+  // Aliquot / Pool drawer & Lineage refresh state
+  const [aliquotPoolDrawer, setAliquotPoolDrawer] = useState<{
+    mode: 'aliquot' | 'pool';
+    parentSample: SampleItem | null;
+  } | null>(null);
+  const [labelDrawerOpen, setLabelDrawerOpen] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [lineageRefreshKey, setLineageRefreshKey] = useState(0);
+
   useEffect(() => {
     if (initialProjectFilter !== undefined) {
       setProjectFilter(initialProjectFilter);
@@ -320,7 +334,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
       setLabMembers(res.labMembers);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Numuneler yüklenirken hata oluştu.'
+        err instanceof Error ? err.message : t('samples.error.loadList')
       );
     } finally {
       setLoading(false);
@@ -366,7 +380,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
       setDetailSample(res.sample);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Numune detayı alınamadı.'
+        err instanceof Error ? err.message : t('samples.error.loadDetail')
       );
     } finally {
       setLoadingDetail(false);
@@ -451,15 +465,23 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
             await saveEntityFieldValuesApi('sample', createdSample.id, customFieldDrafts);
           } catch (fieldErr) {
             const msg =
-              fieldErr instanceof Error ? fieldErr.message : 'Özel alan değerleri kaydedilemedi.';
+              fieldErr instanceof Error
+                ? fieldErr.message
+                : t('samples.error.customFieldsFallback');
             setFormError(
-              `Numune (${createdSample.code}) oluşturuldu, ancak özel alan değerleri kaydedilemedi: ${msg}. Alanları düzeltip tekrar deneyin; numune yeniden oluşturulmayacaktır.`
+              t('samples.error.createdButCustomFieldsFailed', {
+                code: createdSample.code,
+                error: msg,
+              })
             );
             return;
           }
         }
         setSuccessMessage(
-          `Numune başarıyla kaydedildi: ${createdSample.code} — ${createdSample.name}`
+          t('samples.success.created', {
+            code: createdSample.code,
+            name: createdSample.name,
+          })
         );
         setPendingCreatedSample(null);
         setFormMode(null);
@@ -486,7 +508,10 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
         };
         const res = await updateSample(editingSampleId, payload);
         setSuccessMessage(
-          `Numune bilgileri güncellendi: ${res.sample.sampleCode} — ${res.sample.name}`
+          t('samples.success.updated', {
+            code: res.sample.sampleCode,
+            name: res.sample.name,
+          })
         );
         setFormMode(null);
         if (detailSample && detailSample.id === res.sample.id) {
@@ -496,7 +521,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
       }
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Numune kaydedilirken hata oluştu.'
+        err instanceof Error ? err.message : t('samples.error.save')
       );
     } finally {
       setSubmittingForm(false);
@@ -518,7 +543,10 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
     try {
       const res = await archiveSample(archivingSample.id, archiveReason.trim() || null);
       setSuccessMessage(
-        `Numune arşivlendi: ${res.sample.sampleCode} (${res.sample.name})`
+        t('samples.success.archived', {
+          code: res.sample.sampleCode,
+          name: res.sample.name,
+        })
       );
       if (detailSample && detailSample.id === res.sample.id) {
         setDetailSample(res.sample);
@@ -527,7 +555,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
       await loadSamples();
     } catch (err) {
       setArchiveError(
-        err instanceof Error ? err.message : 'Numune arşivlenirken hata oluştu.'
+        err instanceof Error ? err.message : t('samples.error.archive')
       );
     } finally {
       setSubmittingArchive(false);
@@ -544,26 +572,59 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
       <div className="section-header">
         <div>
           <h3>
-            Numune Yönetimi ve Biyolojik Materyal Envanteri ({pagination.totalCount})
+            {t('samples.sectionTitle', { count: pagination.totalCount })}
           </h3>
           <p className="section-subtitle">
-            Aktif laboratuvarınızda (<code>{session.activeLab.code}</code>) yetkili
-            olduğunuz araştırma numuneleri, saklama konumları ve izlenebilirlik kayıtları.
+            {t('samples.sectionSubtitlePrefix')}
+            <code>{session.activeLab.code}</code>
+            {t('samples.sectionSubtitleSuffix')}
           </p>
         </div>
 
         <div className="section-actions">
+          <button
+            type="button"
+            className="secondary-btn"
+            data-testid="samples-label-print-btn"
+            disabled={samples.length === 0}
+            onClick={() => setLabelDrawerOpen(true)}
+          >
+            {t('samples.actions.printLabels')}
+          </button>
           {canWrite ? (
-            <button
-              type="button"
-              className="primary-btn"
-              onClick={handleOpenCreateModal}
-            >
-              + Yeni Numune Kaydı
-            </button>
+            <>
+              <button
+                type="button"
+                className="secondary-btn"
+                data-testid="samples-csv-import-btn"
+                onClick={() => setCsvImportOpen(true)}
+              >
+                {t('samples.actions.csvImport')}
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() =>
+                  setAliquotPoolDrawer({
+                    mode: 'pool',
+                    parentSample: null,
+                  })
+                }
+                data-testid="open-sample-pool-btn"
+              >
+                {t('samples.actions.pool')}
+              </button>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={handleOpenCreateModal}
+              >
+                {t('samples.actions.newSample')}
+              </button>
+            </>
           ) : (
             <span className="readonly-role-pill">
-              Gözlemci Rolü (Salt Okunur Erişim)
+              {t('samples.readonlyBadge')}
             </span>
           )}
         </div>
@@ -575,6 +636,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
           <button
             type="button"
             className="banner-close-btn"
+            aria-label={t('common.dismissNotification')}
             onClick={() => setSuccessMessage(null)}
           >
             ✕
@@ -591,11 +653,11 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
       <div className="samples-filter-panel">
         <div className="samples-filter-row">
           <div className="filter-field filter-field-grow">
-            <label htmlFor="sample-search">Numune Ara</label>
+            <label htmlFor="sample-search">{t('samples.filter.searchLabel')}</label>
             <input
               id="sample-search"
               type="search"
-              placeholder="Numune kodu (örn. SMP-2026), numune adı, tür, genotip veya dolap/konum..."
+              placeholder={t('samples.filter.searchPlaceholder')}
               value={searchText}
               onChange={(e) => {
                 setSearchText(e.target.value);
@@ -606,7 +668,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
           </div>
 
           <div className="filter-field">
-            <label htmlFor="sample-type-filter">Numune Türü</label>
+            <label htmlFor="sample-type-filter">{t('samples.filter.typeLabel')}</label>
             <select
               id="sample-type-filter"
               value={sampleTypeFilter}
@@ -616,17 +678,17 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               }}
               className="status-select"
             >
-              <option value="">Tüm Numune Türleri</option>
-              {Object.entries(SAMPLE_TYPE_LABELS).map(([key, label]) => (
+              <option value="">{t('samples.filter.allTypes')}</option>
+              {Object.entries(SAMPLE_TYPE_KEYS).map(([key, labelKey]) => (
                 <option key={key} value={key}>
-                  {label}
+                  {t(labelKey)}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="filter-field">
-            <label htmlFor="sample-status-filter">Durum</label>
+            <label htmlFor="sample-status-filter">{t('samples.filter.statusLabel')}</label>
             <select
               id="sample-status-filter"
               value={statusFilter}
@@ -636,17 +698,17 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               }}
               className="status-select"
             >
-              <option value="">Tüm Durumlar</option>
-              {Object.entries(SAMPLE_STATUS_LABELS).map(([key, label]) => (
+              <option value="">{t('samples.filter.allStatuses')}</option>
+              {Object.entries(SAMPLE_STATUS_KEYS).map(([key, labelKey]) => (
                 <option key={key} value={key}>
-                  {label}
+                  {t(labelKey)}
                 </option>
               ))}
             </select>
           </div>
 
           <div className="filter-field">
-            <label htmlFor="sample-project-filter">İlişkili Proje</label>
+            <label htmlFor="sample-project-filter">{t('samples.filter.projectLabel')}</label>
             <select
               id="sample-project-filter"
               value={projectFilter}
@@ -656,8 +718,8 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               }}
               className="status-select"
             >
-              <option value="">Tüm Projeler</option>
-              <option value="unassigned">Projesiz (Genel Laboratuvar)</option>
+              <option value="">{t('samples.filter.allProjects')}</option>
+              <option value="unassigned">{t('samples.filter.unassignedProject')}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.code} — {p.title}
@@ -669,7 +731,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
         <div className="samples-filter-row samples-filter-row-secondary">
           <div className="filter-field">
-            <label htmlFor="collected-from">Toplanma Tarihi (Başlangıç)</label>
+            <label htmlFor="collected-from">{t('samples.filter.collectedFromLabel')}</label>
             <input
               id="collected-from"
               type="date"
@@ -683,7 +745,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
           </div>
 
           <div className="filter-field">
-            <label htmlFor="collected-to">Toplanma Tarihi (Bitiş)</label>
+            <label htmlFor="collected-to">{t('samples.filter.collectedToLabel')}</label>
             <input
               id="collected-to"
               type="date"
@@ -697,32 +759,32 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
           </div>
 
           <div className="filter-field">
-            <label htmlFor="sample-sort-by">Sıralama Ölçütü</label>
+            <label htmlFor="sample-sort-by">{t('samples.filter.sortByLabel')}</label>
             <select
               id="sample-sort-by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as SampleSortBy)}
               className="status-select"
             >
-              <option value="createdAt">Kayıt Tarihi</option>
-              <option value="updatedAt">Son Güncelleme</option>
-              <option value="sampleCode">Numune Kodu</option>
-              <option value="name">Numune Adı</option>
-              <option value="collectionDate">Toplanma Tarihi</option>
-              <option value="status">Durum</option>
+              <option value="createdAt">{t('samples.sort.createdAt')}</option>
+              <option value="updatedAt">{t('samples.sort.updatedAt')}</option>
+              <option value="sampleCode">{t('samples.sort.sampleCode')}</option>
+              <option value="name">{t('samples.sort.name')}</option>
+              <option value="collectionDate">{t('samples.sort.collectionDate')}</option>
+              <option value="status">{t('samples.sort.status')}</option>
             </select>
           </div>
 
           <div className="filter-field">
-            <label htmlFor="sample-sort-order">Yön</label>
+            <label htmlFor="sample-sort-order">{t('samples.filter.sortOrderLabel')}</label>
             <select
               id="sample-sort-order"
               value={sortOrder}
               onChange={(e) => setSortOrder(e.target.value as SortOrder)}
               className="status-select"
             >
-              <option value="desc">Azalan (Yeni → Eski / Z → A)</option>
-              <option value="asc">Artan (Eski → Yeni / A → Z)</option>
+              <option value="desc">{t('samples.sort.desc')}</option>
+              <option value="asc">{t('samples.sort.asc')}</option>
             </select>
           </div>
 
@@ -732,27 +794,24 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               className="secondary-btn"
               onClick={handleResetFilters}
             >
-              Filtreleri Temizle
+              {t('samples.filter.resetBtn')}
             </button>
           </div>
         </div>
       </div>
 
       {loading ? (
-        <div className="empty-state">Numune envanteri yükleniyor...</div>
+        <div className="empty-state">{t('samples.loading')}</div>
       ) : samples.length === 0 ? (
         <div className="empty-state">
-          <p>
-            Bu laboratuvar bağlamında veya seçili filtre kriterlerinde numune kaydı
-            bulunamadı.
-          </p>
+          <p>{t('samples.empty')}</p>
           {canWrite && (
             <button
               type="button"
               className="primary-btn"
               onClick={handleOpenCreateModal}
             >
-              + İlk Numuneyi Kaydet
+              {t('samples.createFirstBtn')}
             </button>
           )}
         </div>
@@ -762,15 +821,15 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
             <table className="samples-table">
               <thead>
                 <tr>
-                  <th>Numune Kodu</th>
-                  <th>Numune Adı &amp; Biyolojik Materyal</th>
-                  <th>Tür</th>
-                  <th>Durum</th>
-                  <th>İlişkili Proje</th>
-                  <th>Saklama Yeri &amp; Koşulu</th>
-                  <th>Sorumlu Araştırmacı</th>
-                  <th>Toplanma Tarihi</th>
-                  <th>İşlemler</th>
+                  <th>{t('samples.col.code')}</th>
+                  <th>{t('samples.col.nameAndMaterial')}</th>
+                  <th>{t('samples.col.type')}</th>
+                  <th>{t('samples.col.status')}</th>
+                  <th>{t('samples.col.project')}</th>
+                  <th>{t('samples.col.storage')}</th>
+                  <th>{t('samples.col.researcher')}</th>
+                  <th>{t('samples.col.collectionDate')}</th>
+                  <th>{t('samples.col.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -796,9 +855,11 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                         <span className="sample-submeta">
                           {sample.organismSpecies
                             ? formatScientificText(sample.organismSpecies)
-                            : 'Tür belirtilmedi'}
+                            : t('samples.table.speciesNotSpecified')}
                           {sample.genotypeCultivar
-                            ? ` • Genotip: ${sample.genotypeCultivar}`
+                            ? t('samples.table.genotypeSuffix', {
+                                genotype: sample.genotypeCultivar,
+                              })
                             : ''}
                           {sample.materialType ? ` • ${sample.materialType}` : ''}
                         </span>
@@ -806,12 +867,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     </td>
                     <td>
                       <span className="sample-type-pill">
-                        {SAMPLE_TYPE_LABELS[sample.sampleType] ?? sample.sampleType}
+                        {getSampleTypeLabel(sample.sampleType)}
                       </span>
                     </td>
                     <td>
                       <span className={`badge sample-status-${sample.status}`}>
-                        {SAMPLE_STATUS_LABELS[sample.status]}
+                        {t(SAMPLE_STATUS_KEYS[sample.status])}
                       </span>
                     </td>
                     <td>
@@ -821,7 +882,9 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                           <span className="sample-submeta">{sample.project.title}</span>
                         </div>
                       ) : (
-                        <span className="sample-submeta">Genel Laboratuvar</span>
+                        <span className="sample-submeta">
+                          {t('samples.table.generalLab')}
+                        </span>
                       )}
                     </td>
                     <td>
@@ -853,7 +916,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                           disabled={loadingDetail}
                           onClick={() => void handleOpenDetail(sample.id)}
                         >
-                          Detay
+                          {t('samples.table.detailBtn')}
                         </button>
                         {canWrite && sample.status !== 'archived' && (
                           <>
@@ -862,14 +925,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                               className="table-action-btn"
                               onClick={() => handleOpenEditModal(sample)}
                             >
-                              Düzenle
+                              {t('samples.table.editBtn')}
                             </button>
                             <button
                               type="button"
                               className="table-action-btn danger-action-btn"
                               onClick={() => handleOpenArchiveModal(sample)}
                             >
-                              Arşivle
+                              {t('samples.table.archiveBtn')}
                             </button>
                           </>
                         )}
@@ -883,14 +946,16 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
           <div className="pagination-bar">
             <div className="pagination-info">
-              Toplam <strong>{pagination.totalCount}</strong> numune • Sayfa{' '}
+              {t('samples.pagination.totalPrefix')}{' '}
+              <strong>{formatNumber(pagination.totalCount)}</strong>{' '}
+              {t('samples.pagination.totalMid')}{' '}
               <strong>{pagination.page}</strong> /{' '}
               <strong>{pagination.totalPages}</strong>
             </div>
 
             <div className="pagination-controls">
               <label htmlFor="page-size-select" className="page-size-label">
-                Sayfa Boyutu:
+                {t('samples.pagination.pageSizeLabel')}
               </label>
               <select
                 id="page-size-select"
@@ -915,7 +980,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     disabled={pagination.page <= 1}
                     onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
-                    ← Önceki
+                    {t('samples.pagination.prevBtn')}
                   </button>
                   <button
                     type="button"
@@ -925,7 +990,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                       setPage((p) => Math.min(pagination.totalPages, p + 1))
                     }
                   >
-                    Sonraki →
+                    {t('samples.pagination.nextBtn')}
                   </button>
                 </>
               )}
@@ -944,11 +1009,10 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
             <>
               <span className="project-code mono-code">{detailSample.sampleCode}</span>
               <span className="sample-type-pill">
-                {SAMPLE_TYPE_LABELS[detailSample.sampleType] ??
-                  detailSample.sampleType}
+                {getSampleTypeLabel(detailSample.sampleType)}
               </span>
               <span className={`badge sample-status-${detailSample.status}`}>
-                {SAMPLE_STATUS_LABELS[detailSample.status]}
+                {t(SAMPLE_STATUS_KEYS[detailSample.status])}
               </span>
             </>
           }
@@ -960,16 +1024,29 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                   <button
                     type="button"
                     className="secondary-btn"
+                    onClick={() =>
+                      setAliquotPoolDrawer({
+                        mode: 'aliquot',
+                        parentSample: detailSample,
+                      })
+                    }
+                    data-testid="detail-open-aliquot-btn"
+                  >
+                    {t('samples.detail.aliquotBtn')}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn"
                     onClick={() => handleOpenEditModal(detailSample)}
                   >
-                    Numuneyi Düzenle
+                    {t('samples.detail.editBtn')}
                   </button>
                   <button
                     type="button"
                     className="secondary-btn danger-action-btn"
                     onClick={() => handleOpenArchiveModal(detailSample)}
                   >
-                    Numuneyi Arşivle
+                    {t('samples.detail.archiveBtn')}
                   </button>
                 </>
               )}
@@ -978,7 +1055,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 className="primary-btn"
                 onClick={() => setDetailSample(null)}
               >
-                Tamam
+                {t('samples.detail.doneBtn')}
               </button>
             </>
           }
@@ -986,80 +1063,108 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
           <div className="drawer-section-stack">
               <dl className="sample-detail-grid">
                 <div>
-                  <dt>Laboratuvar</dt>
+                  <dt>{t('samples.detail.lab')}</dt>
                   <dd>
                     {detailSample.labName} (<code>{detailSample.labCode}</code>)
                   </dd>
                 </div>
                 <div className="sample-detail-full">
-                  <dt>İlişkili Araştırma Projesi</dt>
+                  <dt>{t('samples.detail.project')}</dt>
                   <dd>
                     {detailSample.project ? (
                       <>
                         <code>{detailSample.project.code}</code> —{' '}
                         {detailSample.project.title} (
                         {detailSample.project.accessLevel === 'restricted'
-                          ? 'Kısıtlı Proje Ekibi'
-                          : 'Laboratuvar Geneli'}
+                          ? t('samples.detail.projectAccessRestricted')
+                          : t('samples.detail.projectAccessLab')}
                         )
                       </>
                     ) : (
-                      'Genel Laboratuvar Numunesi (Proje Bağımsız)'
+                      t('samples.detail.generalLabSample')
                     )}
                   </dd>
                 </div>
                 <div>
-                  <dt>Organizma / Bitki Türü</dt>
+                  <dt>{t('samples.detail.organismSpecies')}</dt>
                   <dd>
                     {detailSample.organismSpecies
                       ? formatScientificText(detailSample.organismSpecies)
-                      : 'Belirtilmedi'}
+                      : t('common.notSpecified')}
                   </dd>
                 </div>
                 <div>
-                  <dt>Genotip / Çeşit / Hat</dt>
-                  <dd>{detailSample.genotypeCultivar ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('samples.detail.genotypeCultivar')}</dt>
+                  <dd>{detailSample.genotypeCultivar ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Doku / Materyal Tipi</dt>
-                  <dd>{detailSample.materialType ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('samples.detail.materialType')}</dt>
+                  <dd>{detailSample.materialType ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Numune Kaynağı / Köken</dt>
-                  <dd>{detailSample.source ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('samples.detail.source')}</dt>
+                  <dd>{detailSample.source ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Toplanma / Oluşturulma Tarihi</dt>
-                  <dd>{detailSample.collectionDate ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('samples.detail.collectionDate')}</dt>
+                  <dd>{detailSample.collectionDate ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Sorumlu Araştırmacı</dt>
+                  <dt>{t('samples.detail.responsibleResearcher')}</dt>
                   <dd>
                     {detailSample.responsibleResearcher.fullName} (
                     {detailSample.responsibleResearcher.email})
                   </dd>
                 </div>
                 <div>
-                  <dt>Saklama Koşulu</dt>
-                  <dd>{detailSample.storageCondition ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('samples.detail.storageCondition')}</dt>
+                  <dd>{detailSample.storageCondition ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Saklama Konumu (Dolap / Raf / Kutu)</dt>
-                  <dd>{detailSample.storageLocation ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('samples.detail.storageLocation')}</dt>
+                  <dd>{detailSample.storageLocation ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Kaydı Oluşturan</dt>
+                  <dt>{t('samples.detail.quantity')}</dt>
+                  <dd className="tabular-nums">
+                    {detailSample.quantity !== null && detailSample.quantity !== undefined
+                      ? `${formatNumber(detailSample.quantity)}${detailSample.unitSymbol ? ` ${detailSample.unitSymbol}` : ''}`
+                      : t('common.notSpecified')}
+                  </dd>
+                </div>
+                {detailSample.storagePlacements &&
+                  detailSample.storagePlacements.length > 0 && (
+                    <div className="sample-detail-full">
+                      <dt>{t('samples.detail.activePlacements')}</dt>
+                      <dd>
+                        <div className="sample-placement-pills">
+                          {detailSample.storagePlacements.map((p) => (
+                            <span key={p.assignmentId} className="sample-placement-pill">
+                              {p.containerCode} · {p.slotLabel}
+                              {p.locationName ? ` (${p.locationName})` : ''}
+                            </span>
+                          ))}
+                        </div>
+                      </dd>
+                    </div>
+                  )}
+                <div>
+                  <dt>{t('samples.detail.createdBy')}</dt>
                   <dd>
                     {detailSample.createdBy.fullName} ({detailSample.createdBy.email})
                   </dd>
                 </div>
                 <div className="sample-detail-full">
-                  <dt>Zaman Damgaları</dt>
+                  <dt>{t('samples.detail.timestamps')}</dt>
                   <dd>
-                    Kayıt: {formatDateTime(detailSample.createdAt)} • Güncelleme:{' '}
-                    {formatDateTime(detailSample.updatedAt)}
+                    {t('samples.detail.timestampsValue', {
+                      createdAt: formatDateTime(detailSample.createdAt),
+                      updatedAt: formatDateTime(detailSample.updatedAt),
+                    })}
                     {detailSample.archivedAt
-                      ? ` • Arşiv: ${formatDateTime(detailSample.archivedAt)}`
+                      ? t('samples.detail.timestampsArchivedSuffix', {
+                          archivedAt: formatDateTime(detailSample.archivedAt),
+                        })
                       : ''}
                   </dd>
                 </div>
@@ -1067,10 +1172,23 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
               {detailSample.description && (
                 <div className="sample-detail-block">
-                  <h4>Açıklama</h4>
+                  <h4>{t('samples.detail.descriptionTitle')}</h4>
                   <p>{detailSample.description}</p>
                 </div>
               )}
+
+              <SampleLineagePanel
+                sampleId={detailSample.id}
+                canWrite={canWrite && detailSample.status !== 'archived'}
+                refreshKey={lineageRefreshKey}
+                onSelectSample={(id) => void handleOpenDetail(id)}
+                onOpenAliquot={() =>
+                  setAliquotPoolDrawer({
+                    mode: 'aliquot',
+                    parentSample: detailSample,
+                  })
+                }
+              />
 
               <TypedFieldsForm
                 entityType="sample"
@@ -1080,14 +1198,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
               {detailSample.notes && (
                 <div className="sample-detail-block">
-                  <h4>Laboratuvar Notları</h4>
+                  <h4>{t('samples.detail.notesTitle')}</h4>
                   <pre className="sample-notes-pre">{detailSample.notes}</pre>
                 </div>
               )}
 
               {Object.keys(detailSample.metadata ?? {}).length > 0 && (
                 <div className="sample-detail-block">
-                  <h4>Analitik ve Teknik Ek Özellikler (Metadata)</h4>
+                  <h4>{t('samples.detail.metadataTitle')}</h4>
                   <div className="metadata-kv-grid">
                     {Object.entries(detailSample.metadata).map(([k, v]) => (
                       <div key={k} className="metadata-kv-item">
@@ -1103,12 +1221,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
               <div className="sample-detail-block">
                 <h4>
-                  İlişkili Deneyler ({detailSample.linkedExperiments?.length ?? 0})
+                  {t('samples.detail.linkedExperimentsTitle', {
+                    count: detailSample.linkedExperiments?.length ?? 0,
+                  })}
                 </h4>
                 {!detailSample.linkedExperiments ||
                 detailSample.linkedExperiments.length === 0 ? (
                   <p className="sample-submeta">
-                    Bu numune henüz aktif bir deneyle ilişkilendirilmemiş.
+                    {t('samples.detail.linkedExperimentsEmpty')}
                   </p>
                 ) : (
                   <div className="linked-experiments-list">
@@ -1131,10 +1251,18 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                           )}{' '}
                           <strong>{expLink.experimentTitle}</strong>
                           <div className="sample-submeta">
-                            Proje: {expLink.projectCode}
-                            {expLink.groupCode ? ` • Grup: ${expLink.groupCode}` : ''}
+                            {t('samples.detail.expMetaProject', {
+                              code: expLink.projectCode,
+                            })}
+                            {expLink.groupCode
+                              ? t('samples.detail.expMetaGroup', {
+                                  code: expLink.groupCode,
+                                })
+                              : ''}
                             {expLink.replicateCode
-                              ? ` • Tekerrür: ${expLink.replicateCode}`
+                              ? t('samples.detail.expMetaReplicate', {
+                                  code: expLink.replicateCode,
+                                })
                               : ''}
                           </div>
                         </div>
@@ -1149,13 +1277,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
               <div className="sample-detail-block">
                 <h4>
-                  İlişkili Laboratuvar Defteri Kayıtları (
-                  {detailSample.linkedElnEntries?.length ?? 0})
+                  {t('samples.detail.linkedElnTitle', {
+                    count: detailSample.linkedElnEntries?.length ?? 0,
+                  })}
                 </h4>
                 {!detailSample.linkedElnEntries ||
                 detailSample.linkedElnEntries.length === 0 ? (
                   <p className="sample-submeta">
-                    Bu numune henüz bir elektronik laboratuvar defteri kaydına bağlanmamış.
+                    {t('samples.detail.linkedElnEmpty')}
                   </p>
                 ) : (
                   <div className="linked-experiments-list">
@@ -1178,19 +1307,21 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                           )}{' '}
                           <strong>{elnLink.title}</strong>
                           <div className="sample-submeta">
-                            Deney: {elnLink.experimentCode} •{' '}
-                            {new Date(elnLink.recordedAt).toLocaleString('tr-TR', {
-                              dateStyle: 'short',
-                              timeStyle: 'short',
+                            {t('samples.detail.elnMeta', {
+                              code: elnLink.experimentCode,
+                              date: formatDate(elnLink.recordedAt, {
+                                dateStyle: 'short',
+                                timeStyle: 'short',
+                              }),
                             })}
                           </div>
                         </div>
                         <span className={`badge badge-eln-${elnLink.status}`}>
                           {elnLink.status === 'finalized'
-                            ? 'Kesinleştirilmiş'
+                            ? t('samples.detail.elnStatus.finalized')
                             : elnLink.status === 'archived'
-                            ? 'Arşivlenmiş'
-                            : 'Taslak'}
+                            ? t('samples.detail.elnStatus.archived')
+                            : t('samples.detail.elnStatus.draft')}
                         </span>
                       </div>
                     ))}
@@ -1199,9 +1330,15 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               </div>
 
               <div className="sample-detail-notes">
-                <h4>İlişkili Bilimsel Veri Setleri ({sampleDatasets.length})</h4>
+                <h4>
+                  {t('samples.detail.linkedDatasetsTitle', {
+                    count: sampleDatasets.length,
+                  })}
+                </h4>
                 {sampleDatasets.length === 0 ? (
-                  <p className="empty-state-inline">Bu numuneye bağlı bilimsel veri seti bulunmuyor.</p>
+                  <p className="empty-state-inline">
+                    {t('samples.detail.linkedDatasetsEmpty')}
+                  </p>
                 ) : (
                   <div className="linked-experiments-list">
                     {sampleDatasets.map((ds) => (
@@ -1242,12 +1379,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
           size="lg"
           title={
             formMode === 'create'
-              ? 'Yeni Biyolojik Numune Kaydı Oluştur'
-              : 'Numune Bilgilerini Güncelle'
+              ? t('samples.form.createTitle')
+              : t('samples.form.editTitle')
           }
           subtitle={
             <>
-              Laboratuvar: <strong>{session.activeLab.name}</strong> (
+              {t('samples.form.labLabel')} <strong>{session.activeLab.name}</strong> (
               <code className="mono-code">{session.activeLab.code}</code>)
             </>
           }
@@ -1262,7 +1399,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               <div className="form-grid-2">
                 <div className="form-group">
                   <label htmlFor="form-sample-code">
-                    Numune Kodu (Laboratuvar İçi Benzersiz) *
+                    {t('samples.form.codeLabel')}
                   </label>
                   <input
                     id="form-sample-code"
@@ -1270,7 +1407,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     required
                     minLength={2}
                     maxLength={64}
-                    placeholder="Örn: SMP-2026-WHEAT-010"
+                    placeholder={t('samples.form.codePlaceholder')}
                     value={formState.sampleCode}
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, sampleCode: e.target.value }))
@@ -1279,14 +1416,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-sample-name">Numune Adı *</label>
+                  <label htmlFor="form-sample-name">{t('samples.form.nameLabel')}</label>
                   <input
                     id="form-sample-name"
                     type="text"
                     required
                     minLength={2}
                     maxLength={200}
-                    placeholder="Örn: DREB2A T2 Kuraklık Stresi Kök Dokusu"
+                    placeholder={t('samples.form.namePlaceholder')}
                     value={formState.name}
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, name: e.target.value }))
@@ -1295,7 +1432,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-sample-type">Numune Türü *</label>
+                  <label htmlFor="form-sample-type">{t('samples.form.typeLabel')}</label>
                   <select
                     id="form-sample-type"
                     value={formState.sampleType}
@@ -1304,16 +1441,16 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     }
                     className="status-select"
                   >
-                    {Object.entries(SAMPLE_TYPE_LABELS).map(([key, label]) => (
+                    {Object.entries(SAMPLE_TYPE_KEYS).map(([key, labelKey]) => (
                       <option key={key} value={key}>
-                        {label} ({key})
+                        {t(labelKey)} ({key})
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-sample-status">Numune Durumu *</label>
+                  <label htmlFor="form-sample-status">{t('samples.form.statusLabel')}</label>
                   <select
                     id="form-sample-status"
                     value={formState.status}
@@ -1325,16 +1462,16 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     }
                     className="status-select"
                   >
-                    <option value="registered">Kayıtlı / Teslim Alındı</option>
-                    <option value="in_analysis">Analizde / İşlemde</option>
-                    <option value="stored">Depoda Saklanıyor</option>
-                    <option value="depleted">Tükendi</option>
-                    <option value="contaminated">Kontamine / Karantina</option>
+                    <option value="registered">{t('samples.status.registered')}</option>
+                    <option value="in_analysis">{t('samples.status.in_analysis')}</option>
+                    <option value="stored">{t('samples.status.stored')}</option>
+                    <option value="depleted">{t('samples.status.depleted')}</option>
+                    <option value="contaminated">{t('samples.status.contaminated')}</option>
                   </select>
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-sample-project">İlişkili Araştırma Projesi</label>
+                  <label htmlFor="form-sample-project">{t('samples.form.projectLabel')}</label>
                   <select
                     id="form-sample-project"
                     value={formState.projectId}
@@ -1344,7 +1481,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     className="status-select"
                   >
                     <option value="">
-                      — Genel Laboratuvar Numunesi (Proje Bağımsız) —
+                      {t('samples.form.projectUnassignedOption')}
                     </option>
                     {writableProjects.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -1356,7 +1493,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
                 <div className="form-group">
                   <label htmlFor="form-responsible-researcher">
-                    Sorumlu Araştırmacı *
+                    {t('samples.form.researcherLabel')}
                   </label>
                   <select
                     id="form-responsible-researcher"
@@ -1376,7 +1513,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     ) : (
                       labMembers.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.fullName} — {LAB_ROLE_LABELS[m.role]} ({m.email})
+                          {m.fullName} — {t(LAB_ROLE_KEYS[m.role])} ({m.email})
                         </option>
                       ))
                     )}
@@ -1385,13 +1522,13 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
                 <div className="form-group">
                   <label htmlFor="form-organism-species">
-                    Organizma / Bitki / Tür Bilgisi
+                    {t('samples.form.organismLabel')}
                   </label>
                   <input
                     id="form-organism-species"
                     type="text"
                     maxLength={160}
-                    placeholder="Örn: Triticum aestivum L. (Ekmeklik Buğday)"
+                    placeholder={t('samples.form.organismPlaceholder')}
                     value={formState.organismSpecies}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -1404,13 +1541,13 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
                 <div className="form-group">
                   <label htmlFor="form-genotype-cultivar">
-                    Genotip / Çeşit / Hat
+                    {t('samples.form.genotypeLabel')}
                   </label>
                   <input
                     id="form-genotype-cultivar"
                     type="text"
                     maxLength={160}
-                    placeholder="Örn: Gerek-79 (T1 CRISPR-DREB2A Hat-4)"
+                    placeholder={t('samples.form.genotypePlaceholder')}
                     value={formState.genotypeCultivar}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -1422,12 +1559,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-material-type">Doku / Materyal Tipi</label>
+                  <label htmlFor="form-material-type">{t('samples.form.materialTypeLabel')}</label>
                   <input
                     id="form-material-type"
                     type="text"
                     maxLength={160}
-                    placeholder="Örn: Bayrak yaprağı meristem dokusu / Genomik DNA"
+                    placeholder={t('samples.form.materialTypePlaceholder')}
                     value={formState.materialType}
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, materialType: e.target.value }))
@@ -1437,7 +1574,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
                 <div className="form-group">
                   <label htmlFor="form-collection-date">
-                    Toplanma / Oluşturulma Tarihi
+                    {t('samples.form.collectionDateLabel')}
                   </label>
                   <input
                     id="form-collection-date"
@@ -1453,12 +1590,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-source">Numune Kaynağı / Köken</label>
+                  <label htmlFor="form-source">{t('samples.form.sourceLabel')}</label>
                   <input
                     id="form-source"
                     type="text"
                     maxLength={240}
-                    placeholder="Örn: Sera C-12 / İklimlendirme Kabini B-04 / Tarla Parsel 7"
+                    placeholder={t('samples.form.sourcePlaceholder')}
                     value={formState.source}
                     onChange={(e) =>
                       setFormState((s) => ({ ...s, source: e.target.value }))
@@ -1467,12 +1604,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                 </div>
 
                 <div className="form-group">
-                  <label htmlFor="form-storage-condition">Saklama Koşulu</label>
+                  <label htmlFor="form-storage-condition">
+                    {t('samples.form.storageConditionLabel')}
+                  </label>
                   <input
                     id="form-storage-condition"
                     type="text"
                     maxLength={160}
-                    placeholder="Örn: -80°C Ultra Derin Dondurucu"
+                    placeholder={t('samples.form.storageConditionPlaceholder')}
                     value={formState.storageCondition}
                     onChange={(e) =>
                       setFormState((s) => ({
@@ -1486,13 +1625,13 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
               <div className="form-group">
                 <label htmlFor="form-storage-location">
-                  Saklama Yeri / Dolap / Raf / Kutu / Konum
+                  {t('samples.form.storageLocationLabel')}
                 </label>
                 <input
                   id="form-storage-location"
                   type="text"
                   maxLength={200}
-                  placeholder="Örn: UFD-01 / Raf-2 / Kutu-A3 / Konum B04"
+                  placeholder={t('samples.form.storageLocationPlaceholder')}
                   value={formState.storageLocation}
                   onChange={(e) =>
                     setFormState((s) => ({
@@ -1504,12 +1643,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               </div>
 
               <div className="form-group">
-                <label htmlFor="form-description">Açıklama</label>
+                <label htmlFor="form-description">{t('samples.form.descriptionLabel')}</label>
                 <textarea
                   id="form-description"
                   rows={2}
                   maxLength={2000}
-                  placeholder="Numune hazırlık protokolü, deneysel bağlam ve amaç..."
+                  placeholder={t('samples.form.descriptionPlaceholder')}
                   value={formState.description}
                   onChange={(e) =>
                     setFormState((s) => ({ ...s, description: e.target.value }))
@@ -1518,12 +1657,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
               </div>
 
               <div className="form-group">
-                <label htmlFor="form-notes">Laboratuvar Notları</label>
+                <label htmlFor="form-notes">{t('samples.form.notesLabel')}</label>
                 <textarea
                   id="form-notes"
                   rows={2}
                   maxLength={4000}
-                  placeholder="Kalite kontrol gözlemleri, saflık oranları veya özel uyarılar..."
+                  placeholder={t('samples.form.notesPlaceholder')}
                   value={formState.notes}
                   onChange={(e) =>
                     setFormState((s) => ({ ...s, notes: e.target.value }))
@@ -1533,7 +1672,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
               <div className="metadata-editor-block">
                 <div className="metadata-editor-header">
-                  <label>Esnek Teknik Özellikler (Metadata)</label>
+                  <label>{t('samples.form.metadataLabel')}</label>
                   <button
                     type="button"
                     className="secondary-btn"
@@ -1547,14 +1686,14 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                       }))
                     }
                   >
-                    + Ek Alan Ekle
+                    {t('samples.form.metadataAddBtn')}
                   </button>
                 </div>
                 {formState.metadataEntries.map((entry, idx) => (
                   <div key={idx} className="metadata-editor-row">
                     <input
                       type="text"
-                      placeholder="Özellik adı (örn. concentrationNgUl)"
+                      placeholder={t('samples.form.metadataKeyPlaceholder')}
                       value={entry.key}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1568,7 +1707,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     />
                     <input
                       type="text"
-                      placeholder="Değer (örn. 142.5)"
+                      placeholder={t('samples.form.metadataValuePlaceholder')}
                       value={entry.value}
                       onChange={(e) => {
                         const val = e.target.value;
@@ -1592,7 +1731,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                         }))
                       }
                     >
-                      Sil
+                      {t('samples.form.metadataRemoveBtn')}
                     </button>
                   </div>
                 ))}
@@ -1618,7 +1757,7 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                   disabled={submittingForm}
                   onClick={handleCloseFormModal}
                 >
-                  Vazgeç
+                  {t('samples.form.cancelBtn')}
                 </button>
                 <button
                   type="submit"
@@ -1626,12 +1765,12 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                   disabled={submittingForm}
                 >
                   {submittingForm
-                    ? 'Kaydediliyor...'
+                    ? t('samples.form.submitting')
                     : pendingCreatedSample
-                      ? 'Özel Alanları Tekrar Kaydet'
+                      ? t('samples.form.retryCustomFieldsBtn')
                       : formMode === 'create'
-                        ? 'Numuneyi Kaydet'
-                        : 'Değişiklikleri Kaydet'}
+                        ? t('samples.form.submitCreateBtn')
+                        : t('samples.form.submitEditBtn')}
                 </button>
               </div>
             </form>
@@ -1648,13 +1787,13 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
         >
           <div className="modal-panel">
             <div className="modal-header">
-              <h3 id="archive-modal-title">Numuneyi Arşivle</h3>
+              <h3 id="archive-modal-title">{t('samples.archive.title')}</h3>
               <button
                 type="button"
                 className="secondary-btn"
                 onClick={() => setArchivingSample(null)}
               >
-                Kapat
+                {t('common.close')}
               </button>
             </div>
 
@@ -1666,22 +1805,21 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                   </div>
                 )}
                 <p>
-                  <code>{archivingSample.sampleCode}</code> kodlu{' '}
-                  <strong>{archivingSample.name}</strong> numunesini arşivlemek
-                  üzeresiniz. LIMS veri bütünlüğü kuralları gereği numune kaydı ve
-                  denetim izi kalıcı olarak korunur; durum <strong>Arşivlendi</strong>{' '}
-                  olarak işaretlenir.
+                  {t('samples.archive.confirmMessage', {
+                    code: archivingSample.sampleCode,
+                    name: archivingSample.name,
+                  })}
                 </p>
 
                 <div className="form-group">
                   <label htmlFor="archive-reason-input">
-                    Arşivleme Gerekçesi / Notu (İsteğe Bağlı)
+                    {t('samples.archive.reasonLabel')}
                   </label>
                   <textarea
                     id="archive-reason-input"
                     rows={3}
                     maxLength={500}
-                    placeholder="Örn: Sekans doğrulama çalışması tamamlandı, kalan ekstrakt uzun süreli arşive kaldırıldı."
+                    placeholder={t('samples.archive.reasonPlaceholder')}
                     value={archiveReason}
                     onChange={(e) => setArchiveReason(e.target.value)}
                   />
@@ -1695,20 +1833,56 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                   disabled={submittingArchive}
                   onClick={() => setArchivingSample(null)}
                 >
-                  Vazgeç
+                  {t('samples.form.cancelBtn')}
                 </button>
                 <button
                   type="submit"
                   className="primary-btn danger-primary-btn"
                   disabled={submittingArchive}
                 >
-                  {submittingArchive ? 'Arşivleniyor...' : 'Onayla ve Arşivle'}
+                  {submittingArchive
+                    ? t('samples.archive.submitting')
+                    : t('samples.archive.confirmBtn')}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      {aliquotPoolDrawer && (
+        <SampleAliquotPoolDrawer
+          open
+          mode={aliquotPoolDrawer.mode}
+          parentSample={aliquotPoolDrawer.parentSample}
+          availableSamples={samples}
+          onClose={() => setAliquotPoolDrawer(null)}
+          onSuccess={(msg, focusId) => {
+            setAliquotPoolDrawer(null);
+            setSuccessMessage(msg);
+            setLineageRefreshKey((k) => k + 1);
+            void loadSamples();
+            if (focusId) {
+              void handleOpenDetail(focusId);
+            }
+          }}
+        />
+      )}
+      <LabelPrintDrawer
+        open={labelDrawerOpen}
+        onClose={() => setLabelDrawerOpen(false)}
+        targetType="sample"
+        targetTypeLabel={t('samples.entityPlural')}
+        items={samples.map((s) => ({ id: s.id, code: s.sampleCode, label: s.name }))}
+      />
+
+      <BulkCsvImportDrawer
+        open={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        entity="samples"
+        entityLabel={t('samples.entityPlural')}
+        onImported={() => void loadSamples()}
+      />
     </section>
   );
 };

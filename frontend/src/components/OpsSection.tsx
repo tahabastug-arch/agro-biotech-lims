@@ -32,10 +32,14 @@ import type {
   SystemLogItem,
 } from '../types/api.js';
 import { LicenseAndUpdatePanel } from './LicenseAndUpdatePanel.js';
+import { useI18n } from '../i18n/index.js';
+import type { trOpsIntegrations } from '../i18n/locales/tr/opsIntegrations.js';
 
 interface OpsSectionProps {
   caps: AdminCapabilities | null;
 }
+
+type OpsIntegrationsKey = keyof typeof trOpsIntegrations;
 
 type OpsSubTab =
   | 'health'
@@ -47,23 +51,62 @@ type OpsSubTab =
   | 'logs'
   | 'diagnostics';
 
-const JOB_TYPE_LABELS: Record<BackgroundJobType, string> = {
-  r_analysis_execution: 'R İstatistiksel Analiz',
-  csv_export: 'CSV Dışa Aktarma',
-  csv_import: 'CSV İçe Aktarma',
-  report_generation: 'Rapor Üretimi',
-  file_integrity_check: 'Dosya Bütünlük Kontrolü',
-  expired_invitations_cleanup: 'Süresi Dolan Davet Temizliği',
-  notification_dispatch: 'Bildirim Dağıtımı',
-  retention_policy_check: 'Saklama Politikası Kontrolü',
+const OPS_TABS: Array<[OpsSubTab, OpsIntegrationsKey]> = [
+  ['health', 'ops.tab.health'],
+  ['jobs', 'ops.tab.jobs'],
+  ['job_history', 'ops.tab.jobHistory'],
+  ['storage', 'ops.tab.storage'],
+  ['backups', 'ops.tab.backups'],
+  ['license', 'ops.tab.license'],
+  ['logs', 'ops.tab.logs'],
+  ['diagnostics', 'ops.tab.diagnostics'],
+];
+
+const JOB_TYPE_KEYS: Record<BackgroundJobType, OpsIntegrationsKey> = {
+  r_analysis_execution: 'ops.jobType.r_analysis_execution',
+  csv_export: 'ops.jobType.csv_export',
+  csv_import: 'ops.jobType.csv_import',
+  report_generation: 'ops.jobType.report_generation',
+  file_integrity_check: 'ops.jobType.file_integrity_check',
+  expired_invitations_cleanup: 'ops.jobType.expired_invitations_cleanup',
+  notification_dispatch: 'ops.jobType.notification_dispatch',
+  retention_policy_check: 'ops.jobType.retention_policy_check',
 };
 
-const JOB_STATUS_LABELS: Record<string, string> = {
-  pending: 'Bekliyor',
-  running: 'Çalışıyor',
-  completed: 'Tamamlandı',
-  failed: 'Başarısız',
-  cancelled: 'İptal Edildi',
+const JOB_STATUS_KEYS: Record<string, OpsIntegrationsKey> = {
+  pending: 'ops.jobStatus.pending',
+  running: 'ops.jobStatus.running',
+  completed: 'ops.jobStatus.completed',
+  failed: 'ops.jobStatus.failed',
+  cancelled: 'ops.jobStatus.cancelled',
+};
+
+const FILE_STATUS_KEYS: Record<StoredFileItem['status'], OpsIntegrationsKey> = {
+  active: 'ops.storage.status.active',
+  archived: 'ops.storage.status.archived',
+  retention_flagged: 'ops.storage.status.retention_flagged',
+};
+
+const BACKUP_STATUS_KEYS: Record<BackupRecordItem['status'], OpsIntegrationsKey> = {
+  running: 'ops.backups.status.running',
+  completed: 'ops.backups.status.completed',
+  failed: 'ops.backups.status.failed',
+  verified: 'ops.backups.status.verified',
+};
+
+const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+};
+
+const TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
 };
 
 function formatBytes(bytes: number | null | undefined): string {
@@ -75,6 +118,7 @@ function formatBytes(bytes: number | null | undefined): string {
 }
 
 export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
+  const { t, formatDate, formatNumber } = useI18n();
   const [opsTab, setOpsTab] = useState<OpsSubTab>('health');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -131,11 +175,11 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         setLogs(res.items);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Operasyon verileri yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('ops.error.loadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [opsTab, caps?.isPlatformAdmin, logLevelFilter]);
+  }, [opsTab, caps?.isPlatformAdmin, logLevelFilter, t]);
 
   useEffect(() => {
     void loadData();
@@ -161,111 +205,125 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         entityType: 'system',
         retentionPolicy: 'standard',
       });
-      setNotice(`Dosya güvenli depolamaya yüklendi: ${file.name}`);
+      setNotice(t('ops.notice.fileUploaded', { filename: file.name }));
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Dosya yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('ops.error.fileUploadFailed'));
     } finally {
       e.target.value = '';
     }
   };
 
+  const resolveJobTypeLabel = (jobType: string): string => {
+    const key = JOB_TYPE_KEYS[jobType as BackgroundJobType];
+    return key ? t(key) : jobType;
+  };
+
+  const resolveJobStatusLabel = (status: string | null | undefined): string => {
+    if (!status) return '—';
+    const key = JOB_STATUS_KEYS[status];
+    return key ? t(key) : status;
+  };
+
   return (
     <div className="section-stack">
       <div className="ui-tab-strip">
-        {(
-          [
-            ['health', 'Sistem Sağlığı'],
-            ['jobs', 'Arka Plan Görevleri'],
-            ['job_history', 'Görev Geçmişi'],
-            ['storage', 'Dosya Depolama'],
-            ['backups', 'Yedekleme Geçmişi'],
-            ['license', 'Sürüm & Lisans'],
-            ['logs', 'Sistem Logları'],
-            ['diagnostics', 'Tanılama'],
-          ] as Array<[OpsSubTab, string]>
-        ).map(([key, label]) => (
+        {OPS_TABS.map(([key, labelKey]) => (
           <button
             key={key}
             type="button"
             className={`ui-tab-pill ${opsTab === key ? 'active' : ''}`}
             onClick={() => setOpsTab(key)}
           >
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
 
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="ui-notice-success">{notice}</div>}
-      {loading && <p className="muted-text">Yükleniyor...</p>}
+      {loading && <p className="muted-text">{t('ops.loading')}</p>}
 
       {opsTab === 'health' && diag && (
         <div className="section-stack">
           <div className="ui-metrics-grid">
             <div className="metric-card">
-              <div className="metric-label">Canlılık (Liveness)</div>
+              <div className="metric-label">{t('ops.health.livenessLabel')}</div>
               <div className="metric-value metric-value-sm">
-                {diag.liveness.status === 'alive' ? 'Çalışıyor' : 'Durdu'}
+                {diag.liveness.status === 'alive'
+                  ? t('ops.health.statusAlive')
+                  : t('ops.health.statusStopped')}
               </div>
               <div className="small-text muted-text tabular-nums">
-                Çalışma Süresi: {diag.liveness.uptimeSeconds} sn
+                {t('ops.health.uptimeSeconds', { seconds: formatNumber(diag.liveness.uptimeSeconds) })}
               </div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Hazırlık (Readiness)</div>
+              <div className="metric-label">{t('ops.health.readinessLabel')}</div>
               <div className="metric-value metric-value-sm">
-                {diag.readiness.status === 'ready' ? 'Hazır' : 'Kısıtlı'}
+                {diag.readiness.status === 'ready'
+                  ? t('ops.health.statusReady')
+                  : t('ops.health.statusDegraded')}
               </div>
               <div className="small-text muted-text">
-                DB: {diag.readiness.databaseConnected ? 'Bağlı' : 'Yok'} · Migration:{' '}
+                {t('ops.health.dbLabel')}{' '}
+                {diag.readiness.databaseConnected
+                  ? t('ops.health.dbConnected')
+                  : t('ops.health.dbDisconnected')}{' '}
+                · {t('ops.health.migrationLabel')}{' '}
                 <span className="mono-code">{diag.readiness.latestMigrationVersion || '—'}</span>
               </div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Dosya Depolama</div>
+              <div className="metric-label">{t('ops.health.storageLabel')}</div>
               <div className="metric-value metric-value-sm">
-                {diag.storage.writable ? 'Yazılabilir' : 'Salt Okunur'}
+                {diag.storage.writable
+                  ? t('ops.health.storageWritable')
+                  : t('ops.health.storageReadOnly')}
               </div>
               <div className="small-text muted-text tabular-nums">
-                {diag.storage.activeFileCount} dosya ({formatBytes(diag.storage.totalStoredBytes)})
+                {t('ops.health.activeFilesSummary', {
+                  count: formatNumber(diag.storage.activeFileCount),
+                  size: formatBytes(diag.storage.totalStoredBytes),
+                })}
               </div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">İş Kuyruğu</div>
+              <div className="metric-label">{t('ops.health.queueLabel')}</div>
               <div className="metric-value metric-value-sm">
-                {diag.worker.running ? 'İşleyici Aktif' : 'Beklemede'}
+                {diag.worker.running ? t('ops.health.workerActive') : t('ops.health.workerIdle')}
               </div>
               <div className="small-text muted-text tabular-nums">
-                Bekleyen: {diag.worker.pendingJobs}
+                {t('ops.health.pendingJobs', { count: formatNumber(diag.worker.pendingJobs) })}
               </div>
             </div>
           </div>
 
           <div className="ui-detail-grid-2">
             <div className="card ui-card-stack">
-              <h4 className="ui-card-title">Son Başarılı Görevler</h4>
+              <h4 className="ui-card-title">{t('ops.health.recentSucceededTitle')}</h4>
               {diag.worker.recentSucceededJobs.length === 0 ? (
-                <p className="muted-text small-text">Henüz tamamlanan görev yok.</p>
+                <p className="muted-text small-text">{t('ops.health.recentSucceededEmpty')}</p>
               ) : (
                 diag.worker.recentSucceededJobs.map((j) => (
                   <div key={j.id} className="ui-feed-row">
-                    <strong>{JOB_TYPE_LABELS[j.jobType as BackgroundJobType] || j.jobType}</strong> ·{' '}
+                    <strong>{resolveJobTypeLabel(j.jobType)}</strong> ·{' '}
                     <span className="tabular-nums">
-                      {j.completedAt ? new Date(j.completedAt).toLocaleString('tr-TR') : '—'}
+                      {j.completedAt ? formatDate(j.completedAt, DATE_TIME_OPTIONS) : '—'}
                     </span>
                   </div>
                 ))
               )}
             </div>
             <div className="card ui-card-stack">
-              <h4 className="ui-card-title">Son Başarısız Görevler</h4>
+              <h4 className="ui-card-title">{t('ops.health.recentFailedTitle')}</h4>
               {diag.worker.recentFailedJobs.length === 0 ? (
-                <p className="muted-text small-text">Son 24 saatte başarısız görev yok.</p>
+                <p className="muted-text small-text">{t('ops.health.recentFailedEmpty')}</p>
               ) : (
                 diag.worker.recentFailedJobs.map((j) => (
                   <div key={j.id} className="ui-feed-row ui-feed-row-danger">
-                    <strong>{j.jobType}</strong> ({j.errorCode || 'HATA'}): {j.errorMessage}
+                    <strong>{resolveJobTypeLabel(j.jobType)}</strong> (
+                    {j.errorCode || t('ops.health.errorFallbackCode')}): {j.errorMessage}
                   </div>
                 ))
               )}
@@ -278,53 +336,61 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         <div style={{ display: 'grid', gap: '0.9rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <select value={newJobType} onChange={(e) => setNewJobType(e.target.value as BackgroundJobType)}>
-              <option value="file_integrity_check">Dosya Bütünlük Kontrolü</option>
-              <option value="expired_invitations_cleanup">Süresi Dolan Davet Temizliği</option>
-              <option value="retention_policy_check">Saklama Politikası Kontrolü</option>
-              <option value="report_generation">Sistem Raporu Üretimi</option>
+              <option value="file_integrity_check">{t('ops.jobType.file_integrity_check')}</option>
+              <option value="expired_invitations_cleanup">
+                {t('ops.jobType.expired_invitations_cleanup')}
+              </option>
+              <option value="retention_policy_check">
+                {t('ops.jobType.retention_policy_check')}
+              </option>
+              <option value="report_generation">{t('ops.jobs.optionReportGeneration')}</option>
             </select>
             <button
               type="button"
               className="btn-primary"
               onClick={async () => {
                 await enqueueOpsJobApi({ jobType: newJobType });
-                setNotice('Görev kuyruğa eklendi.');
+                setNotice(t('ops.jobs.enqueuedNotice'));
                 await loadData();
               }}
             >
-              Görevi Kuyruğa Ekle
+              {t('ops.jobs.enqueueBtn')}
             </button>
             <button
               type="button"
               className="btn-secondary"
               onClick={async () => {
                 const res = await runNextOpsJobApi();
-                setNotice(res.processed ? `Görev işlendi (${res.status}).` : 'Kuyrukta bekleyen görev yok.');
+                setNotice(
+                  res.processed
+                    ? t('ops.jobs.processedNotice', { status: resolveJobStatusLabel(res.status) })
+                    : t('ops.jobs.queueEmptyNotice')
+                );
                 await loadData();
               }}
             >
-              Sıradaki Görevi Çalıştır
+              {t('ops.jobs.runNextBtn')}
             </button>
           </div>
 
           <table className="data-table">
             <thead>
               <tr>
-                <th>Görev Türü</th>
-                <th>Durum</th>
-                <th>İlerleme</th>
-                <th>Deneme</th>
-                <th>Başlatan</th>
-                <th>Hata / Bilgi</th>
-                <th>İşlem</th>
+                <th>{t('ops.jobs.table.jobType')}</th>
+                <th>{t('ops.jobs.table.status')}</th>
+                <th>{t('ops.jobs.table.progress')}</th>
+                <th>{t('ops.jobs.table.attempts')}</th>
+                <th>{t('ops.jobs.table.createdBy')}</th>
+                <th>{t('ops.jobs.table.infoError')}</th>
+                <th>{t('ops.jobs.table.actions')}</th>
               </tr>
             </thead>
             <tbody>
               {jobs.map((j) => (
                 <tr key={j.id}>
-                  <td>{JOB_TYPE_LABELS[j.jobType] || j.jobType}</td>
-                  <td>{JOB_STATUS_LABELS[j.status] || j.status}</td>
-                  <td>%{j.progressPercent}</td>
+                  <td>{resolveJobTypeLabel(j.jobType)}</td>
+                  <td>{resolveJobStatusLabel(j.status)}</td>
+                  <td>{t('ops.jobs.progressPct', { percent: j.progressPercent })}</td>
                   <td>{j.attemptCount} / {j.maxAttempts}</td>
                   <td>{j.createdByName}</td>
                   <td style={{ fontSize: '0.82rem' }}>{j.errorMessage || j.progressMessage || '—'}</td>
@@ -335,11 +401,11 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                         className="btn-secondary"
                         onClick={async () => {
                           await cancelOpsJobApi(j.id);
-                          setNotice('Görev iptal edildi.');
+                          setNotice(t('ops.jobs.cancelledNotice'));
                           await loadData();
                         }}
                       >
-                        İptal
+                        {t('ops.jobs.cancelBtn')}
                       </button>
                     )}
                     {(j.status === 'failed' || j.status === 'cancelled') && (
@@ -348,11 +414,11 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                         className="btn-secondary"
                         onClick={async () => {
                           await retryOpsJobApi(j.id);
-                          setNotice('Görev yeniden kuyruğa alındı.');
+                          setNotice(t('ops.jobs.retriedNotice'));
                           await loadData();
                         }}
                       >
-                        Yeniden Dene
+                        {t('ops.jobs.retryBtn')}
                       </button>
                     )}
                   </td>
@@ -367,21 +433,23 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Zaman</th>
-              <th>Görev ID</th>
-              <th>Olay</th>
-              <th>Durum Geçişi</th>
-              <th>Deneme</th>
-              <th>Açıklama</th>
+              <th>{t('ops.jobHistory.table.time')}</th>
+              <th>{t('ops.jobHistory.table.jobId')}</th>
+              <th>{t('ops.jobHistory.table.event')}</th>
+              <th>{t('ops.jobHistory.table.statusTransition')}</th>
+              <th>{t('ops.jobHistory.table.attempt')}</th>
+              <th>{t('ops.jobHistory.table.message')}</th>
             </tr>
           </thead>
           <tbody>
             {jobEvents.map((ev) => (
               <tr key={ev.id}>
-                <td>{new Date(ev.createdAt).toLocaleString('tr-TR')}</td>
+                <td>{formatDate(ev.createdAt, DATE_TIME_OPTIONS)}</td>
                 <td><code>{ev.jobId.slice(0, 8)}</code></td>
                 <td>{ev.eventType}</td>
-                <td>{ev.previousStatus || '—'} → {ev.newStatus || '—'}</td>
+                <td>
+                  {resolveJobStatusLabel(ev.previousStatus)} → {resolveJobStatusLabel(ev.newStatus)}
+                </td>
                 <td>{ev.attemptNumber}</td>
                 <td>{ev.message || '—'}</td>
               </tr>
@@ -394,11 +462,11 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         <div className="section-stack">
           <div className="ui-action-row">
             <label className="btn-primary ui-file-label">
-              Güvenli Dosya Yükle
+              {t('ops.storage.uploadBtn')}
               <input type="file" className="sr-only-input" onChange={handleFileUpload} />
             </label>
             <span className="small-text muted-text">
-              Yalnızca izin verilen türler (PDF, PNG, JPEG, CSV, JSON, XLSX, TXT, R) ve azami 25 MB.
+              {t('ops.storage.allowedHint')}
             </span>
           </div>
 
@@ -406,59 +474,62 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
             <table className="data-table data-table-dense">
               <thead>
                 <tr>
-                  <th>Dosya Adı</th>
-                  <th>Tür / Boyut</th>
-                  <th className="text-right">Sürüm</th>
-                  <th>SHA-256</th>
-                  <th>Durum</th>
-                  <th>İşlem</th>
+                  <th>{t('ops.storage.table.filename')}</th>
+                  <th>{t('ops.storage.table.typeSize')}</th>
+                  <th className="text-right">{t('ops.storage.table.version')}</th>
+                  <th>{t('ops.storage.table.sha256')}</th>
+                  <th>{t('ops.storage.table.status')}</th>
+                  <th>{t('ops.storage.table.actions')}</th>
                 </tr>
               </thead>
               <tbody>
-                {files.map((f) => (
-                  <tr key={f.id}>
-                    <td>{f.originalFilename}</td>
-                    <td className="tabular-nums">
-                      {f.detectedMimeType} ({formatBytes(f.sizeBytes)})
-                    </td>
-                    <td className="text-right tabular-nums">v{f.currentVersion}</td>
-                    <td>
-                      <code className="mono-code">{f.sha256Checksum.slice(0, 12)}…</code>
-                    </td>
-                    <td>{f.status}</td>
-                    <td>
-                      <div className="ui-action-row">
-                        <a className="btn-secondary btn-sm" href={`/ops/files/${encodeURIComponent(f.id)}/download`}>
-                          İndir
-                        </a>
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm"
-                          onClick={async () => {
-                            const res = await fetchOpsFileVersionsApi(f.id);
-                            setSelectedFileId(f.id);
-                            setSelectedFileVersions(res.items);
-                          }}
-                        >
-                          Sürümler
-                        </button>
-                        {f.status !== 'archived' && (
+                {files.map((f) => {
+                  const fileStatusKey = FILE_STATUS_KEYS[f.status];
+                  return (
+                    <tr key={f.id}>
+                      <td>{f.originalFilename}</td>
+                      <td className="tabular-nums">
+                        {f.detectedMimeType} ({formatBytes(f.sizeBytes)})
+                      </td>
+                      <td className="text-right tabular-nums">v{f.currentVersion}</td>
+                      <td>
+                        <code className="mono-code">{f.sha256Checksum.slice(0, 12)}…</code>
+                      </td>
+                      <td>{fileStatusKey ? t(fileStatusKey) : f.status}</td>
+                      <td>
+                        <div className="ui-action-row">
+                          <a className="btn-secondary btn-sm" href={`/ops/files/${encodeURIComponent(f.id)}/download`}>
+                            {t('ops.storage.downloadBtn')}
+                          </a>
                           <button
                             type="button"
                             className="btn-secondary btn-sm"
                             onClick={async () => {
-                              await archiveOpsFileApi(f.id);
-                              setNotice('Dosya arşivlendi.');
-                              await loadData();
+                              const res = await fetchOpsFileVersionsApi(f.id);
+                              setSelectedFileId(f.id);
+                              setSelectedFileVersions(res.items);
                             }}
                           >
-                            Arşivle
+                            {t('ops.storage.versionsBtn')}
                           </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                          {f.status !== 'archived' && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={async () => {
+                                await archiveOpsFileApi(f.id);
+                                setNotice(t('ops.storage.archivedNotice'));
+                                await loadData();
+                              }}
+                            >
+                              {t('ops.storage.archiveBtn')}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -466,7 +537,8 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
           {selectedFileId && (
             <div className="card ui-card-stack">
               <h4 className="ui-card-title">
-                Dosya Sürüm Geçmişi (<span className="mono-code">{selectedFileId.slice(0, 8)}</span>)
+                {t('ops.storage.versionsTitlePrefix')} (
+                <span className="mono-code">{selectedFileId.slice(0, 8)}</span>)
               </h4>
               {selectedFileVersions.map((v) => (
                 <div key={v.id} className="ui-feed-row">
@@ -485,20 +557,21 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         <div className="section-stack" data-testid="ops-backups-panel">
           {!caps?.isPlatformAdmin ? (
             <div className="error-banner">
-              Yedekleme yönetimi yalnızca Platform Yöneticisi tarafından kullanılabilir.
+              {t('ops.backups.platformAdminOnly')}
             </div>
           ) : (
             <>
               <div className="ui-subtle-panel ui-toolbar-row">
                 <div className="ui-card-stack">
-                  <strong>Tam Veritabanı ve Dosya Deposu Yedekleme Yönetimi</strong>
+                  <strong>{t('ops.backups.title')}</strong>
                   <span className="small-text muted-text">
-                    Her tam yedek, PostgreSQL 16 (<code>pg_dump --format=custom</code>) ve tüm aktif
-                    laboratuvar dosyalarının SHA-256 doğrulamalı tutarlı paketini oluşturur.
+                    {t('ops.backups.descPrefix')}
+                    <code>pg_dump --format=custom</code>
+                    {t('ops.backups.descSuffix')}
                   </span>
                   {backupRootDir && (
                     <span className="small-text muted-text">
-                      Yerel Yedekleme Dizini:{' '}
+                      {t('ops.backups.rootDirLabel')}{' '}
                       <code className="mono-code" data-testid="backup-root-dir">
                         {backupRootDir}
                       </code>
@@ -516,19 +589,22 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                     try {
                       const res = await createOpsBackupApi();
                       setNotice(
-                        `Tam platform yedeği başarıyla oluşturuldu (${res.backup.id.slice(0, 8)} · ${formatBytes(res.backup.sizeBytes)}).`
+                        t('ops.backups.createdNotice', {
+                          id: res.backup.id.slice(0, 8),
+                          size: formatBytes(res.backup.sizeBytes),
+                        })
                       );
                       await loadData();
                     } catch (err) {
                       setError(
-                        err instanceof Error ? err.message : 'Yedekleme işlemi sırasında hata oluştu.'
+                        err instanceof Error ? err.message : t('ops.backups.createFailed')
                       );
                     } finally {
                       setCreatingBackup(false);
                     }
                   }}
                 >
-                  {creatingBackup ? 'Tam Yedek Alınıyor...' : 'Yeni Tam Yedek Al'}
+                  {creatingBackup ? t('ops.backups.creatingBtn') : t('ops.backups.createBtn')}
                 </button>
               </div>
 
@@ -539,7 +615,7 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                 >
                   <div className="ui-toolbar-row">
                     <h4 className="ui-card-title">
-                      Kontrollü Yedekten Geri Yükleme İş Akışı —{' '}
+                      {t('ops.backups.restore.titlePrefix')}{' '}
                       <code className="mono-code">{restoreTarget.id.slice(0, 8)}</code>
                     </h4>
                     <button
@@ -554,23 +630,22 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                         setConfirmPhrase('');
                       }}
                     >
-                      Kapat
+                      {t('ops.backups.restore.closeBtn')}
                     </button>
                   </div>
 
                   {restoreStep === 'preflight' && (
                     <div className="ui-card-stack" data-testid="restore-step-preflight">
                       <div>
-                        <strong>Adım 1 / 3: Yedek Paketi Ön Doğrulaması (Preflight)</strong>
+                        <strong>{t('ops.backups.restore.step1Title')}</strong>
                         <p className="section-desc">
-                          Geri yükleme başlatılmadan önce manifest, SHA-256 dosya bütünlüğü, PostgreSQL
-                          ve şema sürümü uyumluluğu ile boş disk alanı kontrol edilir.
+                          {t('ops.backups.restore.step1Desc')}
                         </p>
                       </div>
 
                       {preflightLoading && (
                         <p className="muted-text">
-                          Yedek paketi bütünlüğü ve uyumluluğu doğrulanıyor...
+                          {t('ops.backups.restore.preflightLoading')}
                         </p>
                       )}
 
@@ -583,60 +658,73 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                           }
                         >
                           <div>
-                            <strong>Uyumluluk Durumu:</strong>{' '}
+                            <strong>{t('ops.backups.restore.compatibilityLabel')}</strong>{' '}
                             {preflightReport.compatible
-                              ? 'Uyumlu ve Geri Yüklemeye Hazır'
-                              : 'Uyumsuz / Doğrulama Hatası'}
+                              ? t('ops.backups.restore.compatibleReady')
+                              : t('ops.backups.restore.incompatible')}
                           </div>
                           <div>
-                            <strong>Yedek Formatı:</strong>{' '}
+                            <strong>{t('ops.backups.restore.backupFormatLabel')}</strong>{' '}
                             <code className="mono-code">{preflightReport.backupFormat}</code> ·{' '}
-                            <strong>Tarih:</strong>{' '}
+                            <strong>{t('ops.backups.restore.dateLabel')}</strong>{' '}
                             <span className="tabular-nums">
                               {preflightReport.createdAt
-                                ? new Date(preflightReport.createdAt).toLocaleString('tr-TR')
+                                ? formatDate(preflightReport.createdAt, DATE_TIME_OPTIONS)
                                 : '—'}
                             </span>
                           </div>
                           <div>
-                            <strong>PostgreSQL / Şema Sürümü:</strong> {preflightReport.pgVersion || '—'} ·{' '}
-                            Yedek Migration:{' '}
+                            <strong>{t('ops.backups.restore.pgSchemaVersionLabel')}</strong>{' '}
+                            {preflightReport.pgVersion || '—'} ·{' '}
+                            {t('ops.backups.restore.backupMigrationLabel')}{' '}
                             <code className="mono-code">
                               {preflightReport.latestMigrationVersion || '—'}
                             </code>{' '}
-                            (Mevcut Sistem:{' '}
+                            ({t('ops.backups.restore.currentSystemLabel')}{' '}
                             <code className="mono-code">
                               {preflightReport.currentSystemMigrationVersion || '—'}
                             </code>
                             )
                           </div>
                           <div>
-                            <strong>Veritabanı SHA-256:</strong>{' '}
-                            {preflightReport.dbDumpSha256Verified ? 'Doğrulandı' : 'Başarısız'} (
+                            <strong>{t('ops.backups.restore.dbSha256Label')}</strong>{' '}
+                            {preflightReport.dbDumpSha256Verified
+                              ? t('ops.backups.restore.verified')
+                              : t('ops.backups.restore.failed')}{' '}
+                            (
                             <span className="tabular-nums">
                               {formatBytes(preflightReport.dbSizeBytes)}
                             </span>
-                            ) · <strong>pg_restore TOC:</strong>{' '}
-                            {preflightReport.pgRestoreTocVerified ? 'Doğrulandı' : 'Başarısız'}
+                            ) · <strong>{t('ops.backups.restore.pgRestoreTocLabel')}</strong>{' '}
+                            {preflightReport.pgRestoreTocVerified
+                              ? t('ops.backups.restore.verified')
+                              : t('ops.backups.restore.failed')}
                           </div>
                           <div>
-                            <strong>Dosya Deposu SHA-256:</strong>{' '}
-                            {preflightReport.storageFilesSha256Verified ? 'Doğrulandı' : 'Başarısız'} (
+                            <strong>{t('ops.backups.restore.storageSha256Label')}</strong>{' '}
+                            {preflightReport.storageFilesSha256Verified
+                              ? t('ops.backups.restore.verified')
+                              : t('ops.backups.restore.failed')}{' '}
+                            (
                             <span className="tabular-nums">
-                              {preflightReport.storageFileCount} dosya ·{' '}
-                              {formatBytes(preflightReport.totalStorageBytes)}
+                              {t('ops.backups.restore.storageFilesCount', {
+                                count: formatNumber(preflightReport.storageFileCount),
+                                size: formatBytes(preflightReport.totalStorageBytes),
+                              })}
                             </span>
-                            ) · <strong>Disk Alanı:</strong>{' '}
-                            {preflightReport.sufficientDiskSpace ? 'Yeterli' : 'Yetersiz'}
+                            ) · <strong>{t('ops.backups.restore.diskSpaceLabel')}</strong>{' '}
+                            {preflightReport.sufficientDiskSpace
+                              ? t('ops.backups.restore.diskSpaceSufficient')
+                              : t('ops.backups.restore.diskSpaceInsufficient')}
                           </div>
                           <div>
-                            <strong>Yedek Dizini:</strong>{' '}
+                            <strong>{t('ops.backups.restore.backupDirLabel')}</strong>{' '}
                             <code className="mono-code">{preflightReport.backupDir}</code>
                           </div>
 
                           {preflightReport.issues.length > 0 && (
                             <div className="text-danger">
-                              <strong>Tespit Edilen Engeller:</strong>
+                              <strong>{t('ops.backups.restore.issuesLabel')}</strong>
                               <ul className="summary-artifact-list">
                                 {preflightReport.issues.map((iss, idx) => (
                                   <li key={idx}>{iss}</li>
@@ -658,7 +746,7 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                             setRestoreStep('confirm');
                           }}
                         >
-                          Etki ve Onay Adımına Geç →
+                          {t('ops.backups.restore.nextStepBtn')}
                         </button>
                       </div>
                     </div>
@@ -667,18 +755,17 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                   {restoreStep === 'confirm' && preflightReport && (
                     <div className="ui-card-stack" data-testid="restore-step-confirm">
                       <div className="ui-notice-warning">
-                        <strong>Adım 2 / 3: Kritik Veri Değişimi Uyarısı ve Güvenlik Yedeği</strong>
+                        <strong>{t('ops.backups.restore.step2Title')}</strong>
                         <p>
-                          Bu işlem mevcut laboratuvar veritabanını ve dosya deposunu{' '}
+                          {t('ops.backups.restore.step2BodyPrefix')}{' '}
                           <strong>
                             {preflightReport.createdAt
-                              ? new Date(preflightReport.createdAt).toLocaleString('tr-TR')
+                              ? formatDate(preflightReport.createdAt, DATE_TIME_OPTIONS)
                               : restoreTarget.createdAt}
-                          </strong>{' '}
-                          tarihli yedek durumuna döndürecektir. İşlem başlamadan önce mevcut durumun
-                          otomatik bir <strong>Güvenlik Yedeği (Pre-Restore Safety Backup)</strong>{' '}
-                          alınacaktır; güvenlik yedeği başarısız olursa mevcut verilerinize dokunulmadan
-                          işlem iptal edilir.
+                          </strong>
+                          {t('ops.backups.restore.step2BodyMid')}{' '}
+                          <strong>{t('ops.backups.restore.safetyBackupStrong')}</strong>{' '}
+                          {t('ops.backups.restore.step2BodySuffix')}
                         </p>
                       </div>
 
@@ -688,22 +775,21 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                           checked={confirmOverwriteChecked}
                           onChange={(e) => setConfirmOverwriteChecked(e.target.checked)}
                         />
-                        <span>
-                          Mevcut laboratuvar verilerinin seçilen yedek ile değiştirileceğini ve işlem
-                          öncesinde otomatik güvenlik yedeği alınacağını onaylıyorum.
-                        </span>
+                        <span>{t('ops.backups.restore.checkboxLabel')}</span>
                       </label>
 
                       <div className="form-group">
                         <label htmlFor="restore-confirm-phrase-input">
-                          İşlemi onaylamak için kutuya <strong>GERİ YÜKLE</strong> yazınız:
+                          {t('ops.backups.restore.confirmPromptPrefix')}{' '}
+                          <strong>{t('ops.backups.restore.confirmPhrase')}</strong>{' '}
+                          {t('ops.backups.restore.confirmPromptSuffix')}
                         </label>
                         <input
                           id="restore-confirm-phrase-input"
                           type="text"
                           value={confirmPhrase}
                           onChange={(e) => setConfirmPhrase(e.target.value)}
-                          placeholder="GERİ YÜKLE"
+                          placeholder={t('ops.backups.restore.confirmPhrase')}
                         />
                       </div>
 
@@ -714,7 +800,7 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                           disabled={restoringBackup}
                           onClick={() => setRestoreStep('preflight')}
                         >
-                          ← Ön Doğrulamaya Dön
+                          {t('ops.backups.restore.backToPreflightBtn')}
                         </button>
                         <button
                           type="button"
@@ -722,7 +808,8 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                           disabled={
                             restoringBackup ||
                             !confirmOverwriteChecked ||
-                            confirmPhrase.trim().toUpperCase() !== 'GERİ YÜKLE'
+                            confirmPhrase.trim().toUpperCase() !==
+                              t('ops.backups.restore.confirmPhrase').toUpperCase()
                           }
                           onClick={async () => {
                             setError(null);
@@ -736,7 +823,10 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                               setRestoreResult(res);
                               setRestoreStep('result');
                               setNotice(
-                                `Yedek başarıyla geri yüklendi (${res.backupId.slice(0, 8)}). Güvenlik yedeği: ${res.safetyBackupId?.slice(0, 8) || '—'}`
+                                t('ops.backups.restore.successNotice', {
+                                  backupId: res.backupId.slice(0, 8),
+                                  safetyBackupId: res.safetyBackupId?.slice(0, 8) || '—',
+                                })
                               );
                               if (!res.sessionInvalidated) {
                                 await loadData();
@@ -745,7 +835,7 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                               setError(
                                 err instanceof Error
                                   ? err.message
-                                  : 'Yedekten geri yükleme sırasında hata oluştu.'
+                                  : t('ops.backups.restore.failedError')
                               );
                             } finally {
                               setRestoringBackup(false);
@@ -753,8 +843,8 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                           }}
                         >
                           {restoringBackup
-                            ? 'Güvenlik Yedeği Alınıyor ve Geri Yükleniyor...'
-                            : 'Güvenlik Yedeği Al ve Geri Yüklemeyi Başlat'}
+                            ? t('ops.backups.restore.executingBtn')
+                            : t('ops.backups.restore.executeBtn')}
                         </button>
                       </div>
                     </div>
@@ -762,24 +852,26 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
 
                   {restoreStep === 'result' && restoreResult && (
                     <div className="ui-notice-success ui-card-stack" data-testid="restore-step-result">
-                      <strong>Adım 3 / 3: Geri Yükleme Tamamlandı ve Doğrulandı</strong>
+                      <strong>{t('ops.backups.restore.step3Title')}</strong>
                       <div>
-                        <strong>Geri Yüklenen Yedek ID:</strong>{' '}
+                        <strong>{t('ops.backups.restore.restoredBackupIdLabel')}</strong>{' '}
                         <code className="mono-code">{restoreResult.backupId}</code>
                       </div>
                       <div>
-                        <strong>Oluşturulan Otomatik Güvenlik Yedeği ID:</strong>{' '}
+                        <strong>{t('ops.backups.restore.safetyBackupIdLabel')}</strong>{' '}
                         <code className="mono-code">{restoreResult.safetyBackupId ?? '—'}</code>
                       </div>
                       <div>
-                        <strong>Geri Yüklenen Dosya Sayısı:</strong>{' '}
-                        <span className="tabular-nums">{restoreResult.restoredFilesCount}</span>
+                        <strong>{t('ops.backups.restore.restoredFilesCountLabel')}</strong>{' '}
+                        <span className="tabular-nums">
+                          {formatNumber(restoreResult.restoredFilesCount)}
+                        </span>
                       </div>
                       <div>
-                        <strong>Oturum Durumu:</strong>{' '}
+                        <strong>{t('ops.backups.restore.sessionStatusLabel')}</strong>{' '}
                         {restoreResult.sessionInvalidated
-                          ? 'Geri yüklenen yedek farklı bir kullanıcı/oturum durumuna ait olduğu için yeniden oturum açmanız gerekmektedir.'
-                          : 'Yönetici oturumu ve veritabanı bütünlüğü doğrulandı.'}
+                          ? t('ops.backups.restore.sessionInvalidated')
+                          : t('ops.backups.restore.sessionVerified')}
                       </div>
                     </div>
                   )}
@@ -790,13 +882,13 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                 <table className="data-table data-table-dense">
                   <thead>
                     <tr>
-                      <th>Tarih</th>
-                      <th>Tür / Format</th>
-                      <th>Durum</th>
-                      <th>Migration</th>
-                      <th>Boyut / SHA-256</th>
-                      <th>Konum / Hata</th>
-                      <th>İşlemler</th>
+                      <th>{t('ops.backups.table.date')}</th>
+                      <th>{t('ops.backups.table.typeFormat')}</th>
+                      <th>{t('ops.backups.table.status')}</th>
+                      <th>{t('ops.backups.table.migration')}</th>
+                      <th>{t('ops.backups.table.sizeSha256')}</th>
+                      <th>{t('ops.backups.table.locationError')}</th>
+                      <th>{t('ops.backups.table.actions')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -804,25 +896,32 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                       const isFullPgDump = b.backupType === 'pg_dump_and_storage';
                       const canRestore =
                         isFullPgDump && (b.status === 'completed' || b.status === 'verified');
+                      const backupStatusKey = BACKUP_STATUS_KEYS[b.status];
                       return (
                         <tr key={b.id}>
                           <td className="tabular-nums">
-                            {new Date(b.createdAt).toLocaleString('tr-TR')}
+                            {formatDate(b.createdAt, DATE_TIME_OPTIONS)}
                           </td>
                           <td>
                             {isFullPgDump ? (
-                              <span className="text-accent">Tam Yedek (pg_dump_custom)</span>
+                              <span className="text-accent">
+                                {t('ops.backups.typeFullPgDump')}
+                              </span>
                             ) : (
                               <span className="muted-text">
-                                Kısıtlı Metadata Dışa Aktarımı ({b.backupType})
+                                {t('ops.backups.typeLimitedMetadata', {
+                                  backupType: b.backupType,
+                                })}
                               </span>
                             )}
                           </td>
                           <td>
-                            <strong>{b.status}</strong>
+                            <strong>{backupStatusKey ? t(backupStatusKey) : b.status}</strong>
                             {b.verifiedAt && (
                               <div className="small-text text-success tabular-nums">
-                                Doğrulandı: {new Date(b.verifiedAt).toLocaleTimeString('tr-TR')}
+                                {t('ops.backups.verifiedAt', {
+                                  time: formatDate(b.verifiedAt, TIME_OPTIONS),
+                                })}
                               </div>
                             )}
                           </td>
@@ -835,7 +934,9 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                           </td>
                           <td className="small-text ui-break-cell">
                             {b.status === 'failed' && b.errorMessage ? (
-                              <span className="text-danger">Hata: {b.errorMessage}</span>
+                              <span className="text-danger">
+                                {t('ops.backups.errorPrefix', { message: b.errorMessage })}
+                              </span>
                             ) : (
                               <code className="mono-code">
                                 {b.storageTarget || b.manifestPath || '—'}
@@ -855,20 +956,22 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                                       const v = await verifyOpsBackupApi(b.id);
                                       setNotice(
                                         v.ok
-                                          ? `Yedek bütünlüğü doğrulandı (${v.storageFilesChecked} dosya, SHA-256 eşleşti).`
-                                          : 'Yedek bütünlüğü doğrulaması başarısız!'
+                                          ? t('ops.backups.verifySuccessNotice', {
+                                              count: formatNumber(v.storageFilesChecked),
+                                            })
+                                          : t('ops.backups.verifyFailedNotice')
                                       );
                                       await loadData();
                                     } catch (err) {
                                       setError(
                                         err instanceof Error
                                           ? err.message
-                                          : 'Yedek doğrulaması başarısız.'
+                                          : t('ops.backups.verifyError')
                                       );
                                     }
                                   }}
                                 >
-                                  Bütünlüğü Doğrula
+                                  {t('ops.backups.verifyBtn')}
                                 </button>
                               )}
                               {canRestore && (
@@ -890,14 +993,14 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
                                       setError(
                                         err instanceof Error
                                           ? err.message
-                                          : 'Geri yükleme ön doğrulaması yapılamadı.'
+                                          : t('ops.backups.preflightError')
                                       );
                                     } finally {
                                       setPreflightLoading(false);
                                     }
                                   }}
                                 >
-                                  Yedekten Geri Yükle...
+                                  {t('ops.backups.restoreBtn')}
                                 </button>
                               )}
                             </div>
@@ -924,27 +1027,27 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
         <div style={{ display: 'grid', gap: '0.75rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem' }}>
             <select value={logLevelFilter} onChange={(e) => setLogLevelFilter(e.target.value as '' | 'info' | 'warn' | 'error' | 'fatal')}>
-              <option value="">Tüm Seviyeler</option>
-              <option value="info">Info</option>
-              <option value="warn">Warn</option>
-              <option value="error">Error</option>
-              <option value="fatal">Fatal</option>
+              <option value="">{t('ops.logs.allLevels')}</option>
+              <option value="info">{t('ops.logs.level.info')}</option>
+              <option value="warn">{t('ops.logs.level.warn')}</option>
+              <option value="error">{t('ops.logs.level.error')}</option>
+              <option value="fatal">{t('ops.logs.level.fatal')}</option>
             </select>
           </div>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Zaman</th>
-                <th>Seviye</th>
-                <th>Modül / İşlem</th>
-                <th>Hata Kodu</th>
-                <th>Mesaj</th>
+                <th>{t('ops.logs.table.time')}</th>
+                <th>{t('ops.logs.table.level')}</th>
+                <th>{t('ops.logs.table.moduleAction')}</th>
+                <th>{t('ops.logs.table.errorCode')}</th>
+                <th>{t('ops.logs.table.message')}</th>
               </tr>
             </thead>
             <tbody>
               {logs.map((l) => (
                 <tr key={l.id}>
-                  <td>{new Date(l.createdAt).toLocaleString('tr-TR')}</td>
+                  <td>{formatDate(l.createdAt, DATE_TIME_OPTIONS)}</td>
                   <td><strong>{l.level.toUpperCase()}</strong></td>
                   <td>{l.module} / {l.action}</td>
                   <td>{l.errorCode || '—'}</td>
@@ -958,11 +1061,40 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
 
       {opsTab === 'diagnostics' && diag && (
         <div className="card" style={{ padding: '1rem', display: 'grid', gap: '0.6rem', fontSize: '0.9rem' }}>
-          <h4 style={{ margin: 0 }}>Sistem Tanılama Özeti (Hassas Veriler Maskelenmiştir)</h4>
-          <div><strong>Node.js / PID:</strong> {diag.liveness.nodeVersion} (PID: {diag.liveness.pid})</div>
-          <div><strong>PostgreSQL:</strong> {diag.readiness.databaseConnected ? 'Bağlı' : 'Bağlantı Yok'} · Uygulanan Migration: {diag.readiness.migrationsAppliedCount} (Son: {diag.readiness.latestMigrationVersion})</div>
-          <div><strong>Depolama Sağlayıcı:</strong> {diag.storage.provider} · S3 Yapılandırıldı mı: {diag.storage.s3Configured ? 'Evet' : 'Hayır (Yerel Depolama)'} · Boş Disk: {formatBytes(diag.storage.diskFreeBytes)}</div>
-          <div><strong>pg_dump / pg_restore:</strong> {diag.backup.pgDumpAvailable ? 'Mevcut' : 'Kurulu değil (Mantıksal yedek modu aktif)'} · Harici Yedek Hedefi: {diag.backup.externalTargetConfigured ? 'Yapılandırıldı' : 'Yapılandırılmadı'}</div>
+          <h4 style={{ margin: 0 }}>{t('ops.diagnostics.title')}</h4>
+          <div>
+            <strong>{t('ops.diagnostics.nodePidLabel')}</strong> {diag.liveness.nodeVersion}{' '}
+            {t('ops.diagnostics.pidValue', { pid: diag.liveness.pid })}
+          </div>
+          <div>
+            <strong>{t('ops.diagnostics.postgresLabel')}</strong>{' '}
+            {diag.readiness.databaseConnected
+              ? t('ops.diagnostics.dbConnected')
+              : t('ops.diagnostics.dbNotConnected')}{' '}
+            ·{' '}
+            {t('ops.diagnostics.migrationsApplied', {
+              count: formatNumber(diag.readiness.migrationsAppliedCount),
+              latest: diag.readiness.latestMigrationVersion || '—',
+            })}
+          </div>
+          <div>
+            <strong>{t('ops.diagnostics.storageProviderLabel')}</strong> {diag.storage.provider} ·{' '}
+            {t('ops.diagnostics.s3ConfiguredLabel')}{' '}
+            {diag.storage.s3Configured
+              ? t('ops.diagnostics.yes')
+              : t('ops.diagnostics.noLocalStorage')}{' '}
+            · {t('ops.diagnostics.freeDisk', { size: formatBytes(diag.storage.diskFreeBytes) })}
+          </div>
+          <div>
+            <strong>{t('ops.diagnostics.pgDumpLabel')}</strong>{' '}
+            {diag.backup.pgDumpAvailable
+              ? t('ops.diagnostics.pgDumpAvailable')
+              : t('ops.diagnostics.pgDumpUnavailable')}{' '}
+            · {t('ops.diagnostics.externalTargetLabel')}{' '}
+            {diag.backup.externalTargetConfigured
+              ? t('ops.diagnostics.configured')
+              : t('ops.diagnostics.notConfigured')}
+          </div>
         </div>
       )}
     </div>

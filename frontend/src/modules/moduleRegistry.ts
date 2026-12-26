@@ -1,4 +1,6 @@
 import type React from 'react';
+import { translate } from '../i18n/I18nContext.js';
+import type { Locale, TranslationKey } from '../i18n/types.js';
 import type {
   AuthSessionPayload,
   LabDisciplineItem,
@@ -76,6 +78,9 @@ export interface FrontendModuleNavItem {
   tabKey: string;
   moduleKey: string;
   displayName: string;
+  displayNameKey?: TranslationKey;
+  description?: string;
+  descriptionKey?: TranslationKey;
   icon: string;
   route: string;
   requiredPermissions: string[];
@@ -112,18 +117,54 @@ export function clearFrontendModulesForTest(): void {
   registeredModules.clear();
 }
 
-export function getLifecycleBadgeLabel(status: ModuleLifecycleStatus): string | null {
+export function resolveModuleDisplayName(
+  item: Pick<FrontendModuleNavItem, 'displayName' | 'displayNameKey'>,
+  locale: Locale = 'tr'
+): string {
+  if (item.displayNameKey) {
+    return translate(locale, item.displayNameKey);
+  }
+  return item.displayName;
+}
+
+export function resolveModuleDescription(
+  item: Pick<FrontendModuleNavItem, 'description' | 'descriptionKey'>,
+  locale: Locale = 'tr'
+): string {
+  if (item.descriptionKey) {
+    return translate(locale, item.descriptionKey);
+  }
+  return item.description ?? '';
+}
+
+export function resolveSidebarGroupLabel(
+  groupKey: SidebarGroupKey,
+  locale: Locale = 'tr'
+): string {
+  const keyMap: Record<SidebarGroupKey, TranslationKey> = {
+    research: 'nav.group.research',
+    laboratory: 'nav.group.laboratory',
+    data_quality: 'nav.group.data_quality',
+    disciplines_admin: 'nav.group.disciplines_admin',
+  };
+  return translate(locale, keyMap[groupKey]);
+}
+
+export function getLifecycleBadgeLabel(
+  status: ModuleLifecycleStatus,
+  locale: Locale = 'tr'
+): string | null {
   switch (status) {
     case 'disabled_readonly':
-      return 'Salt-Okunur';
+      return translate(locale, 'nav.lifecycle.disabled_readonly');
     case 'deprecated_readonly':
-      return 'Kullanımdan Kaldırıldı (Salt-Okunur)';
+      return translate(locale, 'nav.lifecycle.deprecated_readonly');
     case 'upgrade_required':
-      return 'Güncelleme Gerekli';
+      return translate(locale, 'nav.lifecycle.upgrade_required');
     case 'incompatible_version':
-      return 'Uyumsuz Sürüm';
+      return translate(locale, 'nav.lifecycle.incompatible_version');
     case 'uninitialized':
-      return 'Etkin Değil';
+      return translate(locale, 'nav.lifecycle.uninitialized');
     case 'enabled':
     default:
       return null;
@@ -133,7 +174,8 @@ export function getLifecycleBadgeLabel(status: ModuleLifecycleStatus): string | 
 export function resolveVisibleModules(
   modules: FrontendModuleNavItem[],
   labRegistry: LabRegistryResponse | null,
-  accessCtx: FrontendModuleAccessContext
+  accessCtx: FrontendModuleAccessContext,
+  locale: Locale = 'tr'
 ): ResolvedModuleNavItem[] {
   // Never reuse a previous lab's registry cache when activeLabId changes
   const validRegistry =
@@ -158,6 +200,9 @@ export function resolveVisibleModules(
       continue;
     }
 
+    const localizedDisplayName = resolveModuleDisplayName(item, locale);
+    const localizedDescription = resolveModuleDescription(item, locale);
+
     // Fail-closed: if registry is loading or failed, never expose discipline modules
     if (!validRegistry) {
       if (item.navigationGroup === 'discipline') {
@@ -165,6 +210,8 @@ export function resolveVisibleModules(
       }
       visible.push({
         ...item,
+        displayName: localizedDisplayName,
+        description: localizedDescription,
         lifecycleStatus: 'enabled',
         moduleWritable: true,
       });
@@ -179,6 +226,8 @@ export function resolveVisibleModules(
 
     visible.push({
       ...item,
+      displayName: localizedDisplayName,
+      description: localizedDescription,
       lifecycleStatus,
       moduleWritable: lifecycleStatus === 'enabled',
     });

@@ -5,7 +5,25 @@ import {
   manageActivityDisciplineApi,
   manageProjectDisciplineApi,
 } from '../api/client.js';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import type { AssignedDisciplineItem, LabDisciplineItem } from '../types/api.js';
+
+const DISCIPLINE_NAME_KEYS: Record<string, TranslationKey> = {
+  analytical_chemistry: 'admin.discipline.analytical_chemistry.name',
+  biochemistry: 'admin.discipline.biochemistry.name',
+  entomology: 'admin.discipline.entomology.name',
+  environmental_science: 'admin.discipline.environmental_science.name',
+  food_science: 'admin.discipline.food_science.name',
+  materials_physics: 'admin.discipline.materials_physics.name',
+  microbiology: 'admin.discipline.microbiology.name',
+  molecular_biology: 'admin.discipline.molecular_biology.name',
+  plant_biotech: 'admin.discipline.plant_biotech.name',
+  plant_breeding: 'admin.discipline.plant_breeding.name',
+  plant_pathology: 'admin.discipline.plant_pathology.name',
+  plant_tissue_culture: 'admin.discipline.plant_tissue_culture.name',
+  soil_science: 'admin.discipline.soil_science.name',
+  veterinary_biomed: 'admin.discipline.veterinary_biomed.name',
+};
 
 export interface DisciplineAssignmentPanelProps {
   entityType: 'project' | 'activity';
@@ -24,6 +42,7 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
   canEdit,
   onUpdated,
 }) => {
+  const { locale, t } = useI18n();
   const [assigned, setAssigned] = useState<AssignedDisciplineItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState<string | null>(null);
@@ -63,14 +82,14 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
         return;
       }
       setError(
-        err instanceof Error ? err.message : 'Disiplin atamaları yüklenirken hata oluştu.'
+        err instanceof Error ? err.message : t('fields.disciplines.error.loadFailed')
       );
     } finally {
       if (mountedRef.current && reqSeq === loadSeqRef.current) {
         setLoading(false);
       }
     }
-  }, [entityType, entityId]);
+  }, [entityType, entityId, t]);
 
   useEffect(() => {
     void loadDisciplines();
@@ -105,7 +124,7 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
         return;
       }
       setError(
-        err instanceof Error ? err.message : 'Disiplin güncellenirken hata oluştu.'
+        err instanceof Error ? err.message : t('fields.disciplines.error.updateFailed')
       );
     } finally {
       if (mountedRef.current && seq === mutateSeqRef.current) {
@@ -142,7 +161,7 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
         return;
       }
       setError(
-        err instanceof Error ? err.message : 'Ana disiplin güncellenirken hata oluştu.'
+        err instanceof Error ? err.message : t('fields.disciplines.error.setPrimaryFailed')
       );
     } finally {
       if (mountedRef.current && seq === mutateSeqRef.current) {
@@ -151,10 +170,11 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
     }
   };
 
-  const title =
+  const baseTitle =
     entityType === 'project'
-      ? `Proje Disiplinleri${entityLabel ? ` — ${entityLabel}` : ''}`
-      : `Aktivite Disiplinleri${entityLabel ? ` — ${entityLabel}` : ''}`;
+      ? t('fields.disciplines.projectTitle')
+      : t('fields.disciplines.activityTitle');
+  const title = entityLabel ? `${baseTitle} — ${entityLabel}` : baseTitle;
 
   return (
     <div
@@ -166,8 +186,8 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
         <strong>{title}</strong>
         <small style={{ opacity: 0.75 }}>
           {assigned.length === 0
-            ? 'Henüz disiplin atanmadı'
-            : `${assigned.length} disiplin seçili`}
+            ? t('fields.disciplines.noneAssigned')
+            : t('fields.disciplines.selectedCount', { count: assigned.length })}
         </small>
       </div>
 
@@ -178,10 +198,10 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
       )}
 
       {loading ? (
-        <div className="empty-state">Disiplinler yükleniyor...</div>
+        <div className="empty-state">{t('fields.disciplines.loading')}</div>
       ) : selectableDisciplines.length === 0 ? (
         <div className="empty-state">
-          Bu laboratuvarda etkin disiplin bulunamadı.
+          {t('fields.disciplines.empty')}
         </div>
       ) : (
         <div style={{ display: 'grid', gap: '0.45rem' }}>
@@ -212,14 +232,20 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
                     disabled={!canEdit || isBusy}
                     onChange={() => void handleToggleDiscipline(disc.disciplineKey)}
                   />
-                  <span>{disc.displayName}</span>
+                  <span>
+                    {locale !== 'tr' && DISCIPLINE_NAME_KEYS[disc.disciplineKey]
+                      ? t(DISCIPLINE_NAME_KEYS[disc.disciplineKey]!)
+                      : disc.displayName}
+                  </span>
                   <code>{disc.disciplineKey}</code>
                 </label>
 
                 {isChecked && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                     {isPrimary ? (
-                      <span className="badge status-active">Ana Disiplin</span>
+                      <span className="badge status-active">
+                        {t('fields.disciplines.primaryBadge')}
+                      </span>
                     ) : (
                       canEdit && (
                         <button
@@ -228,7 +254,7 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
                           disabled={isBusy}
                           onClick={() => void handleSetPrimary(disc.disciplineKey)}
                         >
-                          Ana Yap
+                          {t('fields.disciplines.setPrimaryBtn')}
                         </button>
                       )
                     )}

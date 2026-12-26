@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatScientificText } from '../utils/formatScientificText.js';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import {
   buildApiUrl,
   createExperimentObservationApi,
@@ -23,6 +24,7 @@ import type {
   WorkflowDetailResponse,
   WorkflowLinkEntityType,
   WorkflowStageStatus,
+  WorkflowStatus,
 } from '../types/api.js';
 
 interface WorkflowsSectionProps {
@@ -30,7 +32,44 @@ interface WorkflowsSectionProps {
   canMutate: boolean;
 }
 
+const WORKFLOW_STATUS_KEYS: Record<WorkflowStatus, TranslationKey> = {
+  draft: 'workflows.status.draft',
+  active: 'workflows.status.active',
+  on_hold: 'workflows.status.on_hold',
+  completed: 'workflows.status.completed',
+  cancelled: 'workflows.status.cancelled',
+};
+
+const WORKFLOW_STAGE_STATUS_KEYS: Record<WorkflowStageStatus, TranslationKey> = {
+  pending: 'workflows.stageStatus.pending',
+  in_progress: 'workflows.stageStatus.in_progress',
+  completed: 'workflows.stageStatus.completed',
+  skipped: 'workflows.stageStatus.skipped',
+  blocked: 'workflows.stageStatus.blocked',
+};
+
+const OBSERVATION_VALIDITY_KEYS: Record<ExperimentObservationItem['validityStatus'], TranslationKey> = {
+  valid: 'workflows.validityStatus.valid',
+  suspect: 'workflows.validityStatus.suspect',
+  invalid: 'workflows.validityStatus.invalid',
+};
+
+const LINK_ENTITY_TYPE_OPTIONS: Array<{ value: WorkflowLinkEntityType; labelKey: TranslationKey }> = [
+  { value: 'plant_material', labelKey: 'workflows.entityType.plant_material' },
+  { value: 'seed_lot', labelKey: 'workflows.entityType.seed_lot' },
+  { value: 'in_vitro_culture', labelKey: 'workflows.entityType.in_vitro_culture' },
+  { value: 'sample', labelKey: 'workflows.entityType.sample' },
+  { value: 'experiment', labelKey: 'workflows.entityType.experiment' },
+  { value: 'protocol_version', labelKey: 'workflows.entityType.protocol_version' },
+  { value: 'eln_entry', labelKey: 'workflows.entityType.eln_entry' },
+  { value: 'inventory_lot', labelKey: 'workflows.entityType.inventory_lot' },
+  { value: 'equipment', labelKey: 'workflows.entityType.equipment' },
+  { value: 'dataset', labelKey: 'workflows.entityType.dataset' },
+  { value: 'analysis', labelKey: 'workflows.entityType.analysis' },
+];
+
 export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps) {
+  const { t } = useI18n();
   const [subTab, setSubTab] = useState<'workflows' | 'observations' | 'provenance' | 'reports'>('workflows');
   const [workflows, setWorkflows] = useState<ResearchWorkflowItem[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<WorkflowDetailResponse | null>(null);
@@ -40,7 +79,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
 
   const [projectId, setProjectId] = useState<string>(projects[0]?.id ?? '');
   const [workflowCode, setWorkflowCode] = useState('WF-MAIZE-001');
-  const [title, setTitle] = useState('Mısırda İn Vitro Rejenerasyon ve Sentetik Tohum Çalışması');
+  const [title, setTitle] = useState(() => t('workflows.defaults.workflowTitle'));
   const [templateKey, setTemplateKey] = useState<'maize_in_vitro_synthetic_seed' | 'custom'>(
     'maize_in_vitro_synthetic_seed'
   );
@@ -53,7 +92,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
   // Observation state
   const [obsExpId, setObsExpId] = useState('');
   const [obsVarKey, setObsVarKey] = useState('germination_rate');
-  const [obsVarName, setObsVarName] = useState('Çimlenme Oranı');
+  const [obsVarName, setObsVarName] = useState(() => t('workflows.defaults.obsVarName'));
   const [obsUnit, setObsUnit] = useState('%');
   const [obsValueNumeric, setObsValueNumeric] = useState('85');
   const [obsIsMissing, setObsIsMissing] = useState(false);
@@ -62,7 +101,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
   // Provenance & Report state
   const [analysisIdInput, setAnalysisIdInput] = useState('');
   const [reportCode, setReportCode] = useState('RPT-MAIZE-001');
-  const [reportTitle, setReportTitle] = useState('Mısır İn Vitro Rejenerasyon Bilimsel Raporu');
+  const [reportTitle, setReportTitle] = useState(() => t('workflows.defaults.reportTitle'));
   const [reportFormat, setReportFormat] = useState<'pdf' | 'docx'>('pdf');
 
   const [error, setError] = useState<string | null>(null);
@@ -80,7 +119,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         setSelectedDetail(detail);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'İş akışları yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('workflows.error.loadFailed'));
     } finally {
       setLoading(false);
     }
@@ -91,7 +130,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       const res = await fetchExperimentObservationsApi();
       setObservations(res.observations);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gözlemler yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('workflows.error.loadObservationsFailed'));
     }
   }
 
@@ -100,7 +139,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       const res = await fetchScientificReportsApi();
       setReports(res.reports);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Raporlar yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('workflows.error.loadReportsFailed'));
     }
   }
 
@@ -113,7 +152,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
   async function handleCreateWorkflow(e: React.FormEvent) {
     e.preventDefault();
     if (!projectId) {
-      setError('Lütfen bir proje seçin.');
+      setError(t('workflows.error.selectProject'));
       return;
     }
     setError(null);
@@ -127,10 +166,10 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         enforceStageOrder: true,
       });
       setSelectedDetail(detail);
-      setMessage(`İş akışı oluşturuldu (${detail.stages.length} aşama).`);
+      setMessage(t('workflows.notice.created', { count: detail.stages.length }));
       await loadWorkflows();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'İş akışı oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('workflows.error.createFailed'));
     }
   }
 
@@ -142,9 +181,9 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       await updateWorkflowStageApi(selectedDetail.workflow.id, stageId, { status, expectedVersion });
       const refreshed = await fetchWorkflowDetailApi(selectedDetail.workflow.id);
       setSelectedDetail(refreshed);
-      setMessage('Aşama durumu güncellendi.');
+      setMessage(t('workflows.notice.stageUpdated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Aşama güncellenemedi.');
+      setError(err instanceof Error ? err.message : t('workflows.error.stageUpdateFailed'));
     }
   }
 
@@ -161,9 +200,9 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       const refreshed = await fetchWorkflowDetailApi(selectedDetail.workflow.id);
       setSelectedDetail(refreshed);
       setLinkEntityId('');
-      setMessage('Kayıt iş akışına bağlandı.');
+      setMessage(t('workflows.notice.recordLinked'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kayıt bağlanamadı.');
+      setError(err instanceof Error ? err.message : t('workflows.error.linkFailed'));
     }
   }
 
@@ -181,16 +220,16 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         isMissing: obsIsMissing,
         valueNumeric: obsIsMissing ? null : Number(obsValueNumeric),
       });
-      setMessage('Deney gözlemi kaydedildi.');
+      setMessage(t('workflows.notice.observationSaved'));
       await loadObservations();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gözlem kaydedilemedi.');
+      setError(err instanceof Error ? err.message : t('workflows.error.observationSaveFailed'));
     }
   }
 
   async function handleSyncToDataset() {
     if (!obsExpId.trim() || !syncDatasetId.trim()) {
-      setError('Aktarım için Deney ID ve Hedef Veri Seti ID girin.');
+      setError(t('workflows.error.syncMissingIds'));
       return;
     }
     setError(null);
@@ -200,10 +239,10 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         datasetId: syncDatasetId.trim(),
         workflowId: selectedDetail?.workflow.id ?? null,
       });
-      setMessage(`${res.syncedCount} gözlem bilimsel veri setine aktarıldı.`);
+      setMessage(t('workflows.notice.observationsSynced', { count: res.syncedCount }));
       await loadObservations();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Veri setine aktarım başarısız.');
+      setError(err instanceof Error ? err.message : t('workflows.error.syncFailed'));
     }
   }
 
@@ -215,14 +254,14 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       const res = await fetchAnalysisProvenanceApi(analysisIdInput.trim());
       setProvenance(res.provenance);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'İzlenebilirlik zinciri alınamadı.');
+      setError(err instanceof Error ? err.message : t('workflows.error.provenanceFailed'));
     }
   }
 
   async function handleGenerateReport(e: React.FormEvent) {
     e.preventDefault();
     if (!projectId || !analysisIdInput.trim()) {
-      setError('Rapor için Proje ve Analiz ID gereklidir.');
+      setError(t('workflows.error.reportMissingIds'));
       return;
     }
     setError(null);
@@ -235,10 +274,10 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         title: reportTitle,
         exportFormat: reportFormat,
       });
-      setMessage('Bilimsel rapor üretildi ve arşivlendi.');
+      setMessage(t('workflows.notice.reportGenerated'));
       await loadReports();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Rapor üretilemedi.');
+      setError(err instanceof Error ? err.message : t('workflows.error.reportFailed'));
     }
   }
 
@@ -246,25 +285,23 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
     <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
         <div>
-          <h2 style={{ margin: 0 }}>Uçtan Uca Bilimsel İş Akışları ve İzlenebilirlik (Y14)</h2>
+          <h2 style={{ margin: 0 }}>{t('workflows.heading')}</h2>
           <p className="muted" style={{ margin: '0.25rem 0 0' }}>
-            {formatScientificText(
-              'Genetik materyalden in vitro kültür, deney gözlemi, bilimsel veri seti, veri özeti ve PDF/DOCX raporlamaya kadar tam izlenebilirlik.'
-            )}
+            {formatScientificText(t('workflows.subtitle'))}
           </p>
         </div>
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <button type="button" className={subTab === 'workflows' ? 'btn-primary' : 'btn-secondary'} onClick={() => setSubTab('workflows')}>
-            İş Akışları ({workflows.length})
+            {t('workflows.tabs.workflows', { count: workflows.length })}
           </button>
           <button type="button" className={subTab === 'observations' ? 'btn-primary' : 'btn-secondary'} onClick={() => setSubTab('observations')}>
-            Deney Gözlemleri ({observations.length})
+            {t('workflows.tabs.observations', { count: observations.length })}
           </button>
           <button type="button" className={subTab === 'provenance' ? 'btn-primary' : 'btn-secondary'} onClick={() => setSubTab('provenance')}>
-            Veri İzlenebilirliği
+            {t('workflows.tabs.provenance')}
           </button>
           <button type="button" className={subTab === 'reports' ? 'btn-primary' : 'btn-secondary'} onClick={() => setSubTab('reports')}>
-            Bilimsel Raporlar ({reports.length})
+            {t('workflows.tabs.reports', { count: reports.length })}
           </button>
         </div>
       </div>
@@ -277,28 +314,44 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             {canMutate && (
               <form onSubmit={handleCreateWorkflow} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <h3 style={{ margin: 0 }}>Yeni Araştırma İş Akışı</h3>
-                <select aria-label="Proje Seçimi" value={projectId} onChange={(e) => setProjectId(e.target.value)} required>
-                  <option value="">Proje Seçin...</option>
+                <h3 style={{ margin: 0 }}>{t('workflows.createForm.title')}</h3>
+                <select aria-label={t('workflows.createForm.projectAria')} value={projectId} onChange={(e) => setProjectId(e.target.value)} required>
+                  <option value="">{t('workflows.createForm.projectPlaceholder')}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.code} — {p.title}
                     </option>
                   ))}
                 </select>
-                <input aria-label="İş Akışı Kodu" value={workflowCode} onChange={(e) => setWorkflowCode(e.target.value)} placeholder="İş Akışı Kodu" required />
-                <input aria-label="İş Akışı Başlığı" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Başlık" required />
-                <select aria-label="İş Akışı Şablonu" value={templateKey} onChange={(e) => setTemplateKey(e.target.value as 'maize_in_vitro_synthetic_seed' | 'custom')}>
-                  <option value="maize_in_vitro_synthetic_seed">Şablon: Mısır İn Vitro Rejenerasyon & Sentetik Tohum (19 Aşama)</option>
-                  <option value="custom">Standart 3 Aşamalı İş Akışı</option>
+                <input
+                  aria-label={t('workflows.createForm.codePlaceholder')}
+                  value={workflowCode}
+                  onChange={(e) => setWorkflowCode(e.target.value)}
+                  placeholder={t('workflows.createForm.codePlaceholder')}
+                  required
+                />
+                <input
+                  aria-label={t('workflows.createForm.titleAria')}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder={t('workflows.createForm.titlePlaceholder')}
+                  required
+                />
+                <select
+                  aria-label={t('workflows.createForm.templateAria')}
+                  value={templateKey}
+                  onChange={(e) => setTemplateKey(e.target.value as 'maize_in_vitro_synthetic_seed' | 'custom')}
+                >
+                  <option value="maize_in_vitro_synthetic_seed">{t('workflows.createForm.templateMaize')}</option>
+                  <option value="custom">{t('workflows.createForm.templateCustom')}</option>
                 </select>
-                <button type="submit" className="btn-primary">İş Akışı Oluştur</button>
+                <button type="submit" className="btn-primary">{t('workflows.createForm.submitBtn')}</button>
               </form>
             )}
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>Kayıtlı İş Akışları</h3>
-              {loading && <p className="muted">Yükleniyor...</p>}
+              <h3 style={{ marginTop: 0 }}>{t('workflows.list.title')}</h3>
+              {loading && <p className="muted">{t('workflows.loading')}</p>}
               {workflows.map((wf) => (
                 <div
                   key={wf.id}
@@ -313,7 +366,11 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                 >
                   <strong>{wf.workflowCode}</strong> — {wf.title}
                   <div className="muted" style={{ fontSize: '0.85rem' }}>
-                    Durum: {wf.status} | İlerleme: {wf.completedStages}/{wf.totalStages} aşama
+                    {t('workflows.list.meta', {
+                      status: t(WORKFLOW_STATUS_KEYS[wf.status]),
+                      completed: wf.completedStages,
+                      total: wf.totalStages,
+                    })}
                   </div>
                 </div>
               ))}
@@ -327,34 +384,43 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                   {selectedDetail.workflow.workflowCode} — {selectedDetail.workflow.title}
                 </h3>
                 <div className="muted">
-                  Proje: {selectedDetail.workflow.projectCode} | Sıralı Aşama Kuralı: {selectedDetail.workflow.enforceStageOrder ? 'Aktif' : 'Esnek'}
+                  {t('workflows.detail.meta', {
+                    projectCode: selectedDetail.workflow.projectCode,
+                    orderRule: selectedDetail.workflow.enforceStageOrder
+                      ? t('workflows.detail.orderActive')
+                      : t('workflows.detail.orderFlexible'),
+                  })}
                 </div>
 
                 {canMutate && (
                   <form onSubmit={handleLinkRecord} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <select aria-label="İş Akışı Aşaması" value={linkStageId} onChange={(e) => setLinkStageId(e.target.value)}>
-                      <option value="">Genel İş Akışı Bağlantısı</option>
+                    <select aria-label={t('workflows.linkForm.stageAria')} value={linkStageId} onChange={(e) => setLinkStageId(e.target.value)}>
+                      <option value="">{t('workflows.linkForm.generalStage')}</option>
                       {selectedDetail.stages.map((s) => (
                         <option key={s.id} value={s.id}>
-                          Aşama {s.stageOrder}: {s.title}
+                          {t('workflows.linkForm.stageOption', { order: s.stageOrder, title: s.title })}
                         </option>
                       ))}
                     </select>
-                    <select aria-label="Bağlanacak Kayıt Türü" value={linkEntityType} onChange={(e) => setLinkEntityType(e.target.value as WorkflowLinkEntityType)}>
-                      <option value="plant_material">Bitkisel Materyal</option>
-                      <option value="seed_lot">Tohum Lotu</option>
-                      <option value="in_vitro_culture">İn Vitro Kültür</option>
-                      <option value="sample">Numune</option>
-                      <option value="experiment">Deney</option>
-                      <option value="protocol_version">Protokol Sürümü</option>
-                      <option value="eln_entry">ELN Kaydı</option>
-                      <option value="inventory_lot">Stok Lotu</option>
-                      <option value="equipment">Cihaz</option>
-                      <option value="dataset">Veri Seti</option>
-                      <option value="analysis">İstatistiksel Analiz</option>
+                    <select
+                      aria-label={t('workflows.linkForm.entityTypeAria')}
+                      value={linkEntityType}
+                      onChange={(e) => setLinkEntityType(e.target.value as WorkflowLinkEntityType)}
+                    >
+                      {LINK_ENTITY_TYPE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {t(opt.labelKey)}
+                        </option>
+                      ))}
                     </select>
-                    <input aria-label="Bağlanacak Kayıt UUID" value={linkEntityId} onChange={(e) => setLinkEntityId(e.target.value)} placeholder="Kayıt UUID" required />
-                    <button type="submit" className="btn-secondary">Kayıt Bağla</button>
+                    <input
+                      aria-label={t('workflows.linkForm.entityIdAria')}
+                      value={linkEntityId}
+                      onChange={(e) => setLinkEntityId(e.target.value)}
+                      placeholder={t('workflows.linkForm.entityIdPlaceholder')}
+                      required
+                    />
+                    <button type="submit" className="btn-secondary">{t('workflows.linkForm.submitBtn')}</button>
                   </form>
                 )}
 
@@ -363,19 +429,19 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                     <div key={st.id} className="ui-subcard">
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
                         <strong>{st.title}</strong>
-                        <span className="badge">{st.status}</span>
+                        <span className="badge">{t(WORKFLOW_STAGE_STATUS_KEYS[st.status])}</span>
                       </div>
                       {st.description && <div className="muted" style={{ fontSize: '0.82rem' }}>{formatScientificText(st.description)}</div>}
                       {canMutate && (
                         <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.4rem' }}>
                           <button type="button" className="btn-secondary" onClick={() => void handleStageTransition(st.id, 'in_progress', st.version)}>
-                            Başlat
+                            {t('workflows.stage.startBtn')}
                           </button>
                           <button type="button" className="btn-primary" onClick={() => void handleStageTransition(st.id, 'completed', st.version)}>
-                            Tamamla
+                            {t('workflows.stage.completeBtn')}
                           </button>
                           <button type="button" className="btn-secondary" onClick={() => void handleStageTransition(st.id, 'skipped', st.version)}>
-                            Atla
+                            {t('workflows.stage.skipBtn')}
                           </button>
                         </div>
                       )}
@@ -384,7 +450,7 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                 </div>
               </div>
             ) : (
-              <p className="muted">Detaylarını görüntülemek için sol listeden bir iş akışı seçin.</p>
+              <p className="muted">{t('workflows.detail.selectPrompt')}</p>
             )}
           </div>
         </div>
@@ -394,30 +460,69 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {canMutate && (
             <form onSubmit={handleCreateObservation} className="card" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <input aria-label="Deney UUID" value={obsExpId} onChange={(e) => setObsExpId(e.target.value)} placeholder="Deney UUID" required />
-              <input aria-label="Değişken Kodu" value={obsVarKey} onChange={(e) => setObsVarKey(e.target.value)} placeholder="Değişken Kodu" required />
-              <input aria-label="Değişken Adı" value={obsVarName} onChange={(e) => setObsVarName(e.target.value)} placeholder="Değişken Adı" required />
-              <input aria-label="Ölçüm Birimi" value={obsUnit} onChange={(e) => setObsUnit(e.target.value)} placeholder="Birim" style={{ width: '80px' }} />
+              <input
+                aria-label={t('workflows.observations.experimentIdPlaceholder')}
+                value={obsExpId}
+                onChange={(e) => setObsExpId(e.target.value)}
+                placeholder={t('workflows.observations.experimentIdPlaceholder')}
+                required
+              />
+              <input
+                aria-label={t('workflows.observations.variableKeyPlaceholder')}
+                value={obsVarKey}
+                onChange={(e) => setObsVarKey(e.target.value)}
+                placeholder={t('workflows.observations.variableKeyPlaceholder')}
+                required
+              />
+              <input
+                aria-label={t('workflows.observations.variableNamePlaceholder')}
+                value={obsVarName}
+                onChange={(e) => setObsVarName(e.target.value)}
+                placeholder={t('workflows.observations.variableNamePlaceholder')}
+                required
+              />
+              <input
+                aria-label={t('workflows.observations.unitAria')}
+                value={obsUnit}
+                onChange={(e) => setObsUnit(e.target.value)}
+                placeholder={t('workflows.observations.unitPlaceholder')}
+                style={{ width: '80px' }}
+              />
               <label style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
                 <input type="checkbox" checked={obsIsMissing} onChange={(e) => setObsIsMissing(e.target.checked)} />
-                Eksik Veri (NA)
+                {t('workflows.observations.missingLabel')}
               </label>
               {!obsIsMissing && (
-                <input aria-label="Gözlem Değeri" type="number" step="any" value={obsValueNumeric} onChange={(e) => setObsValueNumeric(e.target.value)} placeholder="Değer (0 geçerlidir)" required />
+                <input
+                  aria-label={t('workflows.observations.valueAria')}
+                  type="number"
+                  step="any"
+                  value={obsValueNumeric}
+                  onChange={(e) => setObsValueNumeric(e.target.value)}
+                  placeholder={t('workflows.observations.valuePlaceholder')}
+                  required
+                />
               )}
-              <button type="submit" className="btn-primary">Gözlem Ekle</button>
-              <input aria-label="Hedef Veri Seti UUID" value={syncDatasetId} onChange={(e) => setSyncDatasetId(e.target.value)} placeholder="Hedef Veri Seti UUID" />
-              <button type="button" className="btn-secondary" onClick={() => void handleSyncToDataset()}>Veri Setine Aktar</button>
+              <button type="submit" className="btn-primary">{t('workflows.observations.addBtn')}</button>
+              <input
+                aria-label={t('workflows.observations.targetDatasetPlaceholder')}
+                value={syncDatasetId}
+                onChange={(e) => setSyncDatasetId(e.target.value)}
+                placeholder={t('workflows.observations.targetDatasetPlaceholder')}
+              />
+              <button type="button" className="btn-secondary" onClick={() => void handleSyncToDataset()}>
+                {t('workflows.observations.syncBtn')}
+              </button>
             </form>
           )}
           <table className="data-table">
             <thead>
               <tr>
-                <th>Deney</th>
-                <th>Değişken</th>
-                <th>Değer</th>
-                <th>Durum</th>
-                <th>Veri Seti Aktarımı</th>
+                <th>{t('workflows.observations.col.experiment')}</th>
+                <th>{t('workflows.observations.col.variable')}</th>
+                <th>{t('workflows.observations.col.value')}</th>
+                <th>{t('workflows.observations.col.status')}</th>
+                <th>{t('workflows.observations.col.datasetSync')}</th>
               </tr>
             </thead>
             <tbody>
@@ -425,9 +530,17 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                 <tr key={o.id}>
                   <td>{o.experimentCode}</td>
                   <td>{o.variableName} ({o.variableKey})</td>
-                  <td>{o.isMissing ? 'EKSIK (NA)' : `${o.valueNumeric ?? o.valueInteger ?? o.valueText ?? '-'} ${o.unit ?? ''}`}</td>
-                  <td>{o.validityStatus}</td>
-                  <td>{o.syncedDatasetId ? `Aktarıldı (${o.syncedDatasetId.slice(0, 8)})` : 'Bekliyor'}</td>
+                  <td>
+                    {o.isMissing
+                      ? t('workflows.observations.missingValue')
+                      : `${o.valueNumeric ?? o.valueInteger ?? o.valueText ?? '-'} ${o.unit ?? ''}`}
+                  </td>
+                  <td>{t(OBSERVATION_VALIDITY_KEYS[o.validityStatus])}</td>
+                  <td>
+                    {o.syncedDatasetId
+                      ? t('workflows.observations.synced', { id: o.syncedDatasetId.slice(0, 8) })
+                      : t('workflows.observations.pendingSync')}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -438,30 +551,54 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       {subTab === 'provenance' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           <form onSubmit={handleInspectProvenance} style={{ display: 'flex', gap: '0.5rem' }}>
-            <input aria-label="İstatistiksel Analiz UUID" value={analysisIdInput} onChange={(e) => setAnalysisIdInput(e.target.value)} placeholder="İstatistiksel Analiz UUID" required style={{ minWidth: '320px' }} />
-            <button type="submit" className="btn-primary">İzlenebilirlik Zincirini Çözümle</button>
+            <input
+              aria-label={t('workflows.provenance.analysisIdPlaceholder')}
+              value={analysisIdInput}
+              onChange={(e) => setAnalysisIdInput(e.target.value)}
+              placeholder={t('workflows.provenance.analysisIdPlaceholder')}
+              required
+              style={{ minWidth: '320px' }}
+            />
+            <button type="submit" className="btn-primary">{t('workflows.provenance.inspectBtn')}</button>
           </form>
           {provenance && (
             <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem' }}>
               <div>
-                <strong>1. Analiz</strong>
+                <strong>{t('workflows.provenance.step1')}</strong>
                 <div>{provenance.analysis.analysisCode} — {provenance.analysis.title}</div>
-                <div className="muted">Yöntem: {provenance.analysis.analysisMethod}</div>
+                <div className="muted">
+                  {t('workflows.provenance.method', { method: provenance.analysis.analysisMethod })}
+                </div>
               </div>
               <div>
-                <strong>2. Sabit Veri Seti Revizyonu</strong>
+                <strong>{t('workflows.provenance.step2')}</strong>
                 <div>{provenance.dataset.datasetCode} (v{provenance.dataset.pinnedRevisionNumber})</div>
-                <div className="muted">Güncel: v{provenance.dataset.currentRevisionNumber} | Gözlem: {provenance.dataset.observationCount}</div>
+                <div className="muted">
+                  {t('workflows.provenance.datasetMeta', {
+                    current: provenance.dataset.currentRevisionNumber,
+                    count: provenance.dataset.observationCount,
+                  })}
+                </div>
               </div>
               <div>
-                <strong>3. Deneyler ve Numuneler</strong>
+                <strong>{t('workflows.provenance.step3')}</strong>
                 <div>{provenance.experiments.map((e) => e.experimentCode).join(', ') || '-'}</div>
-                <div className="muted">Numune: {provenance.samples.length} | Tekerrür: {provenance.experimentReplicates.length}</div>
+                <div className="muted">
+                  {t('workflows.provenance.experimentsMeta', {
+                    samples: provenance.samples.length,
+                    replicates: provenance.experimentReplicates.length,
+                  })}
+                </div>
               </div>
               <div>
-                <strong>4. Genetik Materyal & ELN</strong>
+                <strong>{t('workflows.provenance.step4')}</strong>
                 <div>{provenance.plantMaterials.map((m) => `${m.materialCode} (${m.genotypeName ?? m.species})`).join(', ') || '-'}</div>
-                <div className="muted">Protokol: {provenance.protocols.length} | ELN: {provenance.elnEntries.length}</div>
+                <div className="muted">
+                  {t('workflows.provenance.materialsMeta', {
+                    protocols: provenance.protocols.length,
+                    entries: provenance.elnEntries.length,
+                  })}
+                </div>
               </div>
             </div>
           )}
@@ -472,14 +609,36 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {canMutate && (
             <form onSubmit={handleGenerateReport} className="card" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <input aria-label="Analiz UUID" value={analysisIdInput} onChange={(e) => setAnalysisIdInput(e.target.value)} placeholder="Analiz UUID" required />
-              <input aria-label="Rapor Kodu" value={reportCode} onChange={(e) => setReportCode(e.target.value)} placeholder="Rapor Kodu" required />
-              <input aria-label="Rapor Başlığı" value={reportTitle} onChange={(e) => setReportTitle(e.target.value)} placeholder="Rapor Başlığı" required />
-              <select aria-label="Rapor Formatı" value={reportFormat} onChange={(e) => setReportFormat(e.target.value as 'pdf' | 'docx')}>
-                <option value="pdf">PDF (.pdf)</option>
-                <option value="docx">Word (.docx)</option>
+              <input
+                aria-label={t('workflows.reports.analysisIdPlaceholder')}
+                value={analysisIdInput}
+                onChange={(e) => setAnalysisIdInput(e.target.value)}
+                placeholder={t('workflows.reports.analysisIdPlaceholder')}
+                required
+              />
+              <input
+                aria-label={t('workflows.reports.codePlaceholder')}
+                value={reportCode}
+                onChange={(e) => setReportCode(e.target.value)}
+                placeholder={t('workflows.reports.codePlaceholder')}
+                required
+              />
+              <input
+                aria-label={t('workflows.reports.titlePlaceholder')}
+                value={reportTitle}
+                onChange={(e) => setReportTitle(e.target.value)}
+                placeholder={t('workflows.reports.titlePlaceholder')}
+                required
+              />
+              <select
+                aria-label={t('workflows.reports.formatAria')}
+                value={reportFormat}
+                onChange={(e) => setReportFormat(e.target.value as 'pdf' | 'docx')}
+              >
+                <option value="pdf">{t('workflows.reports.formatPdf')}</option>
+                <option value="docx">{t('workflows.reports.formatDocx')}</option>
               </select>
-              <button type="submit" className="btn-primary">Bilimsel Rapor Üret</button>
+              <button type="submit" className="btn-primary">{t('workflows.reports.generateBtn')}</button>
             </form>
           )}
           {reports.map((rep) => (
@@ -494,7 +653,11 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                     rel="noreferrer"
                     className="btn-secondary"
                   >
-                    v{v.versionNumber} ({v.exportFormat.toUpperCase()}) İndir — Rev v{v.datasetRevisionNumber}
+                    {t('workflows.reports.downloadVersion', {
+                      version: v.versionNumber,
+                      format: v.exportFormat.toUpperCase(),
+                      revision: v.datasetRevisionNumber,
+                    })}
                   </a>
                 ))}
               </div>

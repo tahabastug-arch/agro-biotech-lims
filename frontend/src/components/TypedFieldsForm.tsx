@@ -5,6 +5,7 @@ import {
   fetchUnitsApi,
   saveEntityFieldValuesApi,
 } from '../api/client.js';
+import { useI18n, type TranslationKey, type TranslationParams } from '../i18n/index.js';
 import type {
   EntityFieldValueItem,
   FieldDefinitionItem,
@@ -24,7 +25,8 @@ interface TypedFieldsFormProps {
 
 function validateFieldDrafts(
   definitions: FieldDefinitionItem[],
-  drafts: Record<string, { value: unknown; unitId: string | null }>
+  drafts: Record<string, { value: unknown; unitId: string | null }>,
+  t: (key: TranslationKey, params?: TranslationParams) => string
 ): string | null {
   for (const def of definitions) {
     const d = drafts[def.id];
@@ -36,13 +38,13 @@ function validateFieldDrafts(
       (Array.isArray(val) && val.length === 0);
 
     if (def.isRequired && isEmpty) {
-      return `Zorunlu alan eksik: "${def.displayName}".`;
+      return t('fields.validation.required', { name: def.displayName });
     }
     if (!isEmpty && def.dataType === 'integer' && !/^-?\d+$/.test(String(val).trim())) {
-      return `"${def.displayName}" alanı tam sayı olmalıdır.`;
+      return t('fields.validation.integer', { name: def.displayName });
     }
     if (!isEmpty && def.dataType === 'decimal' && !/^-?\d+(\.\d+)?$/.test(String(val).trim())) {
-      return `"${def.displayName}" alanı geçerli bir ondalıklı sayı olmalıdır.`;
+      return t('fields.validation.decimal', { name: def.displayName });
     }
   }
   return null;
@@ -69,6 +71,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
   hideSubmitButton = false,
   onDraftValuesChange,
 }) => {
+  const { t } = useI18n();
   const [definitions, setDefinitions] = useState<FieldDefinitionItem[]>([]);
   const [savedValues, setSavedValues] = useState<EntityFieldValueItem[]>([]);
   const [units, setUnits] = useState<UnitDefinitionItem[]>([]);
@@ -130,13 +133,13 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
       if (!isMountedRef.current || requestSeqRef.current !== seq) {
         return;
       }
-      setError(err instanceof Error ? err.message : 'Özel alanlar yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('fields.error.loadFailed'));
     } finally {
       if (isMountedRef.current && requestSeqRef.current === seq) {
         setLoading(false);
       }
     }
-  }, [entityType, entityId]);
+  }, [entityType, entityId, t]);
 
   useEffect(() => {
     void loadAll();
@@ -146,10 +149,10 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
     if (loading || !onDraftValuesChangeRef.current) {
       return;
     }
-    const validationError = validateFieldDrafts(definitions, drafts);
+    const validationError = validateFieldDrafts(definitions, drafts, t);
     const payload = buildFieldPayload(definitions, drafts);
     onDraftValuesChangeRef.current(payload, validationError);
-  }, [definitions, drafts, loading]);
+  }, [definitions, drafts, loading, t]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -159,7 +162,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
     setError(null);
     setNotice(null);
 
-    const validationError = validateFieldDrafts(definitions, drafts);
+    const validationError = validateFieldDrafts(definitions, drafts, t);
     if (validationError) {
       setError(validationError);
       return;
@@ -171,11 +174,11 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
       const res = await saveEntityFieldValuesApi(entityType, entityId, payload);
       if (isMountedRef.current) {
         setSavedValues(res.values);
-        setNotice('Tipli alan değerleri doğrulandı ve kaydedildi.');
+        setNotice(t('fields.notice.saved'));
       }
     } catch (err) {
       if (isMountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Alan değerleri kaydedilemedi.');
+        setError(err instanceof Error ? err.message : t('fields.error.saveFailed'));
       }
     } finally {
       if (isMountedRef.current) {
@@ -185,7 +188,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
   };
 
   if (loading) {
-    return <div className="empty-state">Özel alanlar yükleniyor...</div>;
+    return <div className="empty-state">{t('fields.loading')}</div>;
   }
 
   const archivedSaved = savedValues.filter((v) => v.isArchived);
@@ -194,9 +197,9 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
     <>
       <div className="section-header">
         <div>
-          <h4>Özel Bilimsel Alanlar</h4>
+          <h4>{t('fields.heading')}</h4>
           <p className="section-subtitle">
-            Laboratuvar tarafından tanımlanan tipli ve birim uyumlu alanlar.
+            {t('fields.subtitle')}
           </p>
         </div>
       </div>
@@ -209,7 +212,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
       )}
 
       {definitions.length === 0 ? (
-        <div className="empty-state">Bu kayıt türü için tanımlanmış aktif özel alan yok.</div>
+        <div className="empty-state">{t('fields.empty')}</div>
       ) : (
         definitions.map((def) => {
           const draft = drafts[def.id] ?? { value: '', unitId: def.defaultUnitId };
@@ -249,9 +252,11 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
                       setDrafts((prev) => ({ ...prev, [def.id]: { ...draft, value: e.target.value } }))
                     }
                   >
-                    <option value="">Seçiniz</option>
+                    <option value="">{t('fields.selectPlaceholder')}</option>
                     {enumHasLegacy && (
-                      <option value={currentEnumVal}>{currentEnumVal} (Geçmiş seçenek)</option>
+                      <option value={currentEnumVal}>
+                        {t('fields.legacyOption', { value: currentEnumVal })}
+                      </option>
                     )}
                     {(def.allowedValues ?? []).map((opt) => (
                       <option key={opt} value={opt}>{opt}</option>
@@ -309,7 +314,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
 
       {archivedSaved.length > 0 && (
         <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
-          <strong>Arşivlenmiş Alanlardan Korunan Geçmiş Değerler</strong>
+          <strong>{t('fields.archivedHeading')}</strong>
           <ul>
             {archivedSaved.map((v) => (
               <li key={v.id}>
@@ -323,7 +328,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
       {showSubmit && (
         <div>
           <button type="submit" className="primary-btn" disabled={saving}>
-            {saving ? 'Kaydediliyor...' : 'Özel Alanları Kaydet'}
+            {saving ? t('fields.saving') : t('fields.saveBtn')}
           </button>
         </div>
       )}

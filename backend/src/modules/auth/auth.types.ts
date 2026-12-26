@@ -20,6 +20,9 @@ export interface SessionContext {
   tokenHash: string;
   csrfTokenHash: string;
   expiresAt: string;
+  authMethod?: 'session' | 'api_token';
+  tokenScopes?: string[];
+  apiTokenId?: string;
   user: AuthenticatedUser;
   activeLab: ActiveLabContext;
   memberships: UserLabMembership[];

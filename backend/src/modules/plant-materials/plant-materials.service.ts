@@ -419,11 +419,15 @@ export async function getAuthorizedPlantMaterialById(
                   c.experiment_id AS "experimentId", e.experiment_code AS "experimentCode",
                   c.eln_entry_id AS "elnEntryId", eln.entry_code AS "elnEntryCode",
                   c.media_name AS "mediaName", c.media_code AS "mediaCode",
+                  c.media_batch_id AS "mediaBatchId", mb.batch_code AS "mediaBatchCode",
                   c.plant_growth_regulators AS "plantGrowthRegulators", c.pgr_concentrations AS "pgrConcentrations",
                   c.initiation_date::text AS "initiationDate", c.culture_type AS "cultureType",
                   c.culture_conditions AS "cultureConditions", c.temperature_c::float8 AS "temperatureC",
                   c.light_conditions AS "lightConditions", c.photoperiod,
                   c.subculture_count AS "subcultureCount", c.status, c.contamination_status AS "contaminationStatus",
+                  c.contamination_agent AS "contaminationAgent",
+                  c.contamination_detected_at::text AS "contaminationDetectedAt",
+                  c.contamination_notes AS "contaminationNotes",
                   c.observation_notes AS "observationNotes",
                   c.inventory_item_id AS "inventoryItemId", ii.item_code AS "inventoryItemCode",
                   c.inventory_stock_movement_id AS "inventoryStockMovementId",
@@ -438,6 +442,7 @@ export async function getAuthorizedPlantMaterialById(
            LEFT JOIN public.in_vitro_cultures pc ON pc.id = c.parent_culture_id
            LEFT JOIN public.experiments e ON e.id = c.experiment_id
            LEFT JOIN public.eln_entries eln ON eln.id = c.eln_entry_id
+           LEFT JOIN public.media_batches mb ON mb.id = c.media_batch_id
            LEFT JOIN public.inventory_items ii ON ii.id = c.inventory_item_id
            LEFT JOIN public.equipment eq ON eq.id = c.equipment_id
            WHERE c.lab_id = $1 AND c.material_id = $2
@@ -1469,11 +1474,15 @@ async function fetchCultureById(client: PoolClient, cultureId: string): Promise<
             c.experiment_id AS "experimentId", e.experiment_code AS "experimentCode",
             c.eln_entry_id AS "elnEntryId", eln.entry_code AS "elnEntryCode",
             c.media_name AS "mediaName", c.media_code AS "mediaCode",
+            c.media_batch_id AS "mediaBatchId", mb.batch_code AS "mediaBatchCode",
             c.plant_growth_regulators AS "plantGrowthRegulators", c.pgr_concentrations AS "pgrConcentrations",
             c.initiation_date::text AS "initiationDate", c.culture_type AS "cultureType",
             c.culture_conditions AS "cultureConditions", c.temperature_c::float8 AS "temperatureC",
             c.light_conditions AS "lightConditions", c.photoperiod,
             c.subculture_count AS "subcultureCount", c.status, c.contamination_status AS "contaminationStatus",
+            c.contamination_agent AS "contaminationAgent",
+            c.contamination_detected_at::text AS "contaminationDetectedAt",
+            c.contamination_notes AS "contaminationNotes",
             c.observation_notes AS "observationNotes",
             c.inventory_item_id AS "inventoryItemId", ii.item_code AS "inventoryItemCode",
             c.inventory_stock_movement_id AS "inventoryStockMovementId",
@@ -1488,6 +1497,7 @@ async function fetchCultureById(client: PoolClient, cultureId: string): Promise<
      LEFT JOIN public.in_vitro_cultures pc ON pc.id = c.parent_culture_id
      LEFT JOIN public.experiments e ON e.id = c.experiment_id
      LEFT JOIN public.eln_entries eln ON eln.id = c.eln_entry_id
+     LEFT JOIN public.media_batches mb ON mb.id = c.media_batch_id
      LEFT JOIN public.inventory_items ii ON ii.id = c.inventory_item_id
      LEFT JOIN public.equipment eq ON eq.id = c.equipment_id
      WHERE c.id = $1`,
@@ -1507,6 +1517,7 @@ export async function createAuthorizedInVitroCulture(
     elnEntryId?: string | null;
     mediaName: string;
     mediaCode?: string | null;
+    mediaBatchId?: string | null;
     plantGrowthRegulators?: string | null;
     pgrConcentrations?: string | null;
     initiationDate?: string;
@@ -1517,6 +1528,9 @@ export async function createAuthorizedInVitroCulture(
     photoperiod?: string | null;
     status?: InVitroCultureStatus;
     contaminationStatus?: string;
+    contaminationAgent?: 'none' | 'bacterial' | 'fungal' | 'endophytic' | 'yeast' | 'mixed' | 'unknown';
+    contaminationDetectedAt?: string | null;
+    contaminationNotes?: string | null;
     observationNotes?: string | null;
     inventoryItemId?: string | null;
     inventoryStockMovementId?: string | null;
@@ -1527,21 +1541,31 @@ export async function createAuthorizedInVitroCulture(
   return withPlantMaterialWriteDb(pool, actor, async (client) => {
       try {
         await assertMaterialExists(client, actor.labId, materialId);
+        const effectiveAgent = input.contaminationAgent ?? 'none';
+        const effectiveStatus: InVitroCultureStatus =
+          input.status ?? (effectiveAgent !== 'none' ? 'contaminated' : 'active');
+        const effectiveContaminationStatus =
+          input.contaminationStatus?.trim() || (effectiveAgent !== 'none' ? effectiveAgent : 'clean');
+        const effectiveDetectedAt =
+          input.contaminationDetectedAt ?? (effectiveAgent !== 'none' ? new Date().toISOString() : null);
+
         const ins = await client.query<{ id: string }>(
           `INSERT INTO public.in_vitro_cultures (
              lab_id, culture_code, explant_id, material_id, experiment_id, eln_entry_id,
-             media_name, media_code, plant_growth_regulators, pgr_concentrations,
+             media_name, media_code, media_batch_id, plant_growth_regulators, pgr_concentrations,
              initiation_date, culture_type, culture_conditions, temperature_c,
-             light_conditions, photoperiod, status, contamination_status, observation_notes,
+             light_conditions, photoperiod, status, contamination_status,
+             contamination_agent, contamination_detected_at, contamination_notes, observation_notes,
              inventory_item_id, inventory_stock_movement_id, equipment_id, equipment_usage_log_id,
              created_by_user_id
            ) VALUES (
              $1, $2, $3, $4, $5, $6,
-             $7, $8, $9, $10,
-             COALESCE($11::date, CURRENT_DATE), $12, $13, $14,
-             $15, $16, $17, $18, $19,
-             $20, $21, $22, $23,
-             $24
+             $7, $8, $9, $10, $11,
+             COALESCE($12::date, CURRENT_DATE), $13, $14, $15,
+             $16, $17, $18, $19,
+             $20, $21::timestamptz, $22, $23,
+             $24, $25, $26, $27,
+             $28
            ) RETURNING id`,
           [
             actor.labId,
@@ -1552,6 +1576,7 @@ export async function createAuthorizedInVitroCulture(
             input.elnEntryId || null,
             input.mediaName.trim(),
             input.mediaCode?.trim() || null,
+            input.mediaBatchId || null,
             input.plantGrowthRegulators?.trim() || null,
             input.pgrConcentrations?.trim() || null,
             input.initiationDate || null,
@@ -1560,8 +1585,11 @@ export async function createAuthorizedInVitroCulture(
             input.temperatureC ?? null,
             input.lightConditions?.trim() || null,
             input.photoperiod?.trim() || null,
-            input.status ?? 'active',
-            input.contaminationStatus?.trim() || 'clean',
+            effectiveStatus,
+            effectiveContaminationStatus,
+            effectiveAgent,
+            effectiveDetectedAt,
+            input.contaminationNotes?.trim() || null,
             input.observationNotes?.trim() || null,
             input.inventoryItemId || null,
             input.inventoryStockMovementId || null,
@@ -1577,7 +1605,13 @@ export async function createAuthorizedInVitroCulture(
           entityType: 'in_vitro_culture',
           entityId: ins.rows[0]!.id,
           ipAddress: actor.ipAddress,
-          metadata: { materialId, cultureCode: input.cultureCode.trim(), cultureType: input.cultureType },
+          metadata: {
+            materialId,
+            cultureCode: input.cultureCode.trim(),
+            cultureType: input.cultureType,
+            mediaBatchId: input.mediaBatchId || null,
+            contaminationAgent: effectiveAgent,
+          },
         });
         return fetchCultureById(client, ins.rows[0]!.id);
       } catch (err) {
@@ -1593,7 +1627,11 @@ export async function updateAuthorizedInVitroCulture(
   cultureId: string,
   input: Partial<{
     status: InVitroCultureStatus;
+    mediaBatchId: string | null;
     contaminationStatus: string;
+    contaminationAgent: 'none' | 'bacterial' | 'fungal' | 'endophytic' | 'yeast' | 'mixed' | 'unknown';
+    contaminationDetectedAt: string | null;
+    contaminationNotes: string | null;
     observationNotes: string | null;
     temperatureC: number | null;
     lightConditions: string | null;
@@ -1601,32 +1639,50 @@ export async function updateAuthorizedInVitroCulture(
   }>
 ): Promise<InVitroCultureItem> {
   return withPlantMaterialWriteDb(pool, actor, async (client) => {
-      const sets: string[] = ['updated_at = now()'];
-      const params: unknown[] = [cultureId, actor.labId];
-      if (input.status !== undefined) { params.push(input.status); sets.push(`status = $${params.length}`); }
-      if (input.contaminationStatus !== undefined) { params.push(input.contaminationStatus); sets.push(`contamination_status = $${params.length}`); }
-      if (input.observationNotes !== undefined) { params.push(input.observationNotes); sets.push(`observation_notes = $${params.length}`); }
-      if (input.temperatureC !== undefined) { params.push(input.temperatureC); sets.push(`temperature_c = $${params.length}`); }
-      if (input.lightConditions !== undefined) { params.push(input.lightConditions); sets.push(`light_conditions = $${params.length}`); }
-      if (input.photoperiod !== undefined) { params.push(input.photoperiod); sets.push(`photoperiod = $${params.length}`); }
+      try {
+        const sets: string[] = ['updated_at = now()'];
+        const params: unknown[] = [cultureId, actor.labId];
+        if (input.status !== undefined) { params.push(input.status); sets.push(`status = $${params.length}`); }
+        if (input.mediaBatchId !== undefined) { params.push(input.mediaBatchId || null); sets.push(`media_batch_id = $${params.length}`); }
+        if (input.contaminationStatus !== undefined) { params.push(input.contaminationStatus); sets.push(`contamination_status = $${params.length}`); }
+        if (input.contaminationAgent !== undefined) {
+          params.push(input.contaminationAgent);
+          sets.push(`contamination_agent = $${params.length}`);
+          if (input.contaminationAgent !== 'none' && input.contaminationDetectedAt === undefined) {
+            sets.push(`contamination_detected_at = COALESCE(contamination_detected_at, now())`);
+          }
+          if (input.contaminationAgent !== 'none' && input.contaminationStatus === undefined) {
+            params.push(input.contaminationAgent);
+            sets.push(`contamination_status = $${params.length}`);
+          }
+        }
+        if (input.contaminationDetectedAt !== undefined) { params.push(input.contaminationDetectedAt || null); sets.push(`contamination_detected_at = $${params.length}::timestamptz`); }
+        if (input.contaminationNotes !== undefined) { params.push(input.contaminationNotes?.trim() || null); sets.push(`contamination_notes = $${params.length}`); }
+        if (input.observationNotes !== undefined) { params.push(input.observationNotes); sets.push(`observation_notes = $${params.length}`); }
+        if (input.temperatureC !== undefined) { params.push(input.temperatureC); sets.push(`temperature_c = $${params.length}`); }
+        if (input.lightConditions !== undefined) { params.push(input.lightConditions); sets.push(`light_conditions = $${params.length}`); }
+        if (input.photoperiod !== undefined) { params.push(input.photoperiod); sets.push(`photoperiod = $${params.length}`); }
 
-      const upd = await client.query(
-        `UPDATE public.in_vitro_cultures SET ${sets.join(', ')} WHERE id = $1 AND lab_id = $2 RETURNING id`,
-        params
-      );
-      if (!upd.rows[0]) {
-        throw new AppError(404, 'CULTURE_NOT_FOUND', 'In vitro kültür kaydı bulunamadı.');
+        const upd = await client.query(
+          `UPDATE public.in_vitro_cultures SET ${sets.join(', ')} WHERE id = $1 AND lab_id = $2 RETURNING id`,
+          params
+        );
+        if (!upd.rows[0]) {
+          throw new AppError(404, 'CULTURE_NOT_FOUND', 'In vitro kültür kaydı bulunamadı.');
+        }
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'in_vitro_culture.updated',
+          entityType: 'in_vitro_culture',
+          entityId: cultureId,
+          ipAddress: actor.ipAddress,
+          metadata: { updatedFields: Object.keys(input) },
+        });
+        return fetchCultureById(client, cultureId);
+      } catch (err) {
+        mapPgError(err);
       }
-      await recordAuditEvent(client, {
-        labId: actor.labId,
-        actorUserId: actor.userId,
-        eventType: 'in_vitro_culture.updated',
-        entityType: 'in_vitro_culture',
-        entityId: cultureId,
-        ipAddress: actor.ipAddress,
-        metadata: { updatedFields: Object.keys(input) },
-      });
-      return fetchCultureById(client, cultureId);
     }
   );
 }
@@ -1641,6 +1697,7 @@ export async function createAuthorizedSubculture(
     transferredAmount?: string | null;
     newMediaName: string;
     newMediaCode?: string | null;
+    mediaBatchId?: string | null;
     plantGrowthRegulators?: string | null;
     pgrConcentrations?: string | null;
     cultureConditions?: string | null;
@@ -1683,16 +1740,16 @@ export async function createAuthorizedSubculture(
         const newCultureRes = await client.query<{ id: string }>(
           `INSERT INTO public.in_vitro_cultures (
              lab_id, culture_code, explant_id, material_id, parent_culture_id, experiment_id, eln_entry_id,
-             media_name, media_code, plant_growth_regulators, pgr_concentrations,
+             media_name, media_code, media_batch_id, plant_growth_regulators, pgr_concentrations,
              initiation_date, culture_type, culture_conditions, temperature_c,
              light_conditions, photoperiod, subculture_count, status, contamination_status,
              observation_notes, inventory_item_id, inventory_stock_movement_id, created_by_user_id
            ) VALUES (
              $1, $2, $3, $4, $5, $6, $7,
-             $8, $9, $10, $11,
-             COALESCE($12::date, CURRENT_DATE), $13, $14, $15,
-             $16, $17, $18, 'active', 'clean',
-             $19, $20, $21, $22
+             $8, $9, $10, $11, $12,
+             COALESCE($13::date, CURRENT_DATE), $14, $15, $16,
+             $17, $18, $19, 'active', 'clean',
+             $20, $21, $22, $23
            ) RETURNING id`,
           [
             actor.labId,
@@ -1704,6 +1761,7 @@ export async function createAuthorizedSubculture(
             input.elnEntryId || null,
             input.newMediaName.trim(),
             input.newMediaCode?.trim() || null,
+            input.mediaBatchId || null,
             input.plantGrowthRegulators?.trim() || null,
             input.pgrConcentrations?.trim() || null,
             input.subcultureDate || null,

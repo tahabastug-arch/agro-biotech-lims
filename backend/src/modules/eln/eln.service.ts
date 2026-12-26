@@ -2,6 +2,8 @@ import { withAuthenticatedDbContext } from '../../db/context.js';
 import type { DbClient, DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { enforceComplianceSignatureIfRequiredInTx } from '../compliance/compliance.service.js';
+import type { InlineSignatureInput } from '../compliance/compliance.types.js';
 import type { LabRole } from '../labs/labs.types.js';
 import { listActiveLabResearchers } from '../samples/samples.service.js';
 import type {
@@ -1473,7 +1475,12 @@ export async function updateAuthorizedElnEntry(
 
 export async function finalizeAuthorizedElnEntry(
   pool: DbPool,
-  params: ElnWriteActorParams & { entryId: string }
+  params: ElnWriteActorParams & {
+    entryId: string;
+    userEmail?: string;
+    userFullName?: string;
+    signature?: InlineSignatureInput | null;
+  }
 ): Promise<ElnEntryDetailItem> {
   assertWriteRoleAllowed(params.userRole, 'ELN_WRITE_FORBIDDEN');
 
@@ -1518,6 +1525,25 @@ export async function finalizeAuthorizedElnEntry(
           'Arşivlenmiş defter kaydı kesinleştirilemez.'
         );
       }
+
+      await enforceComplianceSignatureIfRequiredInTx(
+        client,
+        {
+          sessionTokenHash: params.sessionTokenHash,
+          userId: params.userId,
+          userEmail: params.userEmail,
+          userFullName: params.userFullName,
+          labId: params.labId,
+          role: params.userRole,
+          ipAddress: params.ipAddress ?? null,
+        },
+        {
+          entityType: 'eln_entry',
+          entityId: existing.id,
+          defaultMeaning: 'approved',
+          inlineSignature: params.signature ?? null,
+        }
+      );
 
       await client.query(
         `UPDATE public.eln_entries

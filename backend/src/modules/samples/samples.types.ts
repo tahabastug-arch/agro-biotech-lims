@@ -1,4 +1,5 @@
 import type { ActiveLabContext } from '../auth/auth.types.js';
+import type { StorageSlotAssignmentItem } from '../inventory/storage-containers.types.js';
 import type { LabRole } from '../labs/labs.types.js';
 import type { ProjectAccessLevel, ProjectStatus } from '../projects/projects.types.js';
 
@@ -102,6 +103,26 @@ export interface SampleElnLinkItem {
   linkedAt: string;
 }
 
+export type SampleRelationshipType =
+  | 'aliquot'
+  | 'dilution'
+  | 'extract'
+  | 'pool_input'
+  | 'split';
+
+export interface SampleStoragePlacementItem {
+  assignmentId: string;
+  containerId: string;
+  containerCode: string;
+  containerName: string;
+  containerType: string;
+  locationName: string | null;
+  rowIndex: number;
+  colIndex: number;
+  slotLabel: string;
+  assignedAt: string;
+}
+
 export interface SampleItem {
   id: string;
   labId: string;
@@ -118,6 +139,12 @@ export interface SampleItem {
   status: SampleStatus;
   storageCondition: string | null;
   storageLocation: string | null;
+  quantity: number | null;
+  unitId: string | null;
+  unitSymbol: string | null;
+  unitName: string | null;
+  parentSampleId: string | null;
+  storagePlacements: SampleStoragePlacementItem[];
   description: string | null;
   notes: string | null;
   metadata: SampleMetadata;
@@ -130,6 +157,117 @@ export interface SampleItem {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SampleRelationshipItem {
+  id: string;
+  labId: string;
+  parentSampleId: string;
+  parentSampleCode: string;
+  parentSampleName: string;
+  childSampleId: string;
+  childSampleCode: string;
+  childSampleName: string;
+  relationshipType: SampleRelationshipType;
+  ratioOrVolume: string | null;
+  notes: string | null;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface SampleLineageNode {
+  id: string;
+  sampleCode: string;
+  name: string;
+  sampleType: string;
+  status: SampleStatus;
+  quantity: number | null;
+  unitSymbol: string | null;
+  storageLocation: string | null;
+  depth: number;
+  isRoot: boolean;
+}
+
+export interface SampleLineageEdge {
+  id: string;
+  parentSampleId: string;
+  parentSampleCode: string;
+  childSampleId: string;
+  childSampleCode: string;
+  relationshipType: SampleRelationshipType;
+  ratioOrVolume: string | null;
+  notes: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface SampleLineageResponse {
+  rootSampleId: string;
+  maxDepth: number;
+  nodes: SampleLineageNode[];
+  edges: SampleLineageEdge[];
+}
+
+export interface AliquotSampleInput {
+  count: number;
+  relationshipType?: Exclude<SampleRelationshipType, 'pool_input'> | undefined;
+  codePrefix?: string | undefined;
+  namePrefix?: string | undefined;
+  sampleType?: SampleType | undefined;
+  quantityPerAliquot?: number | null | undefined;
+  unitId?: string | null | undefined;
+  deductFromParent?: boolean | undefined;
+  ratioOrVolume?: string | null | undefined;
+  notes?: string | null | undefined;
+  storageCondition?: string | null | undefined;
+  storageLocation?: string | null | undefined;
+  status?: Exclude<SampleStatus, 'archived'> | undefined;
+  responsibleResearcherId?: string | undefined;
+  autoPlaceContainerId?: string | null | undefined;
+  startRowIndex?: number | undefined;
+  startColIndex?: number | undefined;
+  fillOrder?: 'row_major' | 'col_major' | undefined;
+}
+
+export interface AliquotSampleResult {
+  parentSample: SampleItem;
+  aliquots: SampleItem[];
+  relationships: SampleRelationshipItem[];
+  placements: StorageSlotAssignmentItem[];
+}
+
+export interface PoolSamplesInput {
+  sourceSampleIds: string[];
+  sampleCode: string;
+  name: string;
+  sampleType?: SampleType | undefined;
+  projectId?: string | null | undefined;
+  quantity?: number | null | undefined;
+  unitId?: string | null | undefined;
+  ratioOrVolume?: string | null | undefined;
+  sourceContributions?: Record<string, string> | undefined;
+  storageCondition?: string | null | undefined;
+  storageLocation?: string | null | undefined;
+  status?: Exclude<SampleStatus, 'archived'> | undefined;
+  responsibleResearcherId?: string | undefined;
+  notes?: string | null | undefined;
+  autoPlaceContainerId?: string | null | undefined;
+  rowIndex?: number | undefined;
+  colIndex?: number | undefined;
+}
+
+export interface PoolSamplesResult {
+  sample: SampleItem;
+  relationships: SampleRelationshipItem[];
+  placement: StorageSlotAssignmentItem | null;
+}
+
+export interface CreateSampleRelationshipInput {
+  childSampleId: string;
+  relationshipType: SampleRelationshipType;
+  ratioOrVolume?: string | null | undefined;
+  notes?: string | null | undefined;
 }
 
 export interface SamplesPagination {

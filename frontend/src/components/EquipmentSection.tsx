@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { BulkCsvImportDrawer } from './BulkCsvImportDrawer.js';
+import { LabelPrintDrawer } from './LabelPrintDrawer.js';
+import {
+  RecurringReservationDrawer,
+  ResourceReservationsPanel,
+} from './ResourceReservationsPanel.js';
 import { Drawer } from './ui/Drawer.js';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import {
   approveEquipmentReservationApi,
   archiveEquipmentApi,
@@ -9,6 +16,7 @@ import {
   createEquipmentMaintenanceApi,
   createEquipmentReservationApi,
   completeEquipmentUsageApi,
+  downloadReservationsCalendarIcsApi,
   fetchElnEntries,
   fetchExperiments,
   fetchProjects,
@@ -21,6 +29,7 @@ import {
   listStorageLocationsApi,
   rejectEquipmentReservationApi,
   startEquipmentUsageApi,
+  triggerBrowserDownload,
   updateEquipmentApi,
 } from '../api/client.js';
 import type {
@@ -49,13 +58,13 @@ interface EquipmentSectionProps {
   onNavigateToEln?: (experimentId: string, entryId: string) => void;
 }
 
-const EQUIPMENT_STATUS_LABELS: Record<EquipmentStatus, string> = {
-  active: 'Aktif / Kullanılabilir',
-  out_of_service: 'Kullanım Dışı',
-  maintenance: 'Bakımda',
-  calibration: 'Kalibrasyonda',
-  out_of_order: 'Arızalı',
-  retired: 'Hizmetten Çıkarıldı',
+const EQUIPMENT_STATUS_KEYS: Record<EquipmentStatus, TranslationKey> = {
+  active: 'equipment.status.active',
+  out_of_service: 'equipment.status.out_of_service',
+  maintenance: 'equipment.status.maintenance',
+  calibration: 'equipment.status.calibration',
+  out_of_order: 'equipment.status.out_of_order',
+  retired: 'equipment.status.retired',
 };
 
 const EQUIPMENT_STATUS_COLORS: Record<EquipmentStatus, string> = {
@@ -67,12 +76,12 @@ const EQUIPMENT_STATUS_COLORS: Record<EquipmentStatus, string> = {
   retired: 'badge-neutral',
 };
 
-const CALIBRATION_STATUS_LABELS: Record<ComputedCalibrationStatus, string> = {
-  valid: 'Geçerli',
-  expiring_soon: 'Yaklaşıyor',
-  expired: 'Süresi Dolmuş',
-  failed: 'Başarısız',
-  not_required: 'Gerekmiyor',
+const CALIBRATION_STATUS_KEYS: Record<ComputedCalibrationStatus, TranslationKey> = {
+  valid: 'equipment.calibrationStatus.valid',
+  expiring_soon: 'equipment.calibrationStatus.expiring_soon',
+  expired: 'equipment.calibrationStatus.expired',
+  failed: 'equipment.calibrationStatus.failed',
+  not_required: 'equipment.calibrationStatus.not_required',
 };
 
 const CALIBRATION_STATUS_COLORS: Record<ComputedCalibrationStatus, string> = {
@@ -83,41 +92,36 @@ const CALIBRATION_STATUS_COLORS: Record<ComputedCalibrationStatus, string> = {
   not_required: 'badge-neutral',
 };
 
-const RESERVATION_STATUS_LABELS: Record<string, string> = {
-  pending: 'Onay Bekliyor',
-  approved: 'Onaylandı',
-  rejected: 'Reddedildi',
-  cancelled: 'İptal Edildi',
-  completed: 'Tamamlandı',
+const RESERVATION_STATUS_KEYS: Record<string, TranslationKey> = {
+  pending: 'equipment.reservationStatus.pending',
+  approved: 'equipment.reservationStatus.approved',
+  rejected: 'equipment.reservationStatus.rejected',
+  cancelled: 'equipment.reservationStatus.cancelled',
+  completed: 'equipment.reservationStatus.completed',
 };
 
-const MAINTENANCE_TYPE_LABELS: Record<MaintenanceType, string> = {
-  periodic: 'Periyodik Bakım',
-  breakdown: 'Arıza Bakımı',
-  preventive: 'Önleyici Bakım',
-  part_replacement: 'Parça Değişimi',
-  cleaning_check: 'Temizlik / Kontrol',
-  other: 'Diğer',
+const MAINTENANCE_TYPE_KEYS: Record<MaintenanceType, TranslationKey> = {
+  periodic: 'equipment.maintenanceType.periodic',
+  breakdown: 'equipment.maintenanceType.breakdown',
+  preventive: 'equipment.maintenanceType.preventive',
+  part_replacement: 'equipment.maintenanceType.part_replacement',
+  cleaning_check: 'equipment.maintenanceType.cleaning_check',
+  other: 'equipment.maintenanceType.other',
 };
 
-const ACCEPTANCE_LABELS: Record<CalibrationAcceptanceStatus, string> = {
-  passed: 'Geçti',
-  failed: 'Başarısız',
-  conditional: 'Koşullu',
+const ACCEPTANCE_KEYS: Record<CalibrationAcceptanceStatus, TranslationKey> = {
+  passed: 'equipment.acceptance.passed',
+  failed: 'equipment.acceptance.failed',
+  conditional: 'equipment.acceptance.conditional',
 };
 
-function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('tr-TR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+};
 
 function formatDateOnly(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -136,6 +140,7 @@ export function EquipmentSection({
   onNavigateToExperiment,
   onNavigateToEln,
 }: EquipmentSectionProps) {
+  const { t, formatDate } = useI18n();
   const canWrite = activeLab.role !== 'viewer';
   const canApproveReservation =
     activeLab.role === 'lab_admin' || activeLab.role === 'principal_investigator';
@@ -149,6 +154,8 @@ export function EquipmentSection({
   const [alerts, setAlerts] = useState<EquipmentAlertsSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sectionTab, setSectionTab] = useState<'equipment' | 'resources'>('equipment');
+  const [showRecurringEquipmentDrawer, setShowRecurringEquipmentDrawer] = useState(false);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -164,6 +171,8 @@ export function EquipmentSection({
   const [detailEquipment, setDetailEquipment] = useState<EquipmentDetailItem | null>(null);
   const [detailTab, setDetailTab] = useState<'info' | 'calendar' | 'maintenance' | 'calibration' | 'usage'>('info');
   const [detailLoading, setDetailLoading] = useState(false);
+  const [labelDrawerOpen, setLabelDrawerOpen] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -303,7 +312,7 @@ export function EquipmentSection({
       setTotalPages(Math.max(1, listRes.pagination.totalPages));
       setAlerts(alertRes);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Cihaz listesi yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('equipment.error.loadList'));
     } finally {
       setLoading(false);
     }
@@ -317,6 +326,7 @@ export function EquipmentSection({
     includeArchived,
     sortBy,
     sortOrder,
+    t,
   ]);
 
   useEffect(() => {
@@ -354,11 +364,11 @@ export function EquipmentSection({
       const res = await getEquipmentDetailApi(equipmentId);
       setDetailEquipment(res.equipment);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Cihaz detayı yüklenemedi.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.loadDetail'));
     } finally {
       setDetailLoading(false);
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     if (initialEquipmentId) {
@@ -501,7 +511,7 @@ export function EquipmentSection({
       };
       if (editingEquipment) {
         await updateEquipmentApi(editingEquipment.id, payload);
-        setActionMessage('Cihaz bilgileri güncellendi.');
+        setActionMessage(t('equipment.msg.updated'));
         if (detailEquipment?.id === editingEquipment.id) {
           await openDetail(editingEquipment.id);
         }
@@ -510,12 +520,12 @@ export function EquipmentSection({
           equipmentCode: eqForm.equipmentCode.trim(),
           ...payload,
         });
-        setActionMessage(`Yeni cihaz eklendi: ${res.equipment.equipmentCode}`);
+        setActionMessage(t('equipment.msg.created', { code: res.equipment.equipmentCode }));
       }
       setShowCreateEditModal(false);
       await loadListAndAlerts();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Cihaz kaydedilemedi.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.save'));
     }
   };
 
@@ -523,13 +533,13 @@ export function EquipmentSection({
     setActionError(null);
     try {
       await archiveEquipmentApi(eq.id);
-      setActionMessage(`${eq.equipmentCode} arşivlendi.`);
+      setActionMessage(t('equipment.msg.archived', { code: eq.equipmentCode }));
       if (detailEquipment?.id === eq.id) {
         await openDetail(eq.id);
       }
       await loadListAndAlerts();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Arşivleme başarısız.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.archive'));
     }
   };
 
@@ -548,11 +558,11 @@ export function EquipmentSection({
         notes: resForm.notes.trim() || null,
       });
       setShowReserveModal(false);
-      setActionMessage('Rezervasyon talebi oluşturuldu.');
+      setActionMessage(t('equipment.msg.reservationCreated'));
       await openDetail(detailEquipment.id);
       await loadCalendarReservations();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Rezervasyon oluşturulamadı.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.reservationCreate'));
     }
   };
 
@@ -561,11 +571,11 @@ export function EquipmentSection({
     setActionError(null);
     try {
       await approveEquipmentReservationApi(id);
-      setActionMessage('Rezervasyon onaylandı.');
+      setActionMessage(t('equipment.msg.reservationApproved'));
       await openDetail(detailEquipment.id);
       await loadCalendarReservations();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Onaylama başarısız.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.reservationApprove'));
     }
   };
 
@@ -577,11 +587,11 @@ export function EquipmentSection({
       await rejectEquipmentReservationApi(rejectingReservationId, rejectionReason.trim());
       setRejectingReservationId(null);
       setRejectionReason('');
-      setActionMessage('Rezervasyon reddedildi.');
+      setActionMessage(t('equipment.msg.reservationRejected'));
       await openDetail(detailEquipment.id);
       await loadCalendarReservations();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Reddetme başarısız.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.reservationReject'));
     }
   };
 
@@ -590,11 +600,11 @@ export function EquipmentSection({
     setActionError(null);
     try {
       await cancelEquipmentReservationApi(id);
-      setActionMessage('Rezervasyon iptal edildi.');
+      setActionMessage(t('equipment.msg.reservationCancelled'));
       await openDetail(detailEquipment.id);
       await loadCalendarReservations();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'İptal işlemi başarısız.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.reservationCancel'));
     }
   };
 
@@ -623,7 +633,7 @@ export function EquipmentSection({
                 inventoryItemId: maintForm.spareInventoryItemId,
                 lotId: maintForm.spareLotId,
                 quantity: Number(maintForm.spareQuantity),
-                unit: maintForm.spareUnit.trim() || 'adet',
+                unit: maintForm.spareUnit.trim() || t('equipment.maintenance.defaultUnit'),
               }
             : null,
         isCorrection: Boolean(correctionTargetId),
@@ -632,11 +642,11 @@ export function EquipmentSection({
       });
       setShowMaintenanceModal(false);
       setCorrectionTargetId(null);
-      setActionMessage('Bakım kaydı oluşturuldu.');
+      setActionMessage(t('equipment.msg.maintenanceCreated'));
       await openDetail(detailEquipment.id);
       await loadListAndAlerts();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Bakım kaydı oluşturulamadı.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.maintenanceCreate'));
     }
   };
 
@@ -659,11 +669,11 @@ export function EquipmentSection({
         notes: calForm.notes.trim() || null,
       });
       setShowCalibrationModal(false);
-      setActionMessage('Kalibrasyon kaydı oluşturuldu.');
+      setActionMessage(t('equipment.msg.calibrationCreated'));
       await openDetail(detailEquipment.id);
       await loadListAndAlerts();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Kalibrasyon kaydı oluşturulamadı.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.calibrationCreate'));
     }
   };
 
@@ -683,10 +693,10 @@ export function EquipmentSection({
         notes: usageStartForm.notes.trim() || null,
       });
       setShowStartUsageModal(false);
-      setActionMessage('Cihaz kullanımı başlatıldı.');
+      setActionMessage(t('equipment.msg.usageStarted'));
       await openDetail(detailEquipment.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Kullanım başlatılamadı.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.usageStart'));
     }
   };
 
@@ -701,10 +711,10 @@ export function EquipmentSection({
       });
       setCompletingUsageId(null);
       setUsageCompleteForm({ postUseCondition: '', notes: '' });
-      setActionMessage('Cihaz kullanımı tamamlandı.');
+      setActionMessage(t('equipment.msg.usageCompleted'));
       await openDetail(detailEquipment.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Kullanım tamamlanamadı.');
+      setActionError(err instanceof Error ? err.message : t('equipment.error.usageComplete'));
     }
   };
 
@@ -724,48 +734,123 @@ export function EquipmentSection({
       <div className="section-topbar">
         <div>
           <h2 className="section-title">
-            Cihaz ve Ekipman Yönetimi
+            {t('equipment.sectionTitle')}
           </h2>
           <p className="section-desc">
-            Laboratuvar cihaz envanteri, rezervasyon takvimi, bakım, kalibrasyon ve kullanım kayıtları
+            {t('equipment.sectionDesc')}
           </p>
         </div>
-        {canWrite && (
+        <div className="ui-action-row">
           <button
             type="button"
-            onClick={openCreateModal}
-            className="btn-primary"
+            className="btn-secondary"
+            data-testid="equipment-export-ics-btn"
+            onClick={() => {
+              void downloadReservationsCalendarIcsApi({ scope: 'lab' })
+                .then(({ blob, fileName }) => triggerBrowserDownload(blob, fileName))
+                .catch((err) =>
+                  setError(err instanceof Error ? err.message : t('equipment.error.exportIcs'))
+                );
+            }}
           >
-            + Yeni Cihaz Ekle
+            {t('equipment.exportIcsBtn')}
           </button>
-        )}
+          <button
+            type="button"
+            className="btn-secondary"
+            data-testid="equipment-label-print-btn"
+            disabled={items.length === 0}
+            onClick={() => setLabelDrawerOpen(true)}
+          >
+            {t('equipment.printLabelsBtn')}
+          </button>
+          {canWrite && sectionTab === 'equipment' && (
+            <>
+              <button
+                type="button"
+                className="btn-secondary"
+                data-testid="equipment-csv-import-btn"
+                onClick={() => setCsvImportOpen(true)}
+              >
+                {t('equipment.csvImportBtn')}
+              </button>
+              <button
+                type="button"
+                onClick={openCreateModal}
+                className="btn-primary"
+              >
+                {t('equipment.addEquipmentBtn')}
+              </button>
+            </>
+          )}
+        </div>
       </div>
+
+      {/* Section Sub-Tabs: Equipment vs Rooms & Hoods */}
+      <div className="ui-tab-strip" role="tablist" aria-label={t('equipment.tabsAriaLabel')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'equipment'}
+          data-testid="equipment-subtab-devices"
+          className={`ui-tab-pill ${sectionTab === 'equipment' ? 'active' : ''}`}
+          onClick={() => setSectionTab('equipment')}
+        >
+          {t('equipment.tab.devices', { total })}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={sectionTab === 'resources'}
+          data-testid="equipment-subtab-resources"
+          className={`ui-tab-pill ${sectionTab === 'resources' ? 'active' : ''}`}
+          onClick={() => setSectionTab('resources')}
+        >
+          {t('equipment.tab.resources')}
+        </button>
+      </div>
+
+      {sectionTab === 'resources' ? (
+        <ResourceReservationsPanel
+          activeLab={activeLab}
+          projects={projects}
+          locations={storageLocations}
+          equipmentList={items}
+        />
+      ) : (
+        <>
 
       {/* Alerts banner */}
       {alerts && alertCount > 0 && (
         <div className="alert-warning">
-          <strong>Bakım ve Kalibrasyon Uyarıları (30 Gün)</strong>
+          <strong>{t('equipment.alerts.title')}</strong>
           <div className="ui-action-row small-text" style={{ marginTop: '0.25rem' }}>
             {alerts.overdueMaintenance.length > 0 && (
               <span className="text-danger">
-                Geciken Bakım: {alerts.overdueMaintenance.map((e) => e.equipmentCode).join(', ')}
+                {t('equipment.alerts.overdueMaintenance', {
+                  codes: alerts.overdueMaintenance.map((e) => e.equipmentCode).join(', '),
+                })}
               </span>
             )}
             {alerts.upcomingMaintenance.length > 0 && (
               <span>
-                Yaklaşan Bakım: {alerts.upcomingMaintenance.map((e) => e.equipmentCode).join(', ')}
+                {t('equipment.alerts.upcomingMaintenance', {
+                  codes: alerts.upcomingMaintenance.map((e) => e.equipmentCode).join(', '),
+                })}
               </span>
             )}
             {alerts.expiredOrFailedCalibration.length > 0 && (
               <span className="text-danger">
-                Geçersiz/Süresi Dolmuş Kalibrasyon:{' '}
-                {alerts.expiredOrFailedCalibration.map((e) => e.equipmentCode).join(', ')}
+                {t('equipment.alerts.expiredCalibration', {
+                  codes: alerts.expiredOrFailedCalibration.map((e) => e.equipmentCode).join(', '),
+                })}
               </span>
             )}
             {alerts.expiringCalibration.length > 0 && (
               <span>
-                Yaklaşan Kalibrasyon:{' '}
-                {alerts.expiringCalibration.map((e) => e.equipmentCode).join(', ')}
+                {t('equipment.alerts.expiringCalibration', {
+                  codes: alerts.expiringCalibration.map((e) => e.equipmentCode).join(', '),
+                })}
               </span>
             )}
           </div>
@@ -781,7 +866,7 @@ export function EquipmentSection({
             setSearchQuery(e.target.value);
             setPage(1);
           }}
-          placeholder="Kod, ad, marka, model, seri no..."
+          placeholder={t('equipment.filter.searchPlaceholder')}
           className="ui-input filter-grid-search"
         />
         <select
@@ -792,7 +877,7 @@ export function EquipmentSection({
           }}
           className="ui-select"
         >
-          <option value="">Tüm Kategoriler</option>
+          <option value="">{t('equipment.filter.allCategories')}</option>
           {uniqueCategories.map((cat) => (
             <option key={cat} value={cat}>
               {cat}
@@ -807,12 +892,14 @@ export function EquipmentSection({
           }}
           className="ui-select"
         >
-          <option value="">Tüm Durumlar</option>
-          {Object.entries(EQUIPMENT_STATUS_LABELS).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
+          <option value="">{t('equipment.filter.allStatuses')}</option>
+          {(Object.entries(EQUIPMENT_STATUS_KEYS) as Array<[EquipmentStatus, TranslationKey]>).map(
+            ([k, labelKey]) => (
+              <option key={k} value={k}>
+                {t(labelKey)}
+              </option>
+            )
+          )}
         </select>
         <select
           value={calibrationFilter}
@@ -822,10 +909,14 @@ export function EquipmentSection({
           }}
           className="ui-select"
         >
-          <option value="">Kalibrasyon: Tümü</option>
-          {Object.entries(CALIBRATION_STATUS_LABELS).map(([k, label]) => (
+          <option value="">{t('equipment.filter.allCalibrations')}</option>
+          {(
+            Object.entries(CALIBRATION_STATUS_KEYS) as Array<
+              [ComputedCalibrationStatus, TranslationKey]
+            >
+          ).map(([k, labelKey]) => (
             <option key={k} value={k}>
-              {label}
+              {t(labelKey)}
             </option>
           ))}
         </select>
@@ -839,7 +930,7 @@ export function EquipmentSection({
                 setPage(1);
               }}
             />
-            Bakım Gerekli
+            {t('equipment.filter.maintenanceDue')}
           </label>
           <label className="filter-checkbox-label">
             <input
@@ -850,7 +941,7 @@ export function EquipmentSection({
                 setPage(1);
               }}
             />
-            Arşiv
+            {t('equipment.filter.includeArchived')}
           </label>
         </div>
       </div>
@@ -873,7 +964,7 @@ export function EquipmentSection({
                   setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
                 }}
               >
-                Kod
+                {t('equipment.table.code')}
               </th>
               <th
                 className="sortable-th"
@@ -882,27 +973,27 @@ export function EquipmentSection({
                   setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'));
                 }}
               >
-                Cihaz Adı
+                {t('equipment.table.name')}
               </th>
-              <th>Kategori / Marka</th>
-              <th>Durum</th>
-              <th>Kalibrasyon</th>
-              <th>Sonraki Bakım</th>
-              <th>Konum</th>
-              <th className="text-right">İşlem</th>
+              <th>{t('equipment.table.categoryBrand')}</th>
+              <th>{t('equipment.table.status')}</th>
+              <th>{t('equipment.table.calibration')}</th>
+              <th>{t('equipment.table.nextMaintenance')}</th>
+              <th>{t('equipment.table.location')}</th>
+              <th className="text-right">{t('equipment.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
                 <td colSpan={8} className="text-center text-muted">
-                  Yükleniyor...
+                  {t('equipment.loading')}
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={8} className="text-center text-muted">
-                  Kayıtlı cihaz bulunamadı.
+                  {t('equipment.empty')}
                 </td>
               </tr>
             ) : (
@@ -923,7 +1014,9 @@ export function EquipmentSection({
                       {eq.name}
                     </button>
                     {eq.serialNumber && (
-                      <div className="small-text text-muted mono-code">SN: {eq.serialNumber}</div>
+                      <div className="small-text text-muted mono-code">
+                        {t('equipment.table.serialPrefix', { serial: eq.serialNumber })}
+                      </div>
                     )}
                   </td>
                   <td className="small-text">
@@ -936,12 +1029,12 @@ export function EquipmentSection({
                   </td>
                   <td>
                     <span className={`badge ${EQUIPMENT_STATUS_COLORS[eq.status]}`}>
-                      {EQUIPMENT_STATUS_LABELS[eq.status]}
+                      {t(EQUIPMENT_STATUS_KEYS[eq.status])}
                     </span>
                   </td>
                   <td>
                     <span className={`badge ${CALIBRATION_STATUS_COLORS[eq.calibrationStatus]}`}>
-                      {CALIBRATION_STATUS_LABELS[eq.calibrationStatus]}
+                      {t(CALIBRATION_STATUS_KEYS[eq.calibrationStatus])}
                     </span>
                     {eq.nextCalibrationDate && (
                       <div className="small-text text-muted">
@@ -979,7 +1072,7 @@ export function EquipmentSection({
                         }}
                         className="btn-secondary btn-sm"
                       >
-                        Detay
+                        {t('equipment.btn.detail')}
                       </button>
                       {canWrite && !eq.isArchived && (
                         <button
@@ -987,7 +1080,7 @@ export function EquipmentSection({
                           onClick={() => openEditModal(eq)}
                           className="btn-secondary btn-sm"
                         >
-                          Düzenle
+                          {t('common.edit')}
                         </button>
                       )}
                     </div>
@@ -1002,7 +1095,7 @@ export function EquipmentSection({
       {/* Pagination */}
       {total > 0 && totalPages > 1 && (
         <div className="pagination-bar">
-          <span>Toplam {total} cihaz</span>
+          <span>{t('equipment.pagination.total', { total })}</span>
           <div className="pagination-controls">
             <button
               type="button"
@@ -1010,10 +1103,10 @@ export function EquipmentSection({
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="btn-secondary btn-sm"
             >
-              Önceki
+              {t('equipment.pagination.prev')}
             </button>
             <span>
-              Sayfa {page} / {totalPages}
+              {t('equipment.pagination.pageInfo', { page, totalPages })}
             </span>
             <button
               type="button"
@@ -1021,7 +1114,7 @@ export function EquipmentSection({
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               className="btn-secondary btn-sm"
             >
-              Sonraki
+              {t('equipment.pagination.next')}
             </button>
           </div>
         </div>
@@ -1039,10 +1132,12 @@ export function EquipmentSection({
                 {detailEquipment.equipmentCode}
               </span>
               <span className={`badge ${EQUIPMENT_STATUS_COLORS[detailEquipment.status]}`}>
-                {EQUIPMENT_STATUS_LABELS[detailEquipment.status]}
+                {t(EQUIPMENT_STATUS_KEYS[detailEquipment.status])}
               </span>
               <span className={`badge ${CALIBRATION_STATUS_COLORS[detailEquipment.calibrationStatus]}`}>
-                Kalibrasyon: {CALIBRATION_STATUS_LABELS[detailEquipment.calibrationStatus]}
+                {t('equipment.detail.calibrationBadge', {
+                  status: t(CALIBRATION_STATUS_KEYS[detailEquipment.calibrationStatus]),
+                })}
               </span>
             </>
           }
@@ -1057,7 +1152,15 @@ export function EquipmentSection({
                     onClick={() => setShowReserveModal(true)}
                     className="ui-btn-info"
                   >
-                    + Rezervasyon
+                    {t('equipment.detail.btnReserve')}
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="equipment-recurring-reserve-btn"
+                    onClick={() => setShowRecurringEquipmentDrawer(true)}
+                    className="btn-secondary btn-sm"
+                  >
+                    {t('equipment.detail.btnRecurringReserve')}
                   </button>
                   <button
                     type="button"
@@ -1067,21 +1170,21 @@ export function EquipmentSection({
                     }}
                     className="ui-btn-warning"
                   >
-                    + Bakım Kaydı
+                    {t('equipment.detail.btnMaintenance')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowCalibrationModal(true)}
                     className="ui-btn-indigo"
                   >
-                    + Kalibrasyon
+                    {t('equipment.detail.btnCalibration')}
                   </button>
                   <button
                     type="button"
                     onClick={() => setShowStartUsageModal(true)}
                     className="btn-primary btn-sm"
                   >
-                    Kullanımı Başlat
+                    {t('equipment.detail.btnStartUsage')}
                   </button>
                 </>
               )}
@@ -1091,7 +1194,7 @@ export function EquipmentSection({
                   onClick={() => void handleArchiveEquipment(detailEquipment)}
                   className="ui-btn-danger-outline"
                 >
-                  Arşivle
+                  {t('equipment.detail.btnArchive')}
                 </button>
               )}
             </div>
@@ -1111,11 +1214,31 @@ export function EquipmentSection({
             <div className="ui-tab-strip">
               {(
                 [
-                  ['info', 'Genel & Teknik Bilgiler'],
-                  ['calendar', `Rezervasyon Takvimi (${detailEquipment.reservations.length})`],
-                  ['maintenance', `Bakım Geçmişi (${detailEquipment.maintenanceRecords.length})`],
-                  ['calibration', `Kalibrasyon Geçmişi (${detailEquipment.calibrationRecords.length})`],
-                  ['usage', `Kullanım Logları (${detailEquipment.usageLogs.length})`],
+                  ['info', t('equipment.detail.tab.info')],
+                  [
+                    'calendar',
+                    t('equipment.detail.tab.calendar', {
+                      count: detailEquipment.reservations.length,
+                    }),
+                  ],
+                  [
+                    'maintenance',
+                    t('equipment.detail.tab.maintenance', {
+                      count: detailEquipment.maintenanceRecords.length,
+                    }),
+                  ],
+                  [
+                    'calibration',
+                    t('equipment.detail.tab.calibration', {
+                      count: detailEquipment.calibrationRecords.length,
+                    }),
+                  ],
+                  [
+                    'usage',
+                    t('equipment.detail.tab.usage', {
+                      count: detailEquipment.usageLogs.length,
+                    }),
+                  ],
                 ] as const
               ).map(([tabKey, label]) => (
                 <button
@@ -1130,34 +1253,50 @@ export function EquipmentSection({
             </div>
 
             {detailLoading ? (
-              <div className="text-center text-muted" style={{ padding: '2rem 0' }}>Yükleniyor...</div>
+              <div className="text-center text-muted" style={{ padding: '2rem 0' }}>
+                {t('equipment.loading')}
+              </div>
             ) : detailTab === 'info' ? (
               <div className="ui-detail-grid-2">
                 <div className="ui-subcard">
-                  <h4>Kimlik ve Konum</h4>
-                  <p><span className="text-muted">Kategori:</span> {detailEquipment.category}</p>
-                  <p><span className="text-muted">Marka / Model:</span> {[detailEquipment.brand, detailEquipment.model].filter(Boolean).join(' ') || '—'}</p>
-                  <p><span className="text-muted">Seri No:</span> {detailEquipment.serialNumber || '—'}</p>
-                  <p><span className="text-muted">Üretici:</span> {detailEquipment.manufacturer || '—'}</p>
-                  <p><span className="text-muted">Tedarikçi:</span> {detailEquipment.supplier || '—'}</p>
-                  <p><span className="text-muted">Fiziksel Konum:</span> {detailEquipment.physicalLocation || detailEquipment.storageLocationName || '—'}</p>
-                  <p><span className="text-muted">Sorumlu:</span> {detailEquipment.responsibleUserName || '—'}</p>
-                  <p><span className="text-muted">Satın Alma / Kurulum / Garanti:</span> {formatDateOnly(detailEquipment.purchaseDate)} / {formatDateOnly(detailEquipment.installationDate)} / {formatDateOnly(detailEquipment.warrantyEndDate)}</p>
+                  <h4>{t('equipment.detail.identityLocation')}</h4>
+                  <p><span className="text-muted">{t('equipment.detail.categoryLabel')}</span> {detailEquipment.category}</p>
+                  <p><span className="text-muted">{t('equipment.detail.brandModelLabel')}</span> {[detailEquipment.brand, detailEquipment.model].filter(Boolean).join(' ') || '—'}</p>
+                  <p><span className="text-muted">{t('equipment.detail.serialNoLabel')}</span> {detailEquipment.serialNumber || '—'}</p>
+                  <p><span className="text-muted">{t('equipment.detail.manufacturerLabel')}</span> {detailEquipment.manufacturer || '—'}</p>
+                  <p><span className="text-muted">{t('equipment.detail.supplierLabel')}</span> {detailEquipment.supplier || '—'}</p>
+                  <p><span className="text-muted">{t('equipment.detail.physicalLocationLabel')}</span> {detailEquipment.physicalLocation || detailEquipment.storageLocationName || '—'}</p>
+                  <p><span className="text-muted">{t('equipment.detail.responsibleLabel')}</span> {detailEquipment.responsibleUserName || '—'}</p>
+                  <p><span className="text-muted">{t('equipment.detail.datesLabel')}</span> {formatDateOnly(detailEquipment.purchaseDate)} / {formatDateOnly(detailEquipment.installationDate)} / {formatDateOnly(detailEquipment.warrantyEndDate)}</p>
                 </div>
                 <div className="ui-subcard">
-                  <h4>Teknik Özellikler & Talimatlar</h4>
-                  <p><span className="text-muted">Kalibrasyon Zorunlu:</span> {detailEquipment.requiresCalibration ? `Evet (${detailEquipment.calibrationIntervalDays ?? '—'} gün)` : 'Hayır'}</p>
-                  <p><span className="text-muted">Bakım Periyodu:</span> {detailEquipment.maintenanceIntervalDays ? `${detailEquipment.maintenanceIntervalDays} gün` : '—'}</p>
+                  <h4>{t('equipment.detail.specsInstructions')}</h4>
+                  <p>
+                    <span className="text-muted">{t('equipment.detail.calibrationRequiredLabel')}</span>{' '}
+                    {detailEquipment.requiresCalibration
+                      ? t('equipment.detail.yesWithDays', {
+                          days: detailEquipment.calibrationIntervalDays ?? '—',
+                        })
+                      : t('equipment.detail.no')}
+                  </p>
+                  <p>
+                    <span className="text-muted">{t('equipment.detail.maintenancePeriodLabel')}</span>{' '}
+                    {detailEquipment.maintenanceIntervalDays
+                      ? t('equipment.detail.daysUnit', {
+                          days: detailEquipment.maintenanceIntervalDays,
+                        })
+                      : '—'}
+                  </p>
                   <div>
-                    <div className="small-text text-muted">Teknik Özellikler</div>
+                    <div className="small-text text-muted">{t('equipment.detail.technicalSpecs')}</div>
                     <p className="text-prewrap small-text">{detailEquipment.technicalSpecs || '—'}</p>
                   </div>
                   <div>
-                    <div className="small-text text-muted">Kullanım Talimatları</div>
+                    <div className="small-text text-muted">{t('equipment.detail.usageInstructions')}</div>
                     <p className="text-prewrap small-text">{detailEquipment.usageInstructions || '—'}</p>
                   </div>
                   <div>
-                    <div className="small-text text-muted">Açıklama</div>
+                    <div className="small-text text-muted">{t('equipment.detail.description')}</div>
                     <p className="text-prewrap small-text">{detailEquipment.description || '—'}</p>
                   </div>
                 </div>
@@ -1173,7 +1312,11 @@ export function EquipmentSection({
                         onClick={() => setCalendarView(v)}
                         className={`ui-tab-pill ${calendarView === v ? 'active' : ''}`}
                       >
-                        {v === 'daily' ? 'Günlük' : v === 'weekly' ? 'Haftalık' : 'Aylık'}
+                        {v === 'daily'
+                          ? t('equipment.calendar.daily')
+                          : v === 'weekly'
+                            ? t('equipment.calendar.weekly')
+                            : t('equipment.calendar.monthly')}
                       </button>
                     ))}
                   </div>
@@ -1186,21 +1329,26 @@ export function EquipmentSection({
                   />
                 </div>
                 <div className="ui-list-stack">
-                  {(calendarReservations.length > 0 ? calendarReservations : detailEquipment.reservations).map((r) => (
+                  {(calendarReservations.length > 0 ? calendarReservations : detailEquipment.reservations).map((r) => {
+                    const statusKey = RESERVATION_STATUS_KEYS[r.status];
+                    return (
                     <div key={r.id} className="ui-list-row">
                       <div>
                         <strong>
-                          {formatDateTime(r.startTime)} → {formatDateTime(r.endTime)}{' '}
+                          {formatDate(r.startTime, DATE_TIME_OPTIONS)} → {formatDate(r.endTime, DATE_TIME_OPTIONS)}{' '}
                           <span className="badge badge-neutral eln-inline-badge">
-                            {RESERVATION_STATUS_LABELS[r.status] ?? r.status}
+                            {statusKey ? t(statusKey) : r.status}
                           </span>
                         </strong>
                         <div className="text-muted">
                           {r.purpose} — {r.reservedByName}
-                          {r.experimentCode && ` (Deney: ${r.experimentCode})`}
+                          {r.experimentCode &&
+                            t('equipment.calendar.experimentSuffix', { code: r.experimentCode })}
                         </div>
                         {r.rejectionReason && (
-                          <div className="text-danger">Red gerekçesi: {r.rejectionReason}</div>
+                          <div className="text-danger">
+                            {t('equipment.calendar.rejectionReason', { reason: r.rejectionReason })}
+                          </div>
                         )}
                       </div>
                       <div className="ui-action-row">
@@ -1211,14 +1359,14 @@ export function EquipmentSection({
                               onClick={() => void handleApproveReservation(r.id)}
                               className="btn-primary btn-sm"
                             >
-                              Onayla
+                              {t('equipment.btn.approve')}
                             </button>
                             <button
                               type="button"
                               onClick={() => setRejectingReservationId(r.id)}
                               className="ui-btn-danger"
                             >
-                              Reddet
+                              {t('equipment.btn.reject')}
                             </button>
                           </>
                         )}
@@ -1228,14 +1376,15 @@ export function EquipmentSection({
                             onClick={() => void handleCancelReservation(r.id)}
                             className="btn-secondary btn-sm"
                           >
-                            İptal Et
+                            {t('equipment.btn.cancelReservation')}
                           </button>
                         )}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                   {detailEquipment.reservations.length === 0 && (
-                    <p className="small-text text-muted">Rezervasyon kaydı bulunmuyor.</p>
+                    <p className="small-text text-muted">{t('equipment.calendar.empty')}</p>
                   )}
                 </div>
               </div>
@@ -1245,10 +1394,10 @@ export function EquipmentSection({
                   <div key={m.id} className="ui-subcard small-text">
                     <div className="ui-toolbar-row">
                       <strong>
-                        {MAINTENANCE_TYPE_LABELS[m.maintenanceType]} — {formatDateOnly(m.startDate)}
+                        {t(MAINTENANCE_TYPE_KEYS[m.maintenanceType])} — {formatDateOnly(m.startDate)}
                         {m.isCorrection && (
                           <span className="badge badge-warning eln-inline-badge">
-                            Düzeltme Kaydı
+                            {t('equipment.maintenance.correctionBadge')}
                           </span>
                         )}
                       </strong>
@@ -1261,25 +1410,34 @@ export function EquipmentSection({
                           }}
                           className="btn-secondary btn-sm"
                         >
-                          Düzeltme Kaydı Ekle
+                          {t('equipment.maintenance.addCorrectionBtn')}
                         </button>
                       )}
                     </div>
-                    <p><span className="text-muted">Neden:</span> {m.reason}</p>
-                    <p><span className="text-muted">İşlemler:</span> {m.actionsTaken}</p>
-                    <p><span className="text-muted">Sonuç:</span> {m.outcome} | <span className="text-muted">Yapan:</span> {m.performedBy}</p>
+                    <p><span className="text-muted">{t('equipment.maintenance.reasonLabel')}</span> {m.reason}</p>
+                    <p><span className="text-muted">{t('equipment.maintenance.actionsLabel')}</span> {m.actionsTaken}</p>
+                    <p><span className="text-muted">{t('equipment.maintenance.outcomeLabel')}</span> {m.outcome} | <span className="text-muted">{t('equipment.maintenance.performedByLabel')}</span> {m.performedBy}</p>
                     {m.stockMovementId && (
                       <p className="text-success">
-                        Stok Tüketimi: {m.stockItemCode} ({m.stockLotNumber}) — {m.stockQuantity} {m.stockUnit}
+                        {t('equipment.maintenance.stockConsumption', {
+                          itemCode: m.stockItemCode ?? '',
+                          lotNumber: m.stockLotNumber ?? '',
+                          quantity: m.stockQuantity ?? '',
+                          unit: m.stockUnit ?? '',
+                        })}
                       </p>
                     )}
                     {m.correctionReason && (
-                      <p className="text-warning">Düzeltme gerekçesi: {m.correctionReason}</p>
+                      <p className="text-warning">
+                        {t('equipment.maintenance.correctionReasonPrefix', {
+                          reason: m.correctionReason,
+                        })}
+                      </p>
                     )}
                   </div>
                 ))}
                 {detailEquipment.maintenanceRecords.length === 0 && (
-                  <p className="small-text text-muted">Bakım kaydı bulunmuyor.</p>
+                  <p className="small-text text-muted">{t('equipment.maintenance.empty')}</p>
                 )}
               </div>
             ) : detailTab === 'calibration' ? (
@@ -1291,20 +1449,20 @@ export function EquipmentSection({
                         {formatDateOnly(c.calibrationDate)} — {c.method}
                       </strong>
                       <span className="badge badge-neutral">
-                        {ACCEPTANCE_LABELS[c.acceptanceStatus]}
+                        {t(ACCEPTANCE_KEYS[c.acceptanceStatus])}
                       </span>
                     </div>
-                    <p><span className="text-muted">Referans Standart:</span> {c.referenceStandard}</p>
-                    <p><span className="text-muted">Sonuç:</span> {c.result}</p>
+                    <p><span className="text-muted">{t('equipment.calibration.referenceStandardLabel')}</span> {c.referenceStandard}</p>
+                    <p><span className="text-muted">{t('equipment.calibration.resultLabel')}</span> {c.result}</p>
                     <p>
-                      <span className="text-muted">Sertifika:</span> {c.certificateReference || '—'} |{' '}
-                      <span className="text-muted">Geçerlilik:</span> {formatDateOnly(c.validUntil)} |{' '}
-                      <span className="text-muted">Sonraki:</span> {formatDateOnly(c.nextCalibrationDate)}
+                      <span className="text-muted">{t('equipment.calibration.certificateLabel')}</span> {c.certificateReference || '—'} |{' '}
+                      <span className="text-muted">{t('equipment.calibration.validUntilLabel')}</span> {formatDateOnly(c.validUntil)} |{' '}
+                      <span className="text-muted">{t('equipment.calibration.nextLabel')}</span> {formatDateOnly(c.nextCalibrationDate)}
                     </p>
                   </div>
                 ))}
                 {detailEquipment.calibrationRecords.length === 0 && (
-                  <p className="small-text text-muted">Kalibrasyon kaydı bulunmuyor.</p>
+                  <p className="small-text text-muted">{t('equipment.calibration.empty')}</p>
                 )}
               </div>
             ) : (
@@ -1313,11 +1471,14 @@ export function EquipmentSection({
                   <div key={u.id} className="ui-subcard small-text">
                     <div className="ui-toolbar-row">
                       <strong>
-                        {formatDateTime(u.startedAt)} → {u.endedAt ? formatDateTime(u.endedAt) : 'Devam Ediyor'}
+                        {formatDate(u.startedAt, DATE_TIME_OPTIONS)} →{' '}
+                        {u.endedAt ? formatDate(u.endedAt, DATE_TIME_OPTIONS) : t('equipment.usage.ongoing')}
                       </strong>
                       <div className="ui-action-row">
                         <span className="badge badge-neutral">
-                          {u.status === 'completed' ? 'Tamamlandı' : 'Kullanımda'}
+                          {u.status === 'completed'
+                            ? t('equipment.usage.statusCompleted')
+                            : t('equipment.usage.statusInProgress')}
                         </span>
                         {canWrite && u.status === 'in_progress' && (
                           <button
@@ -1325,12 +1486,12 @@ export function EquipmentSection({
                             onClick={() => setCompletingUsageId(u.id)}
                             className="btn-primary btn-sm"
                           >
-                            Tamamla
+                            {t('equipment.usage.completeBtn')}
                           </button>
                         )}
                       </div>
                     </div>
-                    <p><span className="text-muted">Kullanıcı:</span> {u.userName} | <span className="text-muted">Amaç:</span> {u.purpose}</p>
+                    <p><span className="text-muted">{t('equipment.usage.userLabel')}</span> {u.userName} | <span className="text-muted">{t('equipment.usage.purposeLabel')}</span> {u.purpose}</p>
                     <div className="ui-action-row">
                       {u.experimentId && (
                         <button
@@ -1338,7 +1499,7 @@ export function EquipmentSection({
                           onClick={() => onNavigateToExperiment?.(u.experimentId!)}
                           className="link-button"
                         >
-                          Deney: {u.experimentCode}
+                          {t('equipment.usage.experimentLink', { code: u.experimentCode ?? '' })}
                         </button>
                       )}
                       {u.elnEntryId && u.experimentId && (
@@ -1347,14 +1508,14 @@ export function EquipmentSection({
                           onClick={() => onNavigateToEln?.(u.experimentId!, u.elnEntryId!)}
                           className="link-button link-button-info"
                         >
-                          ELN: {u.elnEntryCode}
+                          {t('equipment.usage.elnLink', { code: u.elnEntryCode ?? '' })}
                         </button>
                       )}
                     </div>
                   </div>
                 ))}
                 {detailEquipment.usageLogs.length === 0 && (
-                  <p className="small-text text-muted">Kullanım kaydı bulunmuyor.</p>
+                  <p className="small-text text-muted">{t('equipment.usage.empty')}</p>
                 )}
               </div>
             )}
@@ -1370,8 +1531,8 @@ export function EquipmentSection({
           size="lg"
           title={
             editingEquipment
-              ? `Cihaz Düzenle (${editingEquipment.equipmentCode})`
-              : 'Yeni Cihaz Ekle'
+              ? t('equipment.form.editTitle', { code: editingEquipment.equipmentCode })
+              : t('equipment.form.createTitle')
           }
         >
           <form onSubmit={handleSaveEquipment} className="drawer-form-stack">
@@ -1379,7 +1540,7 @@ export function EquipmentSection({
               {!editingEquipment && (
                 <input
                   required
-                  placeholder="Cihaz Kodu (örn. EQ-GEN-01)"
+                  placeholder={t('equipment.form.codePlaceholder')}
                   value={eqForm.equipmentCode}
                   onChange={(e) => setEqForm({ ...eqForm, equipmentCode: e.target.value })}
                   className="ui-input"
@@ -1387,14 +1548,14 @@ export function EquipmentSection({
               )}
               <input
                 required
-                placeholder="Cihaz Adı"
+                placeholder={t('equipment.form.namePlaceholder')}
                 value={eqForm.name}
                 onChange={(e) => setEqForm({ ...eqForm, name: e.target.value })}
                 className="ui-input"
               />
               <input
                 required
-                placeholder="Kategori (örn. PCR, Santrifüj)"
+                placeholder={t('equipment.form.categoryPlaceholder')}
                 value={eqForm.category}
                 onChange={(e) => setEqForm({ ...eqForm, category: e.target.value })}
                 className="ui-input"
@@ -1404,44 +1565,46 @@ export function EquipmentSection({
                 onChange={(e) => setEqForm({ ...eqForm, status: e.target.value as EquipmentStatus })}
                 className="ui-select"
               >
-                {Object.entries(EQUIPMENT_STATUS_LABELS).map(([k, label]) => (
+                {(
+                  Object.entries(EQUIPMENT_STATUS_KEYS) as Array<[EquipmentStatus, TranslationKey]>
+                ).map(([k, labelKey]) => (
                   <option key={k} value={k}>
-                    {label}
+                    {t(labelKey)}
                   </option>
                 ))}
               </select>
               <input
-                placeholder="Marka"
+                placeholder={t('equipment.form.brandPlaceholder')}
                 value={eqForm.brand}
                 onChange={(e) => setEqForm({ ...eqForm, brand: e.target.value })}
                 className="ui-input"
               />
               <input
-                placeholder="Model"
+                placeholder={t('equipment.form.modelPlaceholder')}
                 value={eqForm.model}
                 onChange={(e) => setEqForm({ ...eqForm, model: e.target.value })}
                 className="ui-input"
               />
               <input
-                placeholder="Seri Numarası"
+                placeholder={t('equipment.form.serialNumberPlaceholder')}
                 value={eqForm.serialNumber}
                 onChange={(e) => setEqForm({ ...eqForm, serialNumber: e.target.value })}
                 className="ui-input"
               />
               <input
-                placeholder="Üretici"
+                placeholder={t('equipment.form.manufacturerPlaceholder')}
                 value={eqForm.manufacturer}
                 onChange={(e) => setEqForm({ ...eqForm, manufacturer: e.target.value })}
                 className="ui-input"
               />
               <input
-                placeholder="Tedarikçi"
+                placeholder={t('equipment.form.supplierPlaceholder')}
                 value={eqForm.supplier}
                 onChange={(e) => setEqForm({ ...eqForm, supplier: e.target.value })}
                 className="ui-input"
               />
               <input
-                placeholder="Fiziksel Konum"
+                placeholder={t('equipment.form.physicalLocationPlaceholder')}
                 value={eqForm.physicalLocation}
                 onChange={(e) => setEqForm({ ...eqForm, physicalLocation: e.target.value })}
                 className="ui-input"
@@ -1451,7 +1614,7 @@ export function EquipmentSection({
                 onChange={(e) => setEqForm({ ...eqForm, storageLocationId: e.target.value })}
                 className="ui-select"
               >
-                <option value="">Depolama Konumu (Opsiyonel)</option>
+                <option value="">{t('equipment.form.storageLocationOptional')}</option>
                 {storageLocations.map((loc) => (
                   <option key={loc.id} value={loc.id}>
                     {loc.name}
@@ -1461,7 +1624,7 @@ export function EquipmentSection({
               <input
                 type="number"
                 min={1}
-                placeholder="Bakım Periyodu (gün)"
+                placeholder={t('equipment.form.maintenanceIntervalPlaceholder')}
                 value={eqForm.maintenanceIntervalDays}
                 onChange={(e) => setEqForm({ ...eqForm, maintenanceIntervalDays: e.target.value })}
                 className="ui-input"
@@ -1474,13 +1637,13 @@ export function EquipmentSection({
                   checked={eqForm.requiresCalibration}
                   onChange={(e) => setEqForm({ ...eqForm, requiresCalibration: e.target.checked })}
                 />
-                Kalibrasyon Zorunlu
+                {t('equipment.form.requiresCalibration')}
               </label>
               {eqForm.requiresCalibration && (
                 <input
                   type="number"
                   min={1}
-                  placeholder="Kalibrasyon Periyodu (gün)"
+                  placeholder={t('equipment.form.calibrationIntervalPlaceholder')}
                   value={eqForm.calibrationIntervalDays}
                   onChange={(e) => setEqForm({ ...eqForm, calibrationIntervalDays: e.target.value })}
                   className="ui-input"
@@ -1490,14 +1653,14 @@ export function EquipmentSection({
             </div>
             <textarea
               rows={2}
-              placeholder="Teknik Özellikler"
+              placeholder={t('equipment.form.technicalSpecsPlaceholder')}
               value={eqForm.technicalSpecs}
               onChange={(e) => setEqForm({ ...eqForm, technicalSpecs: e.target.value })}
               className="ui-textarea"
             />
             <textarea
               rows={2}
-              placeholder="Kullanım Talimatları"
+              placeholder={t('equipment.form.usageInstructionsPlaceholder')}
               value={eqForm.usageInstructions}
               onChange={(e) => setEqForm({ ...eqForm, usageInstructions: e.target.value })}
               className="ui-textarea"
@@ -1508,13 +1671,13 @@ export function EquipmentSection({
                 onClick={() => setShowCreateEditModal(false)}
                 className="btn-secondary"
               >
-                İptal
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="btn-primary"
               >
-                Kaydet
+                {t('common.save')}
               </button>
             </div>
           </form>
@@ -1527,12 +1690,12 @@ export function EquipmentSection({
           open
           onClose={() => setShowReserveModal(false)}
           size="md"
-          title={`Rezervasyon Talebi — ${detailEquipment.equipmentCode}`}
+          title={t('equipment.reserveForm.title', { code: detailEquipment.equipmentCode })}
         >
           <form onSubmit={handleCreateReservation} className="drawer-form-stack">
             <div className="ui-form-grid-2">
               <label className="form-group">
-                <span className="small-text">Başlangıç</span>
+                <span className="small-text">{t('equipment.reserveForm.startLabel')}</span>
                 <input
                   required
                   type="datetime-local"
@@ -1542,7 +1705,7 @@ export function EquipmentSection({
                 />
               </label>
               <label className="form-group">
-                <span className="small-text">Bitiş</span>
+                <span className="small-text">{t('equipment.reserveForm.endLabel')}</span>
                 <input
                   required
                   type="datetime-local"
@@ -1554,7 +1717,7 @@ export function EquipmentSection({
             </div>
             <input
               required
-              placeholder="Kullanım Amacı"
+              placeholder={t('equipment.reserveForm.purposePlaceholder')}
               value={resForm.purpose}
               onChange={(e) => setResForm({ ...resForm, purpose: e.target.value })}
               className="ui-input"
@@ -1564,7 +1727,7 @@ export function EquipmentSection({
               onChange={(e) => setResForm({ ...resForm, projectId: e.target.value })}
               className="ui-select"
             >
-              <option value="">İlişkili Proje (Opsiyonel)</option>
+              <option value="">{t('equipment.reserveForm.projectOptional')}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.code} — {p.title}
@@ -1576,7 +1739,7 @@ export function EquipmentSection({
               onChange={(e) => setResForm({ ...resForm, experimentId: e.target.value })}
               className="ui-select"
             >
-              <option value="">İlişkili Deney (Opsiyonel)</option>
+              <option value="">{t('equipment.reserveForm.experimentOptional')}</option>
               {experiments.map((exp) => (
                 <option key={exp.id} value={exp.id}>
                   {exp.experimentCode} — {exp.title}
@@ -1585,10 +1748,10 @@ export function EquipmentSection({
             </select>
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowReserveModal(false)} className="btn-secondary">
-                İptal
+                {t('common.cancel')}
               </button>
               <button type="submit" className="ui-btn-info">
-                Talep Oluştur
+                {t('equipment.reserveForm.submitBtn')}
               </button>
             </div>
           </form>
@@ -1599,21 +1762,21 @@ export function EquipmentSection({
       {rejectingReservationId && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <form onSubmit={handleRejectReservation} className="modal-panel modal-panel-padded">
-            <h3>Rezervasyonu Reddet</h3>
+            <h3>{t('equipment.rejectModal.title')}</h3>
             <textarea
               required
               rows={3}
-              placeholder="Red gerekçesi"
+              placeholder={t('equipment.rejectModal.reasonPlaceholder')}
               value={rejectionReason}
               onChange={(e) => setRejectionReason(e.target.value)}
               className="ui-textarea"
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setRejectingReservationId(null)} className="btn-secondary">
-                İptal
+                {t('common.cancel')}
               </button>
               <button type="submit" className="ui-btn-danger">
-                Reddet
+                {t('equipment.btn.reject')}
               </button>
             </div>
           </form>
@@ -1626,13 +1789,17 @@ export function EquipmentSection({
           open
           onClose={() => setShowMaintenanceModal(false)}
           size="md"
-          title={`${correctionTargetId ? 'Bakım Düzeltme Kaydı' : 'Yeni Bakım Kaydı'} — ${detailEquipment.equipmentCode}`}
+          title={
+            correctionTargetId
+              ? t('equipment.maintForm.correctionTitle', { code: detailEquipment.equipmentCode })
+              : t('equipment.maintForm.createTitle', { code: detailEquipment.equipmentCode })
+          }
         >
           <form onSubmit={handleCreateMaintenance} className="drawer-form-stack">
             {correctionTargetId && (
               <input
                 required
-                placeholder="Düzeltme Gerekçesi"
+                placeholder={t('equipment.maintForm.correctionReasonPlaceholder')}
                 value={maintForm.correctionReason}
                 onChange={(e) => setMaintForm({ ...maintForm, correctionReason: e.target.value })}
                 className="ui-input"
@@ -1644,9 +1811,11 @@ export function EquipmentSection({
                 onChange={(e) => setMaintForm({ ...maintForm, maintenanceType: e.target.value as MaintenanceType })}
                 className="ui-select"
               >
-                {Object.entries(MAINTENANCE_TYPE_LABELS).map(([k, label]) => (
+                {(
+                  Object.entries(MAINTENANCE_TYPE_KEYS) as Array<[MaintenanceType, TranslationKey]>
+                ).map(([k, labelKey]) => (
                   <option key={k} value={k}>
-                    {label}
+                    {t(labelKey)}
                   </option>
                 ))}
               </select>
@@ -1659,14 +1828,14 @@ export function EquipmentSection({
               />
               <input
                 required
-                placeholder="Bakımı Yapan Kişi/Firma"
+                placeholder={t('equipment.maintForm.performedByPlaceholder')}
                 value={maintForm.performedBy}
                 onChange={(e) => setMaintForm({ ...maintForm, performedBy: e.target.value })}
                 className="ui-input"
               />
               <input
                 type="date"
-                placeholder="Sonraki Bakım Tarihi"
+                placeholder={t('equipment.maintForm.nextDatePlaceholder')}
                 value={maintForm.nextMaintenanceDate}
                 onChange={(e) => setMaintForm({ ...maintForm, nextMaintenanceDate: e.target.value })}
                 className="ui-input"
@@ -1674,7 +1843,7 @@ export function EquipmentSection({
             </div>
             <input
               required
-              placeholder="Bakım Nedeni"
+              placeholder={t('equipment.maintForm.reasonPlaceholder')}
               value={maintForm.reason}
               onChange={(e) => setMaintForm({ ...maintForm, reason: e.target.value })}
               className="ui-input"
@@ -1682,14 +1851,14 @@ export function EquipmentSection({
             <textarea
               required
               rows={2}
-              placeholder="Yapılan İşlemler"
+              placeholder={t('equipment.maintForm.actionsPlaceholder')}
               value={maintForm.actionsTaken}
               onChange={(e) => setMaintForm({ ...maintForm, actionsTaken: e.target.value })}
               className="ui-textarea"
             />
             <input
               required
-              placeholder="Sonuç"
+              placeholder={t('equipment.maintForm.outcomePlaceholder')}
               value={maintForm.outcome}
               onChange={(e) => setMaintForm({ ...maintForm, outcome: e.target.value })}
               className="ui-input"
@@ -1700,7 +1869,7 @@ export function EquipmentSection({
                 checked={maintForm.useSparePart}
                 onChange={(e) => setMaintForm({ ...maintForm, useSparePart: e.target.checked })}
               />
-              Stoktan Yedek Parça / Sarf Malzeme Tüketimi Bağla
+              {t('equipment.maintForm.useSparePartLabel')}
             </label>
             {maintForm.useSparePart && (
               <div className="ui-form-grid-2 ui-subcard">
@@ -1712,7 +1881,7 @@ export function EquipmentSection({
                   }
                   className="ui-select ui-select-sm"
                 >
-                  <option value="">Stok Kalemi Seç</option>
+                  <option value="">{t('equipment.maintForm.selectInventoryItem')}</option>
                   {inventoryItems.map((i) => (
                     <option key={i.id} value={i.id}>
                       {i.itemCode} — {i.name}
@@ -1725,10 +1894,14 @@ export function EquipmentSection({
                   onChange={(e) => setMaintForm({ ...maintForm, spareLotId: e.target.value })}
                   className="ui-select ui-select-sm"
                 >
-                  <option value="">Lot Seç</option>
+                  <option value="">{t('equipment.maintForm.selectLot')}</option>
                   {inventoryLots.map((l) => (
                     <option key={l.id} value={l.id}>
-                      {l.lotNumber} (Mevcut: {l.currentQuantity} {l.unit})
+                      {t('equipment.maintForm.lotOption', {
+                        lotNumber: l.lotNumber,
+                        quantity: l.currentQuantity,
+                        unit: l.unit,
+                      })}
                     </option>
                   ))}
                 </select>
@@ -1739,24 +1912,24 @@ export function EquipmentSection({
                   step="any"
                   value={maintForm.spareQuantity}
                   onChange={(e) => setMaintForm({ ...maintForm, spareQuantity: e.target.value })}
-                  placeholder="Miktar"
+                  placeholder={t('equipment.maintForm.quantityPlaceholder')}
                   className="ui-input ui-input-sm"
                 />
                 <input
                   required
                   value={maintForm.spareUnit}
                   onChange={(e) => setMaintForm({ ...maintForm, spareUnit: e.target.value })}
-                  placeholder="Birim"
+                  placeholder={t('equipment.maintForm.unitPlaceholder')}
                   className="ui-input ui-input-sm"
                 />
               </div>
             )}
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowMaintenanceModal(false)} className="btn-secondary">
-                İptal
+                {t('common.cancel')}
               </button>
               <button type="submit" className="ui-btn-warning">
-                Kaydet
+                {t('common.save')}
               </button>
             </div>
           </form>
@@ -1769,7 +1942,7 @@ export function EquipmentSection({
           open
           onClose={() => setShowCalibrationModal(false)}
           size="md"
-          title={`Yeni Kalibrasyon Kaydı — ${detailEquipment.equipmentCode}`}
+          title={t('equipment.calForm.title', { code: detailEquipment.equipmentCode })}
         >
           <form onSubmit={handleCreateCalibration} className="drawer-form-stack">
             <div className="ui-form-grid-2">
@@ -1787,25 +1960,27 @@ export function EquipmentSection({
                 }
                 className="ui-select"
               >
-                <option value="passed">Geçti</option>
-                <option value="conditional">Koşullu</option>
-                <option value="failed">Başarısız</option>
+                {(['passed', 'conditional', 'failed'] as const).map((status) => (
+                  <option key={status} value={status}>
+                    {t(ACCEPTANCE_KEYS[status])}
+                  </option>
+                ))}
               </select>
               <input
                 required
-                placeholder="Kalibrasyonu Yapan"
+                placeholder={t('equipment.calForm.performedByPlaceholder')}
                 value={calForm.performedBy}
                 onChange={(e) => setCalForm({ ...calForm, performedBy: e.target.value })}
                 className="ui-input"
               />
               <input
-                placeholder="Sertifika Referansı"
+                placeholder={t('equipment.calForm.certificatePlaceholder')}
                 value={calForm.certificateReference}
                 onChange={(e) => setCalForm({ ...calForm, certificateReference: e.target.value })}
                 className="ui-input"
               />
               <label className="form-group">
-                <span className="small-text">Geçerlilik Bitiş</span>
+                <span className="small-text">{t('equipment.calForm.validUntilLabel')}</span>
                 <input
                   type="date"
                   value={calForm.validUntil}
@@ -1814,7 +1989,7 @@ export function EquipmentSection({
                 />
               </label>
               <label className="form-group">
-                <span className="small-text">Sonraki Kalibrasyon</span>
+                <span className="small-text">{t('equipment.calForm.nextCalibrationLabel')}</span>
                 <input
                   type="date"
                   value={calForm.nextCalibrationDate}
@@ -1825,31 +2000,31 @@ export function EquipmentSection({
             </div>
             <input
               required
-              placeholder="Yöntem"
+              placeholder={t('equipment.calForm.methodPlaceholder')}
               value={calForm.method}
               onChange={(e) => setCalForm({ ...calForm, method: e.target.value })}
               className="ui-input"
             />
             <input
               required
-              placeholder="Referans Standart"
+              placeholder={t('equipment.calForm.referenceStandardPlaceholder')}
               value={calForm.referenceStandard}
               onChange={(e) => setCalForm({ ...calForm, referenceStandard: e.target.value })}
               className="ui-input"
             />
             <input
               required
-              placeholder="Ölçüm Sonucu"
+              placeholder={t('equipment.calForm.resultPlaceholder')}
               value={calForm.result}
               onChange={(e) => setCalForm({ ...calForm, result: e.target.value })}
               className="ui-input"
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowCalibrationModal(false)} className="btn-secondary">
-                İptal
+                {t('common.cancel')}
               </button>
               <button type="submit" className="ui-btn-indigo">
-                Kaydet
+                {t('common.save')}
               </button>
             </div>
           </form>
@@ -1862,12 +2037,12 @@ export function EquipmentSection({
           open
           onClose={() => setShowStartUsageModal(false)}
           size="md"
-          title={`Cihaz Kullanımı Başlat — ${detailEquipment.equipmentCode}`}
+          title={t('equipment.usageForm.startTitle', { code: detailEquipment.equipmentCode })}
         >
           <form onSubmit={handleStartUsage} className="drawer-form-stack">
             <input
               required
-              placeholder="Kullanım Amacı"
+              placeholder={t('equipment.usageForm.purposePlaceholder')}
               value={usageStartForm.purpose}
               onChange={(e) => setUsageStartForm({ ...usageStartForm, purpose: e.target.value })}
               className="ui-input"
@@ -1877,7 +2052,7 @@ export function EquipmentSection({
               onChange={(e) => setUsageStartForm({ ...usageStartForm, experimentId: e.target.value })}
               className="ui-select"
             >
-              <option value="">İlişkili Deney (Opsiyonel)</option>
+              <option value="">{t('equipment.reserveForm.experimentOptional')}</option>
               {experiments.map((exp) => (
                 <option key={exp.id} value={exp.id}>
                   {exp.experimentCode} — {exp.title}
@@ -1889,7 +2064,7 @@ export function EquipmentSection({
               onChange={(e) => setUsageStartForm({ ...usageStartForm, elnEntryId: e.target.value })}
               className="ui-select"
             >
-              <option value="">İlişkili ELN Kaydı (Opsiyonel)</option>
+              <option value="">{t('equipment.usageForm.elnOptional')}</option>
               {elnEntries.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.entryCode} — {entry.title}
@@ -1897,17 +2072,17 @@ export function EquipmentSection({
               ))}
             </select>
             <input
-              placeholder="Kullanım Öncesi Durum"
+              placeholder={t('equipment.usageForm.preUseConditionPlaceholder')}
               value={usageStartForm.preUseCondition}
               onChange={(e) => setUsageStartForm({ ...usageStartForm, preUseCondition: e.target.value })}
               className="ui-input"
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowStartUsageModal(false)} className="btn-secondary">
-                İptal
+                {t('common.cancel')}
               </button>
               <button type="submit" className="btn-primary">
-                Başlat
+                {t('equipment.usageForm.startBtn')}
               </button>
             </div>
           </form>
@@ -1918,30 +2093,70 @@ export function EquipmentSection({
       {completingUsageId && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <form onSubmit={handleCompleteUsage} className="modal-panel modal-panel-padded">
-            <h3>Kullanımı Tamamla</h3>
+            <h3>{t('equipment.usageForm.completeTitle')}</h3>
             <input
-              placeholder="Kullanım Sonrası Durum"
+              placeholder={t('equipment.usageForm.postUseConditionPlaceholder')}
               value={usageCompleteForm.postUseCondition}
               onChange={(e) => setUsageCompleteForm({ ...usageCompleteForm, postUseCondition: e.target.value })}
               className="ui-input"
             />
             <textarea
               rows={2}
-              placeholder="Notlar"
+              placeholder={t('equipment.usageForm.notesPlaceholder')}
               value={usageCompleteForm.notes}
               onChange={(e) => setUsageCompleteForm({ ...usageCompleteForm, notes: e.target.value })}
               className="ui-textarea"
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setCompletingUsageId(null)} className="btn-secondary">
-                İptal
+                {t('common.cancel')}
               </button>
               <button type="submit" className="btn-primary">
-                Tamamla
+                {t('equipment.usage.completeBtn')}
               </button>
             </div>
           </form>
         </div>
+      )}
+      <LabelPrintDrawer
+        open={labelDrawerOpen}
+        onClose={() => setLabelDrawerOpen(false)}
+        targetType="equipment"
+        targetTypeLabel={t('equipment.labels.targetTypeLabel')}
+        items={items.map((eq) => ({
+          id: eq.id,
+          code: eq.equipmentCode,
+          label: eq.name,
+        }))}
+      />
+
+      <BulkCsvImportDrawer
+        open={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        entity="equipment"
+        entityLabel={t('equipment.csv.entityLabel')}
+        onImported={() => void loadListAndAlerts()}
+      />
+
+      {detailEquipment && (
+        <RecurringReservationDrawer
+          open={showRecurringEquipmentDrawer}
+          onClose={() => setShowRecurringEquipmentDrawer(false)}
+          targetType="equipment"
+          targetId={detailEquipment.id}
+          targetLabel={`${detailEquipment.equipmentCode} — ${detailEquipment.name}`}
+          projects={projects}
+          onCreated={async ({ createdCount, skippedCount }) => {
+            setActionMessage(
+              skippedCount > 0
+                ? t('equipment.msg.recurringCreatedWithSkipped', { createdCount, skippedCount })
+                : t('equipment.msg.recurringCreated', { createdCount })
+            );
+            await openDetail(detailEquipment.id);
+          }}
+        />
+      )}
+        </>
       )}
     </div>
   );

@@ -53,9 +53,15 @@ import type {
   SystemSettingItem,
 } from '../types/api.js';
 
+import { useI18n } from '../i18n/index.js';
+import type { trAdmin } from '../i18n/locales/tr/admin.js';
+import { ApiTokensAndDocsPanel } from './ApiTokensAndDocsPanel.js';
+import { ComplianceSettingsPanel } from './ComplianceSettingsPanel.js';
 import { FieldDefinitionsPanel } from './FieldDefinitionsPanel.js';
+import { IntegrationsPanel } from './IntegrationsPanel.js';
 import { ModuleManagementPanel } from './ModuleManagementPanel.js';
 import { OpsSection } from './OpsSection.js';
+import { ScheduledJobsPanel } from './ScheduledJobsPanel.js';
 
 interface AdminSectionProps {
   labId: string;
@@ -76,18 +82,51 @@ type AdminSubTab =
   | 'sessions'
   | 'audit'
   | 'settings'
+  | 'api_tokens'
+  | 'integrations'
+  | 'scheduler'
   | 'ops';
 
-const ROLE_LABELS: Record<string, string> = {
-  platform_admin: 'Platform Yöneticisi',
-  lab_admin: 'Laboratuvar Yöneticisi',
-  principal_investigator: 'Baş Araştırmacı (PI)',
-  researcher: 'Araştırmacı',
-  analyst: 'Analist',
-  technician: 'Laboratuvar Teknisyeni',
-  quality_manager: 'Kalite Yöneticisi',
-  viewer: 'İzleyici (Viewer)',
+const ROLE_LABEL_KEYS: Record<string, keyof typeof trAdmin> = {
+  platform_admin: 'admin.role.platform_admin',
+  lab_admin: 'admin.role.lab_admin',
+  principal_investigator: 'admin.role.principal_investigator',
+  researcher: 'admin.role.researcher',
+  analyst: 'admin.role.analyst',
+  technician: 'admin.role.technician',
+  quality_manager: 'admin.role.quality_manager',
+  viewer: 'admin.role.viewer',
 };
+
+const SYSTEM_SETTING_DESC_KEYS: Record<string, keyof typeof trAdmin> = {
+  date_format: 'admin.settingDesc.date_format',
+  default_page_size: 'admin.settingDesc.default_page_size',
+  document_review_default_days: 'admin.settingDesc.document_review_default_days',
+  invitation_expiry_hours: 'admin.settingDesc.invitation_expiry_hours',
+  language: 'admin.settingDesc.language',
+  quality_risk_thresholds: 'admin.settingDesc.quality_risk_thresholds',
+  session_idle_timeout_minutes: 'admin.settingDesc.session_idle_timeout_minutes',
+  session_max_ttl_hours: 'admin.settingDesc.session_max_ttl_hours',
+  timezone: 'admin.settingDesc.timezone',
+};
+
+const ADMIN_SUB_TABS: Array<[AdminSubTab, keyof typeof trAdmin]> = [
+  ['overview', 'admin.tab.overview'],
+  ['modules', 'admin.tab.modules'],
+  ['fields', 'admin.tab.fields'],
+  ['users', 'admin.tab.users'],
+  ['labs', 'admin.tab.labs'],
+  ['memberships', 'admin.tab.memberships'],
+  ['roles', 'admin.tab.roles'],
+  ['projects', 'admin.tab.projects'],
+  ['sessions', 'admin.tab.sessions'],
+  ['audit', 'admin.tab.audit'],
+  ['settings', 'admin.tab.settings'],
+  ['api_tokens', 'admin.tab.api_tokens'],
+  ['integrations', 'admin.tab.integrations'],
+  ['scheduler', 'admin.tab.scheduler'],
+  ['ops', 'admin.tab.ops'],
+];
 
 export function AdminSection({
   labId,
@@ -95,6 +134,9 @@ export function AdminSection({
   projects,
   onRegistryChanged,
 }: AdminSectionProps): React.JSX.Element {
+  const { locale, t } = useI18n();
+  const roleLabel = (role: string): string =>
+    ROLE_LABEL_KEYS[role] ? t(ROLE_LABEL_KEYS[role]) : role;
   const [subTab, setSubTab] = useState<AdminSubTab>('overview');
   const [caps, setCaps] = useState<AdminCapabilities | null>(null);
   const [loading, setLoading] = useState(false);
@@ -187,7 +229,7 @@ export function AdminSection({
       const res = await fetchAdminCapabilitiesApi();
       setCaps(res.capabilities);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Yönetim yetkileri alınamadı.');
+      setError(err instanceof Error ? err.message : t('admin.error.loadCapabilities'));
     }
   }, []);
 
@@ -253,7 +295,7 @@ export function AdminSection({
         setLabSettings(res.labSettings);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Veri yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('admin.error.loadData'));
     } finally {
       setLoading(false);
     }
@@ -280,7 +322,7 @@ export function AdminSection({
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Audit CSV indirilemedi.');
+      setError(err instanceof Error ? err.message : t('admin.error.exportAuditCsv'));
     }
   }
 
@@ -288,38 +330,23 @@ export function AdminSection({
     <section className="panel-card">
       <div className="panel-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
-          <h2 style={{ margin: 0 }}>Sistem Yönetimi ve Erişim Yönetişimi</h2>
+          <h2 style={{ margin: 0 }}>{t('admin.title')}</h2>
           <p className="section-desc">
-            Kullanıcılar, laboratuvarlar, üyelikler, rol izinleri, proje erişimleri, oturumlar, audit log ve sistem ayarları
-            {caps?.isPlatformAdmin ? ' · [Platform Yöneticisi]' : ''}
+            {t('admin.subtitle')}
+            {caps?.isPlatformAdmin ? t('admin.platformAdminBadge') : ''}
           </p>
         </div>
       </div>
 
       <div className="ui-tab-strip">
-        {(
-          [
-            ['overview', 'Genel Bakış'],
-            ['modules', 'Disiplin ve Modül Yönetimi'],
-            ['fields', 'Özel Alanlar & Birimler'],
-            ['users', 'Kullanıcılar'],
-            ['labs', 'Laboratuvarlar'],
-            ['memberships', 'Üyelikler'],
-            ['roles', 'Roller ve İzinler'],
-            ['projects', 'Proje Erişimleri'],
-            ['sessions', 'Oturumlar'],
-            ['audit', 'Audit Log'],
-            ['settings', 'Sistem Ayarları'],
-            ['ops', 'Operasyon & Güvenilirlik'],
-          ] as Array<[AdminSubTab, string]>
-        ).map(([key, label]) => (
+        {ADMIN_SUB_TABS.map(([key, labelKey]) => (
           <button
             key={key}
             type="button"
             className={`ui-tab-pill ${subTab === key ? 'active' : ''}`}
             onClick={() => setSubTab(key)}
           >
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
@@ -330,42 +357,42 @@ export function AdminSection({
           {notice}
         </div>
       )}
-      {loading && <p>Yükleniyor...</p>}
+      {loading && <p>{t('admin.loading')}</p>}
 
       {subTab === 'overview' && overview && (
         <div style={{ display: 'grid', gap: '1.25rem' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
             <div className="metric-card">
-              <div className="metric-label">Aktif / Toplam Kullanıcı</div>
+              <div className="metric-label">{t('admin.overview.activeTotalUsers')}</div>
               <div className="metric-value">{overview.activeUsersCount} / {overview.totalUsersCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Aktif / Toplam Laboratuvar</div>
+              <div className="metric-label">{t('admin.overview.activeTotalLabs')}</div>
               <div className="metric-value">{overview.activeLabsCount} / {overview.totalLabsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Aktif Oturumlar</div>
+              <div className="metric-label">{t('admin.overview.activeSessions')}</div>
               <div className="metric-value">{overview.activeSessionsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Bekleyen Davetler</div>
+              <div className="metric-label">{t('admin.overview.pendingInvitations')}</div>
               <div className="metric-value">{overview.pendingInvitationsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Son 24 Saat Audit</div>
+              <div className="metric-label">{t('admin.overview.recentAudit24h')}</div>
               <div className="metric-value">{overview.recentAuditCount24h}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Okunmamış Bildirim</div>
+              <div className="metric-label">{t('admin.overview.unreadNotifications')}</div>
               <div className="metric-value">{overview.unreadNotificationsCount}</div>
             </div>
           </div>
 
           <div className="ui-subcard">
-            <h4 style={{ margin: '0 0 0.5rem' }}>Laboratuvar Daveti Kabul Et</h4>
+            <h4 style={{ margin: '0 0 0.5rem' }}>{t('admin.overview.acceptInviteTitle')}</h4>
             <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
               <input
-                placeholder="Davet token değerini girin..."
+                placeholder={t('admin.overview.acceptInvitePlaceholder')}
                 value={acceptTokenInput}
                 onChange={(e) => setAcceptTokenInput(e.target.value)}
               />
@@ -376,22 +403,22 @@ export function AdminSection({
                   try {
                     const res = await acceptAdminInvitationApi(acceptTokenInput);
                     setAcceptTokenInput('');
-                    setNotice(`Davet kabul edildi (Rol: ${res.role}).`);
+                    setNotice(t('admin.overview.inviteAcceptedNotice', { role: res.role }));
                     await loadTabData();
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Davet kabul edilemedi.');
+                    setError(err instanceof Error ? err.message : t('admin.overview.inviteAcceptError'));
                   }
                 }}
               >
-                Daveti Kabul Et
+                {t('admin.overview.acceptInviteBtn')}
               </button>
             </div>
           </div>
 
           <div>
-            <h3>Yönetişim Bildirimleri ({notifications.length})</h3>
+            <h3>{t('admin.overview.notificationsTitle', { count: notifications.length })}</h3>
             {notifications.length === 0 ? (
-              <p className="muted-text">Bildirim bulunmuyor.</p>
+              <p className="muted-text">{t('admin.overview.noNotifications')}</p>
             ) : (
               <div style={{ display: 'grid', gap: '0.45rem' }}>
                 {notifications.map((n) => (
@@ -412,7 +439,7 @@ export function AdminSection({
                           await loadTabData();
                         }}
                       >
-                        Okundu
+                        {t('admin.overview.markReadBtn')}
                       </button>
                     )}
                   </div>
@@ -427,17 +454,17 @@ export function AdminSection({
         <div style={{ display: 'grid', gap: '1rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <input
-              placeholder="Ad veya e-posta ara..."
+              placeholder={t('admin.users.searchPlaceholder')}
               value={userSearch}
               onChange={(e) => setUserSearch(e.target.value)}
             />
             <select value={userActiveFilter} onChange={(e) => setUserActiveFilter(e.target.value as 'all' | 'true' | 'false')}>
-              <option value="all">Tüm Hesaplar</option>
-              <option value="true">Aktif</option>
-              <option value="false">Devre Dışı</option>
+              <option value="all">{t('admin.users.filterAll')}</option>
+              <option value="true">{t('admin.status.active')}</option>
+              <option value="false">{t('admin.status.disabled')}</option>
             </select>
             <button type="button" className="btn-secondary" onClick={() => void loadTabData()}>
-              Filtrele
+              {t('admin.action.filter')}
             </button>
             {caps?.canManageUsers && (
               <button
@@ -445,7 +472,7 @@ export function AdminSection({
                 className="btn-primary"
                 onClick={() => setShowNewUserForm((p) => !p)}
               >
-                {showNewUserForm ? 'Formu Kapat' : '+ Yeni Kullanıcı'}
+                {showNewUserForm ? t('admin.action.closeForm') : t('admin.users.newUserBtn')}
               </button>
             )}
           </div>
@@ -459,35 +486,35 @@ export function AdminSection({
                   await createAdminUserApi(newUserForm);
                   setShowNewUserForm(false);
                   setNewUserForm({ email: '', fullName: '', title: '', password: '', isPlatformAdmin: false });
-                  setNotice('Yeni kullanıcı hesabı oluşturuldu.');
+                  setNotice(t('admin.users.createdNotice'));
                   await loadTabData();
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Kullanıcı oluşturulamadı.');
+                  setError(err instanceof Error ? err.message : t('admin.users.createError'));
                 }
               }}
               className="form-grid ui-subcard"
             >
-              <input required type="email" placeholder="E-posta" value={newUserForm.email} onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })} />
-              <input required placeholder="Ad Soyad" value={newUserForm.fullName} onChange={(e) => setNewUserForm({ ...newUserForm, fullName: e.target.value })} />
-              <input placeholder="Unvan (opsiyonel)" value={newUserForm.title} onChange={(e) => setNewUserForm({ ...newUserForm, title: e.target.value })} />
-              <input required type="password" minLength={8} placeholder="Geçici Parola (en az 8 karakter)" value={newUserForm.password} onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })} />
+              <input required type="email" placeholder={t('admin.users.emailPlaceholder')} value={newUserForm.email} onChange={(e) => setNewUserForm({ ...newUserForm, email: e.target.value })} />
+              <input required placeholder={t('admin.users.fullNamePlaceholder')} value={newUserForm.fullName} onChange={(e) => setNewUserForm({ ...newUserForm, fullName: e.target.value })} />
+              <input placeholder={t('admin.users.titlePlaceholder')} value={newUserForm.title} onChange={(e) => setNewUserForm({ ...newUserForm, title: e.target.value })} />
+              <input required type="password" minLength={8} placeholder={t('admin.users.passwordPlaceholder')} value={newUserForm.password} onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })} />
               <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
                 <input type="checkbox" checked={newUserForm.isPlatformAdmin} onChange={(e) => setNewUserForm({ ...newUserForm, isPlatformAdmin: e.target.checked })} />
-                Platform Yöneticisi Yetkisi Ver
+                {t('admin.users.grantPlatformAdmin')}
               </label>
-              <button type="submit" className="btn-primary">Kullanıcı Oluştur</button>
+              <button type="submit" className="btn-primary">{t('admin.users.createBtn')}</button>
             </form>
           )}
 
           <table className="data-table">
             <thead>
               <tr>
-                <th>Ad Soyad</th>
-                <th>E-posta</th>
-                <th>Platform Rolü</th>
-                <th>Lab Sayısı</th>
-                <th>Durum</th>
-                <th>İşlemler</th>
+                <th>{t('admin.users.col.fullName')}</th>
+                <th>{t('admin.users.col.email')}</th>
+                <th>{t('admin.users.col.platformRole')}</th>
+                <th>{t('admin.users.col.labCount')}</th>
+                <th>{t('admin.users.col.status')}</th>
+                <th>{t('admin.users.col.actions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -495,9 +522,9 @@ export function AdminSection({
                 <tr key={u.id}>
                   <td>{u.fullName}</td>
                   <td>{u.email}</td>
-                  <td>{u.isPlatformAdmin ? 'Platform Yöneticisi' : 'Standart'}</td>
+                  <td>{u.isPlatformAdmin ? t('admin.role.platform_admin') : t('admin.users.platformRoleStandard')}</td>
                   <td>{u.labCount}</td>
-                  <td>{u.isActive ? 'Aktif' : 'Devre Dışı'}</td>
+                  <td>{u.isActive ? t('admin.status.active') : t('admin.status.disabled')}</td>
                   <td style={{ display: 'flex', gap: '0.35rem' }}>
                     <button
                       type="button"
@@ -507,20 +534,27 @@ export function AdminSection({
                         setSelectedUserDetail(detail);
                       }}
                     >
-                      Detay
+                      {t('admin.action.detail')}
                     </button>
                     {caps?.canManageUsers && u.id !== currentUserId && (
                       <button
                         type="button"
                         className="btn-secondary"
                         onClick={async () => {
-                          if (!window.confirm(`${u.email} hesabını ${u.isActive ? 'devre dışı bırakmak' : 'aktifleştirmek'} istediğinize emin misiniz?`)) return;
+                          const confirmMsg = u.isActive
+                            ? t('admin.users.confirmDeactivate', { email: u.email })
+                            : t('admin.users.confirmActivate', { email: u.email });
+                          if (!window.confirm(confirmMsg)) return;
                           await setAdminUserStatusApi(u.id, !u.isActive);
-                          setNotice(`Kullanıcı durumu güncellendi (${!u.isActive ? 'Aktif' : 'Devre Dışı'}).`);
+                          setNotice(
+                            t('admin.users.statusUpdatedNotice', {
+                              status: !u.isActive ? t('admin.status.active') : t('admin.status.disabled'),
+                            })
+                          );
                           await loadTabData();
                         }}
                       >
-                        {u.isActive ? 'Devre Dışı Bırak' : 'Aktifleştir'}
+                        {u.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
                       </button>
                     )}
                   </td>
@@ -531,10 +565,10 @@ export function AdminSection({
 
           {userTotal > 20 && (
             <div className="pagination-bar">
-              <span>Sayfa {userPage} (Toplam: {userTotal})</span>
+              <span>{t('admin.pagination.pageTotal', { page: userPage, total: userTotal })}</span>
               <div className="pagination-controls">
-                <button type="button" className="btn-secondary btn-sm" disabled={userPage <= 1} onClick={() => setUserPage((p) => p - 1)}>Önceki</button>
-                <button type="button" className="btn-secondary btn-sm" disabled={userPage * 20 >= userTotal} onClick={() => setUserPage((p) => p + 1)}>Sonraki</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={userPage <= 1} onClick={() => setUserPage((p) => p - 1)}>{t('admin.pagination.prev')}</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={userPage * 20 >= userTotal} onClick={() => setUserPage((p) => p + 1)}>{t('admin.pagination.next')}</button>
               </div>
             </div>
           )}
@@ -543,21 +577,30 @@ export function AdminSection({
             <div className="ui-subcard">
               <div className="ui-toolbar-row">
                 <h4 className="ui-card-title">{selectedUserDetail.user.fullName} ({selectedUserDetail.user.email})</h4>
-                <button type="button" className="btn-secondary btn-sm" onClick={() => setSelectedUserDetail(null)}>Kapat</button>
+                <button type="button" className="btn-secondary btn-sm" onClick={() => setSelectedUserDetail(null)}>{t('admin.action.close')}</button>
               </div>
               <div className="small-text muted-text">
-                Son Giriş: {selectedUserDetail.user.lastLoginAt ?? '—'} · Son Etkinlik: {selectedUserDetail.user.lastActivityAt ?? '—'} · Oluşturulma: {selectedUserDetail.user.createdAt}
+                {t('admin.users.detailMeta', {
+                  lastLogin: selectedUserDetail.user.lastLoginAt ?? '—',
+                  lastActivity: selectedUserDetail.user.lastActivityAt ?? '—',
+                  createdAt: selectedUserDetail.user.createdAt,
+                })}
               </div>
-              <strong>Laboratuvar Üyelikleri ({selectedUserDetail.labMemberships.length}):</strong>
+              <strong>{t('admin.users.detailLabMemberships', { count: selectedUserDetail.labMemberships.length })}</strong>
               {selectedUserDetail.labMemberships.map((lm) => (
                 <div key={lm.id} style={{ fontSize: '0.9rem' }}>
-                  {lm.labCode} — {lm.labName} · Rol: {ROLE_LABELS[lm.role] ?? lm.role} ({lm.isActive ? 'Aktif' : 'Pasif'})
+                  {lm.labCode} — {lm.labName} ·{' '}
+                  {t('admin.users.detailLabRole', {
+                    role: roleLabel(lm.role),
+                    status: lm.isActive ? t('admin.status.active') : t('admin.status.passive'),
+                  })}
                 </div>
               ))}
-              <strong>Proje Erişimleri ({selectedUserDetail.projectMemberships.length}):</strong>
+              <strong>{t('admin.users.detailProjectAccess', { count: selectedUserDetail.projectMemberships.length })}</strong>
               {selectedUserDetail.projectMemberships.map((pm) => (
                 <div key={pm.id} style={{ fontSize: '0.9rem' }}>
-                  {pm.projectCode} — {pm.projectTitle} · Proje Rolü: {pm.projectRole}
+                  {pm.projectCode} — {pm.projectTitle} ·{' '}
+                  {t('admin.users.detailProjectRole', { role: pm.projectRole })}
                 </div>
               ))}
             </div>
@@ -574,7 +617,7 @@ export function AdminSection({
                 className="btn-primary"
                 onClick={() => setShowNewLabForm((p) => !p)}
               >
-                {showNewLabForm ? 'Formu Kapat' : '+ Yeni Laboratuvar'}
+                {showNewLabForm ? t('admin.action.closeForm') : t('admin.labs.newLabBtn')}
               </button>
             </div>
           )}
@@ -588,32 +631,32 @@ export function AdminSection({
                   await createAdminLabApi(newLabForm);
                   setShowNewLabForm(false);
                   setNewLabForm({ code: '', name: '', department: '', description: '' });
-                  setNotice('Yeni laboratuvar oluşturuldu.');
+                  setNotice(t('admin.labs.createdNotice'));
                   await loadTabData();
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Laboratuvar oluşturulamadı.');
+                  setError(err instanceof Error ? err.message : t('admin.labs.createError'));
                 }
               }}
               className="form-grid ui-subcard"
             >
-              <input required placeholder="Lab Kodu (örn. TISSUE-02)" value={newLabForm.code} onChange={(e) => setNewLabForm({ ...newLabForm, code: e.target.value })} />
-              <input required placeholder="Laboratuvar Adı" value={newLabForm.name} onChange={(e) => setNewLabForm({ ...newLabForm, name: e.target.value })} />
-              <input required placeholder="Bölüm / Departman" value={newLabForm.department} onChange={(e) => setNewLabForm({ ...newLabForm, department: e.target.value })} />
-              <textarea placeholder="Açıklama" value={newLabForm.description} onChange={(e) => setNewLabForm({ ...newLabForm, description: e.target.value })} />
-              <button type="submit" className="btn-primary">Laboratuvar Oluştur</button>
+              <input required placeholder={t('admin.labs.codePlaceholder')} value={newLabForm.code} onChange={(e) => setNewLabForm({ ...newLabForm, code: e.target.value })} />
+              <input required placeholder={t('admin.labs.namePlaceholder')} value={newLabForm.name} onChange={(e) => setNewLabForm({ ...newLabForm, name: e.target.value })} />
+              <input required placeholder={t('admin.labs.departmentPlaceholder')} value={newLabForm.department} onChange={(e) => setNewLabForm({ ...newLabForm, department: e.target.value })} />
+              <textarea placeholder={t('admin.labs.descriptionPlaceholder')} value={newLabForm.description} onChange={(e) => setNewLabForm({ ...newLabForm, description: e.target.value })} />
+              <button type="submit" className="btn-primary">{t('admin.labs.createBtn')}</button>
             </form>
           )}
 
           <table className="data-table">
             <thead>
               <tr>
-                <th>Kod</th>
-                <th>Laboratuvar Adı</th>
-                <th>Bölüm</th>
-                <th>Yöneticiler</th>
-                <th>Üye / Proje</th>
-                <th>Durum</th>
-                <th>İşlem</th>
+                <th>{t('admin.labs.col.code')}</th>
+                <th>{t('admin.labs.col.name')}</th>
+                <th>{t('admin.labs.col.department')}</th>
+                <th>{t('admin.labs.col.admins')}</th>
+                <th>{t('admin.labs.col.membersProjects')}</th>
+                <th>{t('admin.labs.col.status')}</th>
+                <th>{t('admin.labs.col.action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -624,20 +667,23 @@ export function AdminSection({
                   <td>{l.department}</td>
                   <td>{l.adminNames.join(', ') || '—'}</td>
                   <td>{l.memberCount} / {l.projectCount}</td>
-                  <td>{l.isActive ? 'Aktif' : 'Devre Dışı'}</td>
+                  <td>{l.isActive ? t('admin.status.active') : t('admin.status.disabled')}</td>
                   <td>
                     {caps?.canManageLabs && (
                       <button
                         type="button"
                         className="btn-secondary"
                         onClick={async () => {
-                          if (!window.confirm(`${l.name} laboratuvarını ${l.isActive ? 'devre dışı bırakmak' : 'aktifleştirmek'} istediğinize emin misiniz?`)) return;
+                          const confirmMsg = l.isActive
+                            ? t('admin.labs.confirmDeactivate', { name: l.name })
+                            : t('admin.labs.confirmActivate', { name: l.name });
+                          if (!window.confirm(confirmMsg)) return;
                           await updateAdminLabApi(l.id, { isActive: !l.isActive });
-                          setNotice('Laboratuvar durumu güncellendi.');
+                          setNotice(t('admin.labs.statusUpdatedNotice'));
                           await loadTabData();
                         }}
                       >
-                        {l.isActive ? 'Devre Dışı Bırak' : 'Aktifleştir'}
+                        {l.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
                       </button>
                     )}
                   </td>
@@ -658,28 +704,28 @@ export function AdminSection({
                   setError(null);
                   try {
                     await upsertAdminMembershipApi(memberForm);
-                    setNotice('Laboratuvar üyeliği güncellendi.');
+                    setNotice(t('admin.memberships.updatedNotice'));
                     await loadTabData();
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Üyelik güncellenemedi.');
+                    setError(err instanceof Error ? err.message : t('admin.memberships.updateError'));
                   }
                 }}
                 className="ui-subcard"
               >
-                <h4 style={{ margin: 0 }}>Üye Ekle / Rol Güncelle</h4>
+                <h4 style={{ margin: 0 }}>{t('admin.memberships.addOrUpdateTitle')}</h4>
                 <select required value={memberForm.labId} onChange={(e) => setMemberForm({ ...memberForm, labId: e.target.value })}>
                   {labs.map((l) => <option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}
                 </select>
                 <select required value={memberForm.userId} onChange={(e) => setMemberForm({ ...memberForm, userId: e.target.value })}>
-                  <option value="">Kullanıcı seçin...</option>
+                  <option value="">{t('admin.memberships.selectUser')}</option>
                   {users.map((u) => <option key={u.id} value={u.id}>{u.fullName} ({u.email})</option>)}
                 </select>
                 <select value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as LabRole })}>
-                  {Object.entries(ROLE_LABELS).filter(([k]) => k !== 'platform_admin').map(([k, v]) => (
-                    <option key={k} value={k}>{v}</option>
+                  {Object.entries(ROLE_LABEL_KEYS).filter(([k]) => k !== 'platform_admin').map(([k, key]) => (
+                    <option key={k} value={k}>{t(key)}</option>
                   ))}
                 </select>
-                <button type="submit" className="btn-primary">Üyeliği Kaydet</button>
+                <button type="submit" className="btn-primary">{t('admin.memberships.saveBtn')}</button>
               </form>
 
               <form
@@ -690,31 +736,31 @@ export function AdminSection({
                     const res = await createAdminInvitationApi(inviteForm);
                     setLastInviteToken(res.inviteToken);
                     setInviteForm({ ...inviteForm, email: '', fullName: '' });
-                    setNotice('Laboratuvar daveti oluşturuldu.');
+                    setNotice(t('admin.memberships.inviteCreatedNotice'));
                     await loadTabData();
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Davet oluşturulamadı.');
+                    setError(err instanceof Error ? err.message : t('admin.memberships.inviteCreateError'));
                   }
                 }}
                 className="ui-subcard"
               >
-                <h4 style={{ margin: 0 }}>Yeni Laboratuvar Daveti Gönder</h4>
+                <h4 style={{ margin: 0 }}>{t('admin.memberships.sendInviteTitle')}</h4>
                 <select required value={inviteForm.labId} onChange={(e) => setInviteForm({ ...inviteForm, labId: e.target.value })}>
                   {labs.map((l) => <option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}
                 </select>
-                <input required type="email" placeholder="Davet edilecek e-posta" value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} />
-                <input placeholder="Ad Soyad (opsiyonel)" value={inviteForm.fullName} onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })} />
+                <input required type="email" placeholder={t('admin.memberships.inviteEmailPlaceholder')} value={inviteForm.email} onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })} />
+                <input placeholder={t('admin.memberships.inviteFullNamePlaceholder')} value={inviteForm.fullName} onChange={(e) => setInviteForm({ ...inviteForm, fullName: e.target.value })} />
                 <select value={inviteForm.role} onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value as LabRole })}>
-                  {Object.entries(ROLE_LABELS).filter(([k]) => k !== 'platform_admin').map(([k, v]) => (
-                    <option key={k} value={k}>{v}</option>
+                  {Object.entries(ROLE_LABEL_KEYS).filter(([k]) => k !== 'platform_admin').map(([k, key]) => (
+                    <option key={k} value={k}>{t(key)}</option>
                   ))}
                 </select>
                 <button type="submit" className="btn-primary">
-                  Davet Oluştur
+                  {t('admin.memberships.createInviteBtn')}
                 </button>
                 {lastInviteToken && (
                   <div className="ui-subtle-panel small-text">
-                    Tek kullanımlık davet token (yalnızca şimdi gösterilir): <code className="mono-code">{lastInviteToken}</code>
+                    {t('admin.memberships.oneTimeTokenLabel')} <code className="mono-code">{lastInviteToken}</code>
                   </div>
                 )}
               </form>
@@ -722,15 +768,15 @@ export function AdminSection({
           )}
 
           <div>
-            <h4>Aktif / Pasif Laboratuvar Üyelikleri ({memberships.length})</h4>
+            <h4>{t('admin.memberships.listTitle', { count: memberships.length })}</h4>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Laboratuvar</th>
-                  <th>Kullanıcı</th>
-                  <th>Rol</th>
-                  <th>Durum</th>
-                  <th>İşlem</th>
+                  <th>{t('admin.memberships.col.lab')}</th>
+                  <th>{t('admin.memberships.col.user')}</th>
+                  <th>{t('admin.memberships.col.role')}</th>
+                  <th>{t('admin.memberships.col.status')}</th>
+                  <th>{t('admin.memberships.col.action')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -738,8 +784,8 @@ export function AdminSection({
                   <tr key={m.id}>
                     <td>{m.labCode}</td>
                     <td>{m.fullName} ({m.email})</td>
-                    <td>{ROLE_LABELS[m.role] ?? m.role}</td>
-                    <td>{m.isActive ? 'Aktif' : 'Pasif'}</td>
+                    <td>{roleLabel(m.role)}</td>
+                    <td>{m.isActive ? t('admin.status.active') : t('admin.status.passive')}</td>
                     <td>
                       {caps?.canManageMemberships && (
                         <button
@@ -753,14 +799,14 @@ export function AdminSection({
                                 role: m.role,
                                 isActive: !m.isActive,
                               });
-                              setNotice('Üyelik durumu güncellendi.');
+                              setNotice(t('admin.memberships.statusUpdatedNotice'));
                               await loadTabData();
                             } catch (err) {
-                              setError(err instanceof Error ? err.message : 'Üyelik güncellenemedi.');
+                              setError(err instanceof Error ? err.message : t('admin.memberships.updateError'));
                             }
                           }}
                         >
-                          {m.isActive ? 'Devre Dışı Bırak' : 'Aktifleştir'}
+                          {m.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
                         </button>
                       )}
                     </td>
@@ -771,16 +817,16 @@ export function AdminSection({
           </div>
 
           <div>
-            <h4>Davetler ({invitations.length})</h4>
+            <h4>{t('admin.memberships.invitationsTitle', { count: invitations.length })}</h4>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Laboratuvar</th>
-                  <th>E-posta</th>
-                  <th>Rol</th>
-                  <th>Durum</th>
-                  <th>Son Geçerlilik</th>
-                  <th>İşlem</th>
+                  <th>{t('admin.memberships.col.lab')}</th>
+                  <th>{t('admin.memberships.col.email')}</th>
+                  <th>{t('admin.memberships.col.role')}</th>
+                  <th>{t('admin.memberships.col.status')}</th>
+                  <th>{t('admin.memberships.col.expiresAt')}</th>
+                  <th>{t('admin.memberships.col.action')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -788,7 +834,7 @@ export function AdminSection({
                   <tr key={inv.id}>
                     <td>{inv.labCode}</td>
                     <td>{inv.email}</td>
-                    <td>{ROLE_LABELS[inv.role] ?? inv.role}</td>
+                    <td>{roleLabel(inv.role)}</td>
                     <td>{inv.status}</td>
                     <td>{inv.expiresAt}</td>
                     <td>
@@ -798,11 +844,11 @@ export function AdminSection({
                           className="btn-secondary"
                           onClick={async () => {
                             await revokeAdminInvitationApi(inv.id);
-                            setNotice('Davet iptal edildi.');
+                            setNotice(t('admin.memberships.inviteRevokedNotice'));
                             await loadTabData();
                           }}
                         >
-                          İptal Et
+                          {t('admin.memberships.revokeBtn')}
                         </button>
                       )}
                     </td>
@@ -813,10 +859,10 @@ export function AdminSection({
           </div>
 
           <div>
-            <h4>Üyelik Geçmişi (Değiştirilemez)</h4>
+            <h4>{t('admin.memberships.historyTitle')}</h4>
             {membershipHistory.slice(0, 15).map((h) => (
               <div key={h.id} className="ui-feed-row">
-                {h.createdAt} — <strong>{h.userName}</strong> [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'}) · İşlem: {h.actorName}
+                {h.createdAt} — <strong>{h.userName}</strong> [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'}) · {t('admin.memberships.historyActor', { actor: h.actorName })}
               </div>
             ))}
           </div>
@@ -826,24 +872,24 @@ export function AdminSection({
       {subTab === 'roles' && (
         <div style={{ display: 'grid', gap: '1rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            <label>Rol Seçin:</label>
+            <label>{t('admin.roles.selectLabel')}</label>
             <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
-              {Object.entries(ROLE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              {Object.entries(ROLE_LABEL_KEYS).map(([k, key]) => (
+                <option key={k} value={k}>{t(key)}</option>
               ))}
             </select>
           </div>
           <table className="data-table">
             <thead>
               <tr>
-                <th>Modül</th>
-                <th>Okuma</th>
-                <th>Oluşturma</th>
-                <th>Güncelleme</th>
-                <th>Arşivleme</th>
-                <th>Onaylama</th>
-                <th>Yönetim</th>
-                <th>Dışa Aktarım</th>
+                <th>{t('admin.roles.col.module')}</th>
+                <th>{t('admin.roles.col.read')}</th>
+                <th>{t('admin.roles.col.create')}</th>
+                <th>{t('admin.roles.col.update')}</th>
+                <th>{t('admin.roles.col.archive')}</th>
+                <th>{t('admin.roles.col.approve')}</th>
+                <th>{t('admin.roles.col.manage')}</th>
+                <th>{t('admin.roles.col.export')}</th>
               </tr>
             </thead>
             <tbody>
@@ -870,7 +916,7 @@ export function AdminSection({
                             });
                             await loadTabData();
                           } catch (err) {
-                            setError(err instanceof Error ? err.message : 'İzin güncellenemedi.');
+                            setError(err instanceof Error ? err.message : t('admin.roles.updateError'));
                           }
                         }}
                       />
@@ -892,40 +938,40 @@ export function AdminSection({
                 setError(null);
                 try {
                   await grantAdminProjectAccessApi(projectAccessForm);
-                  setNotice('Proje erişimi tanımlandı.');
+                  setNotice(t('admin.projects.grantedNotice'));
                   await loadTabData();
                 } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Proje erişimi verilemedi.');
+                  setError(err instanceof Error ? err.message : t('admin.projects.grantError'));
                 }
               }}
               className="ui-action-row ui-subtle-panel"
             >
               <select required value={projectAccessForm.projectId} onChange={(e) => setProjectAccessForm({ ...projectAccessForm, projectId: e.target.value })}>
-                <option value="">Proje seçin...</option>
+                <option value="">{t('admin.projects.selectProject')}</option>
                 {projects.map((p) => <option key={p.id} value={p.id}>{p.code} - {p.title}</option>)}
               </select>
               <select required value={projectAccessForm.userId} onChange={(e) => setProjectAccessForm({ ...projectAccessForm, userId: e.target.value })}>
-                <option value="">Kullanıcı seçin...</option>
+                <option value="">{t('admin.memberships.selectUser')}</option>
                 {users.map((u) => <option key={u.id} value={u.id}>{u.fullName}</option>)}
               </select>
               <select value={projectAccessForm.projectRole} onChange={(e) => setProjectAccessForm({ ...projectAccessForm, projectRole: e.target.value as 'project_lead' | 'researcher' | 'analyst' | 'observer' })}>
-                <option value="project_lead">Proje Lideri</option>
-                <option value="researcher">Araştırmacı</option>
-                <option value="analyst">Analist</option>
-                <option value="observer">Gözlemci</option>
+                <option value="project_lead">{t('admin.projectRole.project_lead')}</option>
+                <option value="researcher">{t('admin.projectRole.researcher')}</option>
+                <option value="analyst">{t('admin.projectRole.analyst')}</option>
+                <option value="observer">{t('admin.projectRole.observer')}</option>
               </select>
-              <button type="submit" className="btn-primary">Erişim Ver</button>
+              <button type="submit" className="btn-primary">{t('admin.projects.grantBtn')}</button>
             </form>
           )}
 
           <table className="data-table">
             <thead>
               <tr>
-                <th>Proje</th>
-                <th>Kullanıcı</th>
-                <th>Proje Rolü</th>
-                <th>Atanma Tarihi</th>
-                <th>İşlem</th>
+                <th>{t('admin.projects.col.project')}</th>
+                <th>{t('admin.projects.col.user')}</th>
+                <th>{t('admin.projects.col.projectRole')}</th>
+                <th>{t('admin.projects.col.assignedAt')}</th>
+                <th>{t('admin.projects.col.action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -942,11 +988,11 @@ export function AdminSection({
                         className="btn-secondary"
                         onClick={async () => {
                           await revokeAdminProjectAccessApi({ projectId: pa.projectId, userId: pa.userId });
-                          setNotice('Proje erişimi kaldırıldı.');
+                          setNotice(t('admin.projects.revokedNotice'));
                           await loadTabData();
                         }}
                       >
-                        Erişimi Kaldır
+                        {t('admin.projects.revokeBtn')}
                       </button>
                     )}
                   </td>
@@ -956,7 +1002,7 @@ export function AdminSection({
           </table>
 
           <div>
-            <h4>Proje Erişim Geçmişi ({projectAccessHistory.length})</h4>
+            <h4>{t('admin.projects.historyTitle', { count: projectAccessHistory.length })}</h4>
             {projectAccessHistory.slice(0, 10).map((h) => (
               <div key={h.id} style={{ fontSize: '0.88rem', padding: '0.25rem 0' }}>
                 {h.createdAt} — {h.projectCode} · {h.userName} [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'})
@@ -971,32 +1017,32 @@ export function AdminSection({
           <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
               <input type="checkbox" checked={activeSessionsOnly} onChange={(e) => setActiveSessionsOnly(e.target.checked)} />
-              Sadece aktif oturumlar
+              {t('admin.sessions.activeOnly')}
             </label>
             <button
               type="button"
               className="btn-secondary"
               onClick={async () => {
-                if (!window.confirm('Mevcut oturumunuz dışındaki tüm kendi oturumlarınızı sonlandırmak istiyor musunuz?')) return;
+                if (!window.confirm(t('admin.sessions.confirmRevokeOthers'))) return;
                 const res = await revokeAdminUserSessionsApi(currentUserId, true);
-                setNotice(`${res.revokedCount} diğer oturum sonlandırıldı.`);
+                setNotice(t('admin.sessions.revokedOthersNotice', { count: res.revokedCount }));
                 await loadTabData();
               }}
             >
-              Diğer Oturumlarımı Sonlandır
+              {t('admin.sessions.revokeOthersBtn')}
             </button>
           </div>
 
           <table className="data-table">
             <thead>
               <tr>
-                <th>Kullanıcı</th>
-                <th>Aktif Lab</th>
-                <th>IP</th>
-                <th>Son Etkinlik</th>
-                <th>Bitiş</th>
-                <th>Durum</th>
-                <th>İşlem</th>
+                <th>{t('admin.sessions.col.user')}</th>
+                <th>{t('admin.sessions.col.activeLab')}</th>
+                <th>{t('admin.sessions.col.ip')}</th>
+                <th>{t('admin.sessions.col.lastSeen')}</th>
+                <th>{t('admin.sessions.col.expiresAt')}</th>
+                <th>{t('admin.sessions.col.status')}</th>
+                <th>{t('admin.sessions.col.action')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1014,13 +1060,13 @@ export function AdminSection({
                         type="button"
                         className="btn-secondary"
                         onClick={async () => {
-                          if (!window.confirm('Bu oturumu sonlandırmak istediğinize emin misiniz?')) return;
+                          if (!window.confirm(t('admin.sessions.confirmRevoke'))) return;
                           await revokeAdminSessionApi(s.id);
-                          setNotice('Oturum sonlandırıldı.');
+                          setNotice(t('admin.sessions.revokedNotice'));
                           await loadTabData();
                         }}
                       >
-                        Sonlandır
+                        {t('admin.sessions.revokeBtn')}
                       </button>
                     )}
                   </td>
@@ -1034,33 +1080,33 @@ export function AdminSection({
       {subTab === 'audit' && (
         <div style={{ display: 'grid', gap: '1rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            <input placeholder="Modül / varlık (örn. sample, user)" value={auditEntityFilter} onChange={(e) => setAuditEntityFilter(e.target.value)} />
-            <input placeholder="İşlem türü (örn. admin.)" value={auditEventFilter} onChange={(e) => setAuditEventFilter(e.target.value)} />
-            <button type="button" className="btn-secondary" onClick={() => { setAuditPage(1); void loadTabData(); }}>Filtrele</button>
-            <button type="button" className="btn-secondary" onClick={() => void handleExportAuditCsv()}>CSV Dışa Aktar</button>
+            <input placeholder={t('admin.audit.entityPlaceholder')} value={auditEntityFilter} onChange={(e) => setAuditEntityFilter(e.target.value)} />
+            <input placeholder={t('admin.audit.eventPlaceholder')} value={auditEventFilter} onChange={(e) => setAuditEventFilter(e.target.value)} />
+            <button type="button" className="btn-secondary" onClick={() => { setAuditPage(1); void loadTabData(); }}>{t('admin.action.filter')}</button>
+            <button type="button" className="btn-secondary" onClick={() => void handleExportAuditCsv()}>{t('admin.audit.exportCsvBtn')}</button>
           </div>
 
           <table className="data-table">
             <thead>
               <tr>
-                <th>Zaman</th>
-                <th>Lab</th>
-                <th>Kullanıcı</th>
-                <th>İşlem Türü</th>
-                <th>Modül / Varlık</th>
-                <th>Detay</th>
+                <th>{t('admin.audit.col.time')}</th>
+                <th>{t('admin.audit.col.lab')}</th>
+                <th>{t('admin.audit.col.user')}</th>
+                <th>{t('admin.audit.col.eventType')}</th>
+                <th>{t('admin.audit.col.entityType')}</th>
+                <th>{t('admin.audit.col.detail')}</th>
               </tr>
             </thead>
             <tbody>
               {auditLogs.map((a) => (
                 <tr key={a.id}>
                   <td>{a.createdAt}</td>
-                  <td>{a.labCode ?? 'Platform'}</td>
+                  <td>{a.labCode ?? t('admin.audit.platformScope')}</td>
                   <td>{a.actorName ?? a.actorEmail ?? '—'}</td>
                   <td>{a.eventType}</td>
                   <td>{a.entityType}</td>
                   <td>
-                    <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(a)}>İncele</button>
+                    <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(a)}>{t('admin.audit.inspectBtn')}</button>
                   </td>
                 </tr>
               ))}
@@ -1069,10 +1115,10 @@ export function AdminSection({
 
           {auditTotal > 25 && (
             <div className="pagination-bar">
-              <span>Sayfa {auditPage} (Toplam: {auditTotal})</span>
+              <span>{t('admin.pagination.pageTotal', { page: auditPage, total: auditTotal })}</span>
               <div className="pagination-controls">
-                <button type="button" className="btn-secondary btn-sm" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => p - 1)}>Önceki</button>
-                <button type="button" className="btn-secondary btn-sm" disabled={auditPage * 25 >= auditTotal} onClick={() => setAuditPage((p) => p + 1)}>Sonraki</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={auditPage <= 1} onClick={() => setAuditPage((p) => p - 1)}>{t('admin.pagination.prev')}</button>
+                <button type="button" className="btn-secondary btn-sm" disabled={auditPage * 25 >= auditTotal} onClick={() => setAuditPage((p) => p + 1)}>{t('admin.pagination.next')}</button>
               </div>
             </div>
           )}
@@ -1081,7 +1127,7 @@ export function AdminSection({
             <div className="ui-subcard">
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <strong>{selectedAuditItem.eventType} — {selectedAuditItem.entityType}</strong>
-                <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(null)}>Kapat</button>
+                <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(null)}>{t('admin.action.close')}</button>
               </div>
               <pre style={{ fontSize: '0.82rem', overflowX: 'auto', margin: '0.5rem 0 0' }}>
                 {JSON.stringify(selectedAuditItem.metadata, null, 2)}
@@ -1093,43 +1139,55 @@ export function AdminSection({
 
       {subTab === 'settings' && (
         <div style={{ display: 'grid', gap: '1.25rem' }}>
+          <ComplianceSettingsPanel
+            labId={labId}
+            canManage={Boolean(caps?.canManageLabSettings)}
+          />
+
           <div>
-            <h3>Platform Sistem Ayarları</h3>
+            <h3>{t('admin.settings.platformTitle')}</h3>
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Ayar Anahtarı</th>
-                  <th>Açıklama</th>
-                  <th>Değer</th>
-                  <th>Güvenlik Kritik</th>
-                  <th>İşlem</th>
+                  <th>{t('admin.settings.col.key')}</th>
+                  <th>{t('admin.settings.col.description')}</th>
+                  <th>{t('admin.settings.col.value')}</th>
+                  <th>{t('admin.settings.col.securityCritical')}</th>
+                  <th>{t('admin.settings.col.action')}</th>
                 </tr>
               </thead>
               <tbody>
                 {systemSettings.map((s) => (
                   <tr key={s.settingKey}>
                     <td><code>{s.settingKey}</code></td>
-                    <td>{s.description}</td>
+                    <td>
+                      {locale !== 'tr' && SYSTEM_SETTING_DESC_KEYS[s.settingKey]
+                        ? t(SYSTEM_SETTING_DESC_KEYS[s.settingKey]!)
+                        : s.description}
+                    </td>
                     <td><code>{JSON.stringify(s.settingValue)}</code></td>
-                    <td>{s.isSecurityCritical ? 'Evet' : 'Hayır'}</td>
+                    <td>{s.isSecurityCritical ? t('admin.settings.yes') : t('admin.settings.no')}</td>
                     <td>
                       {caps?.canManageSystemSettings && (
                         <button
                           type="button"
                           className="btn-secondary"
                           onClick={async () => {
-                            const raw = window.prompt(`${s.settingKey} için yeni değer (JSON formatında):`, JSON.stringify(s.settingValue));
+                            const raw = window.prompt(
+                              t('admin.settings.promptNewValue', { key: s.settingKey }),
+                              JSON.stringify(s.settingValue)
+                            );
                             if (raw === null) return;
                             try {
                               await updateAdminSystemSettingApi(s.settingKey, JSON.parse(raw));
-                              setNotice(`${s.settingKey} güncellendi.`);
+                              setNotice(t('admin.settings.updatedNotice', { key: s.settingKey }));
                               await loadTabData();
                             } catch (err) {
-                              setError(err instanceof Error ? err.message : 'Ayar güncellenemedi.');
+                              setError(err instanceof Error ? err.message : t('admin.settings.updateError'));
                             }
                           }}
                         >
-                          Düzenle
+                          {t('admin.action.edit')}
                         </button>
                       )}
                     </td>
@@ -1140,7 +1198,7 @@ export function AdminSection({
           </div>
 
           <div>
-            <h3>Laboratuvar Ayarları</h3>
+            <h3>{t('admin.settings.labTitle')}</h3>
             {caps?.canManageLabSettings && (
               <form
                 onSubmit={async (e) => {
@@ -1159,23 +1217,23 @@ export function AdminSection({
                       description: newLabSetting.description,
                     });
                     setNewLabSetting({ settingKey: '', settingValue: '', valueType: 'string', description: '' });
-                    setNotice('Laboratuvar ayarı kaydedildi.');
+                    setNotice(t('admin.settings.labSavedNotice'));
                     await loadTabData();
                   } catch (err) {
-                    setError(err instanceof Error ? err.message : 'Laboratuvar ayarı kaydedilemedi.');
+                    setError(err instanceof Error ? err.message : t('admin.settings.labSaveError'));
                   }
                 }}
                 style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}
               >
-                <input required placeholder="Ayar anahtarı" value={newLabSetting.settingKey} onChange={(e) => setNewLabSetting({ ...newLabSetting, settingKey: e.target.value })} />
-                <input required placeholder="Değer" value={newLabSetting.settingValue} onChange={(e) => setNewLabSetting({ ...newLabSetting, settingValue: e.target.value })} />
+                <input required placeholder={t('admin.settings.keyPlaceholder')} value={newLabSetting.settingKey} onChange={(e) => setNewLabSetting({ ...newLabSetting, settingKey: e.target.value })} />
+                <input required placeholder={t('admin.settings.valuePlaceholder')} value={newLabSetting.settingValue} onChange={(e) => setNewLabSetting({ ...newLabSetting, settingValue: e.target.value })} />
                 <select value={newLabSetting.valueType} onChange={(e) => setNewLabSetting({ ...newLabSetting, valueType: e.target.value as 'string' | 'number' | 'boolean' | 'json' })}>
-                  <option value="string">Metin</option>
-                  <option value="number">Sayı</option>
-                  <option value="boolean">Mantıksal</option>
+                  <option value="string">{t('admin.settings.typeString')}</option>
+                  <option value="number">{t('admin.settings.typeNumber')}</option>
+                  <option value="boolean">{t('admin.settings.typeBoolean')}</option>
                 </select>
-                <input required placeholder="Açıklama" value={newLabSetting.description} onChange={(e) => setNewLabSetting({ ...newLabSetting, description: e.target.value })} />
-                <button type="submit" className="btn-primary">Lab Ayarı Kaydet</button>
+                <input required placeholder={t('admin.settings.descriptionPlaceholder')} value={newLabSetting.description} onChange={(e) => setNewLabSetting({ ...newLabSetting, description: e.target.value })} />
+                <button type="submit" className="btn-primary">{t('admin.settings.saveLabBtn')}</button>
               </form>
             )}
             {labSettings.map((ls) => (
@@ -1187,6 +1245,23 @@ export function AdminSection({
         </div>
       )}
 
+      {subTab === 'api_tokens' && <ApiTokensAndDocsPanel labId={labId} />}
+      {subTab === 'integrations' && (
+        <IntegrationsPanel
+          labId={labId}
+          canManage={caps?.activeLabRole === 'lab_admin'}
+        />
+      )}
+      {subTab === 'scheduler' && (
+        <ScheduledJobsPanel
+          labId={labId}
+          canManage={
+            caps?.activeLabRole === 'lab_admin' ||
+            caps?.activeLabRole === 'principal_investigator' ||
+            caps?.activeLabRole === 'quality_manager'
+          }
+        />
+      )}
       {subTab === 'ops' && <OpsSection caps={caps} />}
       {subTab === 'modules' && (
         <ModuleManagementPanel

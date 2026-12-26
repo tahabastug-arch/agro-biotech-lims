@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
+import { InstrumentParserDrawer } from './InstrumentParserDrawer.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
 import { Drawer } from './ui/Drawer.js';
+import { useI18n } from '../i18n/index.js';
+import type { trDatasets } from '../i18n/locales/tr/datasets.js';
 import {
   archiveDatasetApi,
   bulkUpsertDatasetMeasurementsApi,
@@ -63,11 +66,13 @@ interface DatasetsSectionProps {
   onCreateAnalysisFromDataset?: (datasetId: string) => void;
 }
 
-const DATASET_STATUS_LABELS: Record<DatasetStatus, string> = {
-  draft: 'Taslak',
-  validated: 'Doğrulandı',
-  finalized: 'Kesinleştirildi',
-  archived: 'Arşivlendi',
+type DatasetTranslationKey = keyof typeof trDatasets;
+
+const DATASET_STATUS_KEYS: Record<DatasetStatus, DatasetTranslationKey> = {
+  draft: 'datasets.status.draft',
+  validated: 'datasets.status.validated',
+  finalized: 'datasets.status.finalized',
+  archived: 'datasets.status.archived',
 };
 
 const DATASET_STATUS_COLORS: Record<DatasetStatus, string> = {
@@ -77,33 +82,30 @@ const DATASET_STATUS_COLORS: Record<DatasetStatus, string> = {
   archived: 'badge-neutral',
 };
 
-const DATA_SOURCE_LABELS: Record<DatasetDataSource, string> = {
-  manual: 'Manuel Giriş',
-  csv_import: 'CSV İçe Aktarma',
-  system_integration: 'Sistem Entegrasyonu',
+const DATA_SOURCE_KEYS: Record<DatasetDataSource, DatasetTranslationKey> = {
+  manual: 'datasets.source.manual',
+  csv_import: 'datasets.source.csv_import',
+  system_integration: 'datasets.source.system_integration',
 };
 
-const DATA_TYPE_LABELS: Record<VariableDataType, string> = {
-  integer: 'Tam Sayı',
-  decimal: 'Ondalıklı',
-  text: 'Metin',
-  boolean: 'Mantıksal (Evet/Hayır)',
-  date: 'Tarih',
-  categorical: 'Kategorik',
+const DATA_TYPE_KEYS: Record<VariableDataType, DatasetTranslationKey> = {
+  integer: 'datasets.dataType.integer',
+  decimal: 'datasets.dataType.decimal',
+  text: 'datasets.dataType.text',
+  boolean: 'datasets.dataType.boolean',
+  date: 'datasets.dataType.date',
+  categorical: 'datasets.dataType.categorical',
 };
 
-function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('tr-TR', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+const DERIVED_OPERATION_KEYS: Record<DerivedOperation, DatasetTranslationKey> = {
+  ratio: 'datasets.derivedOp.ratio',
+  percent: 'datasets.derivedOp.percent',
+  sum: 'datasets.derivedOp.sum',
+  avg: 'datasets.derivedOp.avg',
+  diff: 'datasets.derivedOp.diff',
+  product: 'datasets.derivedOp.product',
+  scale: 'datasets.derivedOp.scale',
+};
 
 function getMeasurementDisplayValue(
   m: DatasetMeasurementItem | undefined,
@@ -130,6 +132,16 @@ export function DatasetsSection({
   onNavigateToAnalysis,
   onCreateAnalysisFromDataset,
 }: DatasetsSectionProps) {
+  const { t, formatDate } = useI18n();
+  const formatDateTime = (iso: string | null | undefined): string =>
+    formatDate(iso, {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
   const canWrite = activeLab.role !== 'viewer';
   const canFinalize =
     activeLab.role === 'lab_admin' ||
@@ -247,6 +259,7 @@ export function DatasetsSection({
 
   // CSV Import Wizard state
   const [showImportModal, setShowImportModal] = useState(false);
+  const [showInstrumentParserDrawer, setShowInstrumentParserDrawer] = useState(false);
   const [importFileName, setImportFileName] = useState('');
   const [importCsvContent, setImportCsvContent] = useState('');
   const [importDelimiter, setImportDelimiter] = useState<',' | ';'>(',');
@@ -278,7 +291,7 @@ export function DatasetsSection({
       setTotal(res.pagination.total);
       setTotalPages(Math.max(1, res.pagination.totalPages));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Veri setleri yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('datasets.error.loadList'));
     } finally {
       setLoading(false);
     }
@@ -292,6 +305,7 @@ export function DatasetsSection({
     sortBy,
     sortDir,
     page,
+    t,
   ]);
 
   useEffect(() => {
@@ -330,12 +344,12 @@ export function DatasetsSection({
         setEditedCells({});
         setCellErrors({});
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Gözlemler yüklenemedi.');
+        setActionError(err instanceof Error ? err.message : t('datasets.error.loadObservations'));
       } finally {
         setObsLoading(false);
       }
     },
-    [obsPage, obsSearch]
+    [obsPage, obsSearch, t]
   );
 
   const openDetail = useCallback(
@@ -352,10 +366,10 @@ export function DatasetsSection({
           .then((aRes) => setDatasetAnalyses(aRes.items))
           .catch(() => setDatasetAnalyses([]));
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'Veri seti detayı yüklenemedi.');
+        setActionError(err instanceof Error ? err.message : t('datasets.error.loadDetail'));
       }
     },
-    [loadObservations]
+    [loadObservations, t]
   );
 
   useEffect(() => {
@@ -423,9 +437,14 @@ export function DatasetsSection({
           await saveEntityFieldValuesApi('dataset', createdDataset.id, createFieldDrafts);
         } catch (fieldErr) {
           const msg =
-            fieldErr instanceof Error ? fieldErr.message : 'Özel alan değerleri kaydedilemedi.';
+            fieldErr instanceof Error
+              ? fieldErr.message
+              : t('datasets.error.customFieldsFallback');
           setActionError(
-            `Veri seti (${createdDataset.code}) oluşturuldu, ancak özel alan değerleri kaydedilemedi: ${msg}. Alanları düzeltip tekrar deneyin; veri seti yeniden oluşturulmayacaktır.`
+            t('datasets.error.createdButCustomFieldsFailed', {
+              code: createdDataset.code,
+              error: msg,
+            })
           );
           return;
         }
@@ -446,7 +465,7 @@ export function DatasetsSection({
       });
       await openDetail(createdDataset.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Veri seti oluşturulamadı.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.createDataset'));
     }
   };
 
@@ -479,10 +498,10 @@ export function DatasetsSection({
         protocolReference: varForm.protocolReference.trim() || null,
       });
       setShowVarModal(false);
-      setActionMessage('Değişken eklendi.');
+      setActionMessage(t('datasets.msg.variableAdded'));
       await openDetail(detailDataset.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Değişken eklenemedi.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.createVariable'));
     }
   };
 
@@ -508,10 +527,14 @@ export function DatasetsSection({
         },
       });
       setShowDerivedModal(false);
-      setActionMessage(`Türetilmiş değişken oluşturuldu (${res.computedCount} gözlem hesaplandı).`);
+      setActionMessage(
+        t('datasets.msg.derivedVariableCreated', { count: res.computedCount })
+      );
       await openDetail(detailDataset.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Türetilmiş değişken oluşturulamadı.');
+      setActionError(
+        err instanceof Error ? err.message : t('datasets.error.createDerivedVariable')
+      );
     }
   };
 
@@ -531,10 +554,10 @@ export function DatasetsSection({
         notes: obsForm.notes.trim() || null,
       });
       setShowObsModal(false);
-      setActionMessage('Gözlem kaydı eklendi.');
+      setActionMessage(t('datasets.msg.observationAdded'));
       await openDetail(detailDataset.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Gözlem eklenemedi.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.createObservation'));
     }
   };
 
@@ -545,23 +568,33 @@ export function DatasetsSection({
     let errMsg = '';
     const trimmed = rawVal.trim();
     if (trimmed === '') {
-      if (variable.isRequired) errMsg = 'Zorunlu alan';
+      if (variable.isRequired) errMsg = t('datasets.cellError.required');
     } else if (variable.dataType === 'integer') {
-      if (!/^-?\d+$/.test(trimmed)) errMsg = 'Tam sayı olmalı';
+      if (!/^-?\d+$/.test(trimmed)) errMsg = t('datasets.cellError.integer');
       else {
         const n = Number(trimmed);
-        if (variable.minValue !== null && n < variable.minValue) errMsg = `Min: ${variable.minValue}`;
-        if (variable.maxValue !== null && n > variable.maxValue) errMsg = `Max: ${variable.maxValue}`;
+        if (variable.minValue !== null && n < variable.minValue) {
+          errMsg = t('datasets.cellError.min', { value: variable.minValue });
+        }
+        if (variable.maxValue !== null && n > variable.maxValue) {
+          errMsg = t('datasets.cellError.max', { value: variable.maxValue });
+        }
       }
     } else if (variable.dataType === 'decimal') {
-      if (!/^-?\d+([.,]\d+)?$/.test(trimmed)) errMsg = 'Sayı olmalı';
+      if (!/^-?\d+([.,]\d+)?$/.test(trimmed)) errMsg = t('datasets.cellError.number');
       else {
         const n = Number(trimmed.replace(',', '.'));
-        if (variable.minValue !== null && n < variable.minValue) errMsg = `Min: ${variable.minValue}`;
-        if (variable.maxValue !== null && n > variable.maxValue) errMsg = `Max: ${variable.maxValue}`;
+        if (variable.minValue !== null && n < variable.minValue) {
+          errMsg = t('datasets.cellError.min', { value: variable.minValue });
+        }
+        if (variable.maxValue !== null && n > variable.maxValue) {
+          errMsg = t('datasets.cellError.max', { value: variable.maxValue });
+        }
       }
     } else if (variable.dataType === 'categorical' && variable.allowedCategories?.length) {
-      if (!variable.allowedCategories.includes(trimmed)) errMsg = 'Geçersiz kategori';
+      if (!variable.allowedCategories.includes(trimmed)) {
+        errMsg = t('datasets.cellError.invalidCategory');
+      }
     }
     setCellErrors((prev) => {
       const next = { ...prev };
@@ -576,7 +609,7 @@ export function DatasetsSection({
     const keys = Object.keys(editedCells);
     if (keys.length === 0) return;
     if (Object.keys(cellErrors).length > 0) {
-      setActionError('Lütfen tablodaki hücre doğrulama hatalarını düzeltin.');
+      setActionError(t('datasets.error.fixCellValidation'));
       return;
     }
     setActionError(null);
@@ -592,10 +625,10 @@ export function DatasetsSection({
         };
       });
       const res = await bulkUpsertDatasetMeasurementsApi(detailDataset.id, entries);
-      setActionMessage(`${res.updatedCount} ölçüm hücresi kaydedildi.`);
+      setActionMessage(t('datasets.msg.measurementsSaved', { count: res.updatedCount }));
       await loadObservations(detailDataset.id, obsPage);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Ölçümler kaydedilemedi.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.saveMeasurements'));
     }
   };
 
@@ -608,7 +641,7 @@ export function DatasetsSection({
       setDetailTab('validation');
       await openDetail(detailDataset.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Doğrulama başarısız.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.validate'));
     }
   };
 
@@ -618,11 +651,11 @@ export function DatasetsSection({
     try {
       const res = await finalizeDatasetApi(detailDataset.id);
       setValidationReport(res.validation);
-      setActionMessage('Veri seti doğrulandı ve kesinleştirildi (salt-okunur).');
+      setActionMessage(t('datasets.msg.finalized'));
       await openDetail(detailDataset.id);
       await loadDatasets();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Kesinleştirme başarısız.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.finalize'));
     }
   };
 
@@ -634,11 +667,13 @@ export function DatasetsSection({
       const res = await createDatasetRevisionApi(detailDataset.id, revisionReason.trim());
       setShowRevisionModal(false);
       setRevisionReason('');
-      setActionMessage(`Yeni revizyon oluşturuldu: ${res.dataset.datasetCode}`);
+      setActionMessage(
+        t('datasets.msg.revisionCreated', { code: res.dataset.datasetCode })
+      );
       await loadDatasets();
       await openDetail(res.dataset.id);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Revizyon oluşturulamadı.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.createRevision'));
     }
   };
 
@@ -647,11 +682,11 @@ export function DatasetsSection({
     setActionError(null);
     try {
       await archiveDatasetApi(detailDataset.id);
-      setActionMessage('Veri seti arşivlendi.');
+      setActionMessage(t('datasets.msg.archived'));
       await openDetail(detailDataset.id);
       await loadDatasets();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Arşivleme başarısız.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.archive'));
     }
   };
 
@@ -691,7 +726,7 @@ export function DatasetsSection({
       });
       setImportMappings(defaultMaps);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'CSV ön izleme başarısız.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.csvPreview'));
     }
   };
 
@@ -708,7 +743,7 @@ export function DatasetsSection({
       });
       setImportPreview(res.preview);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'Ön izleme güncellenemedi.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.csvPreviewUpdate'));
     }
   };
 
@@ -725,11 +760,11 @@ export function DatasetsSection({
       });
       setShowImportModal(false);
       setImportPreview(null);
-      setActionMessage(`${res.importedObservations} gözlem CSV'den içe aktarıldı.`);
+      setActionMessage(t('datasets.msg.csvImported', { count: res.importedObservations }));
       await openDetail(detailDataset.id);
       await loadDatasets();
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'CSV içe aktarma başarısız.');
+      setActionError(err instanceof Error ? err.message : t('datasets.error.csvImport'));
     }
   };
 
@@ -743,10 +778,10 @@ export function DatasetsSection({
       <div className="section-topbar">
         <div>
           <h2 className="section-title">
-            Bilimsel Veri ve Ölçüm Yönetimi
+            {t('datasets.title')}
           </h2>
           <p className="section-desc">
-            Deneysel veri setleri, değişken sözlüğü, gözlem-ölçüm tablosu, CSV içe/dışa aktarma ve revizyon kontrolü
+            {t('datasets.subtitle')}
           </p>
         </div>
         {canWrite && (
@@ -755,7 +790,7 @@ export function DatasetsSection({
             onClick={() => setShowCreateModal(true)}
             className="btn-primary"
           >
-            + Yeni Veri Seti
+            {t('datasets.action.newDataset')}
           </button>
         )}
       </div>
@@ -769,7 +804,7 @@ export function DatasetsSection({
             setSearchQuery(e.target.value);
             setPage(1);
           }}
-          placeholder="Veri seti kodu, ad, açıklama..."
+          placeholder={t('datasets.filter.searchPlaceholder')}
           className="ui-input filter-grid-search"
         />
         <select
@@ -780,7 +815,7 @@ export function DatasetsSection({
           }}
           className="ui-select"
         >
-          <option value="">Tüm Projeler</option>
+          <option value="">{t('datasets.filter.allProjects')}</option>
           {projects.map((p) => (
             <option key={p.id} value={p.id}>
               {p.code} — {p.title}
@@ -795,7 +830,7 @@ export function DatasetsSection({
           }}
           className="ui-select"
         >
-          <option value="">Tüm Deneyler</option>
+          <option value="">{t('datasets.filter.allExperiments')}</option>
           {experiments.map((exp) => (
             <option key={exp.id} value={exp.id}>
               {exp.experimentCode} — {exp.title}
@@ -810,10 +845,12 @@ export function DatasetsSection({
           }}
           className="ui-select"
         >
-          <option value="">Tüm Durumlar</option>
-          {Object.entries(DATASET_STATUS_LABELS).map(([k, label]) => (
+          <option value="">{t('datasets.filter.allStatuses')}</option>
+          {(
+            Object.entries(DATASET_STATUS_KEYS) as Array<[DatasetStatus, DatasetTranslationKey]>
+          ).map(([k, key]) => (
             <option key={k} value={k}>
-              {label}
+              {t(key)}
             </option>
           ))}
         </select>
@@ -825,7 +862,7 @@ export function DatasetsSection({
             setPage(1);
           }}
           className="ui-input"
-          title="Başlangıç tarihi"
+          title={t('datasets.filter.dateFromTitle')}
         />
         <input
           type="date"
@@ -835,7 +872,7 @@ export function DatasetsSection({
             setPage(1);
           }}
           className="ui-input"
-          title="Bitiş tarihi"
+          title={t('datasets.filter.dateToTitle')}
         />
       </div>
 
@@ -857,7 +894,7 @@ export function DatasetsSection({
                   setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
                 }}
               >
-                Kod
+                {t('datasets.table.code')}
               </th>
               <th
                 className="sortable-th"
@@ -866,26 +903,26 @@ export function DatasetsSection({
                   setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'));
                 }}
               >
-                Veri Seti Adı
+                {t('datasets.table.name')}
               </th>
-              <th>Deney / Proje</th>
-              <th>Tür / Kaynak</th>
-              <th>Değişken / Gözlem</th>
-              <th>Durum</th>
-              <th className="text-right">İşlem</th>
+              <th>{t('datasets.table.experimentProject')}</th>
+              <th>{t('datasets.table.typeSource')}</th>
+              <th>{t('datasets.table.variablesObservations')}</th>
+              <th>{t('datasets.table.status')}</th>
+              <th className="text-right">{t('datasets.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading ? (
               <tr>
                 <td colSpan={7} className="text-center text-muted">
-                  Yükleniyor...
+                  {t('datasets.loading')}
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
                 <td colSpan={7} className="text-center text-muted">
-                  Veri seti bulunamadı.
+                  {t('datasets.empty')}
                 </td>
               </tr>
             ) : (
@@ -893,7 +930,9 @@ export function DatasetsSection({
                 <tr key={ds.id}>
                   <td className="mono-code small-text">
                     <strong>{ds.datasetCode}</strong>
-                    <div className="text-muted">Rev. {ds.revisionNumber}</div>
+                    <div className="text-muted">
+                      {t('datasets.revisionShort', { revision: ds.revisionNumber })}
+                    </div>
                   </td>
                   <td>
                     <button
@@ -908,19 +947,22 @@ export function DatasetsSection({
                     </button>
                   </td>
                   <td className="small-text text-muted">
-                    <div>{ds.experimentCode || 'Bağımsız Veri Seti'}</div>
+                    <div>{ds.experimentCode || t('datasets.standalone')}</div>
                     {ds.projectCode && <div className="mono-code">{ds.projectCode}</div>}
                   </td>
                   <td className="small-text text-muted">
                     <div>{ds.datasetType}</div>
-                    <div>{DATA_SOURCE_LABELS[ds.dataSource]}</div>
+                    <div>{t(DATA_SOURCE_KEYS[ds.dataSource])}</div>
                   </td>
                   <td className="small-text">
-                    {ds.variableCount} değişken / {ds.observationCount} gözlem
+                    {t('datasets.table.counts', {
+                      variables: ds.variableCount,
+                      observations: ds.observationCount,
+                    })}
                   </td>
                   <td>
                     <span className={`badge ${DATASET_STATUS_COLORS[ds.status]}`}>
-                      {DATASET_STATUS_LABELS[ds.status]}
+                      {t(DATASET_STATUS_KEYS[ds.status])}
                     </span>
                   </td>
                   <td className="text-right">
@@ -932,7 +974,7 @@ export function DatasetsSection({
                       }}
                       className="btn-secondary btn-sm"
                     >
-                      Aç
+                      {t('datasets.action.open')}
                     </button>
                   </td>
                 </tr>
@@ -945,7 +987,7 @@ export function DatasetsSection({
       {/* Pagination */}
       {total > 0 && totalPages > 1 && (
         <div className="pagination-bar">
-          <span>Toplam {total} veri seti</span>
+          <span>{t('datasets.pagination.total', { total })}</span>
           <div className="pagination-controls">
             <button
               type="button"
@@ -953,10 +995,10 @@ export function DatasetsSection({
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               className="btn-secondary btn-sm"
             >
-              Önceki
+              {t('datasets.pagination.previous')}
             </button>
             <span>
-              Sayfa {page} / {totalPages}
+              {t('datasets.pagination.pageOf', { page, total: totalPages })}
             </span>
             <button
               type="button"
@@ -964,7 +1006,7 @@ export function DatasetsSection({
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               className="btn-secondary btn-sm"
             >
-              Sonraki
+              {t('datasets.pagination.next')}
             </button>
           </div>
         </div>
@@ -978,10 +1020,13 @@ export function DatasetsSection({
               <div>
                 <div className="modal-code-row">
                   <span className="mono-code small-text text-muted">
-                    {detailDataset.datasetCode} (Rev. {detailDataset.revisionNumber})
+                    {t('datasets.detail.codeWithRev', {
+                      code: detailDataset.datasetCode,
+                      revision: detailDataset.revisionNumber,
+                    })}
                   </span>
                   <span className={`badge ${DATASET_STATUS_COLORS[detailDataset.status]}`}>
-                    {DATASET_STATUS_LABELS[detailDataset.status]}
+                    {t(DATASET_STATUS_KEYS[detailDataset.status])}
                   </span>
                 </div>
                 <h3 style={{ margin: '0.25rem 0 0' }}>{detailDataset.title}</h3>
@@ -992,32 +1037,32 @@ export function DatasetsSection({
                   onChange={(e) => setExportDelimiter(e.target.value as ',' | ';')}
                   className="ui-select ui-select-sm"
                   style={{ width: 'auto' }}
-                  title="CSV Sütun Ayırıcı"
+                  title={t('datasets.export.delimiterTitle')}
                 >
-                  <option value=",">Ayırıcı: Virgül (,)</option>
-                  <option value=";">Ayırıcı: Noktalı Virgül (;)</option>
+                  <option value=",">{t('datasets.export.delimiterComma')}</option>
+                  <option value=";">{t('datasets.export.delimiterSemicolon')}</option>
                 </select>
                 <select
                   value={exportDecimalSep}
                   onChange={(e) => setExportDecimalSep(e.target.value as '.' | ',')}
                   className="ui-select ui-select-sm"
                   style={{ width: 'auto' }}
-                  title="Ondalık Ayırıcı"
+                  title={t('datasets.export.decimalTitle')}
                 >
-                  <option value=".">Ondalık: Nokta (.)</option>
-                  <option value=",">Ondalık: Virgül (,)</option>
+                  <option value=".">{t('datasets.export.decimalDot')}</option>
+                  <option value=",">{t('datasets.export.decimalComma')}</option>
                 </select>
                 <a
                   href={getDatasetCsvExportUrl(detailDataset.id, 'csv', exportDelimiter, exportDecimalSep)}
                   className="btn-secondary btn-sm"
                 >
-                  CSV İndir
+                  {t('datasets.action.downloadCsv')}
                 </a>
                 <a
                   href={getDatasetCsvExportUrl(detailDataset.id, 'dictionary', exportDelimiter)}
                   className="btn-secondary btn-sm"
                 >
-                  Veri Sözlüğü İndir
+                  {t('datasets.action.downloadDictionary')}
                 </a>
                 {!isReadOnly && (
                   <>
@@ -1026,14 +1071,22 @@ export function DatasetsSection({
                       onClick={() => setShowImportModal(true)}
                       className="ui-btn-info"
                     >
-                      CSV İçe Aktar
+                      {t('datasets.action.importCsv')}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="dataset-open-parser-btn"
+                      onClick={() => setShowInstrumentParserDrawer(true)}
+                      className="btn-secondary btn-sm"
+                    >
+                      {t('datasets.action.parseInstrument')}
                     </button>
                     <button
                       type="button"
                       onClick={() => void handleValidate()}
                       className="ui-btn-warning"
                     >
-                      Doğrula
+                      {t('datasets.action.validate')}
                     </button>
                     {canFinalize && (
                       <button
@@ -1041,7 +1094,7 @@ export function DatasetsSection({
                         onClick={() => void handleFinalize()}
                         className="btn-primary btn-sm"
                       >
-                        Kesinleştir
+                        {t('datasets.action.finalize')}
                       </button>
                     )}
                   </>
@@ -1053,7 +1106,7 @@ export function DatasetsSection({
                       onClick={() => setShowRevisionModal(true)}
                       className="ui-btn-indigo"
                     >
-                      + Yeni Revizyon Oluştur
+                      {t('datasets.action.createRevision')}
                     </button>
                   )}
                 {canFinalize &&
@@ -1064,7 +1117,7 @@ export function DatasetsSection({
                       onClick={() => void handleArchive()}
                       className="ui-btn-danger-outline"
                     >
-                      Arşivle
+                      {t('datasets.action.archive')}
                     </button>
                   )}
                 <button
@@ -1072,7 +1125,7 @@ export function DatasetsSection({
                   onClick={() => setDetailDataset(null)}
                   className="btn-secondary btn-sm"
                 >
-                  Kapat
+                  {t('datasets.action.close')}
                 </button>
               </div>
             </div>
@@ -1092,12 +1145,24 @@ export function DatasetsSection({
             <div className="ui-tab-strip">
               {(
                 [
-                  ['overview', '1. Genel Bakış'],
-                  ['observations', `2. Gözlemler ve Ölçümler (${detailDataset.observationCount})`],
-                  ['variables', `3. Değişkenler / Veri Sözlüğü (${detailDataset.variables.length})`],
-                  ['validation', '4. Veri Doğrulama'],
-                  ['imports', `5. İçe Aktarma Geçmişi (${detailDataset.importBatches.length})`],
-                  ['revisions', `6. Revizyonlar (${detailDataset.revisions.length})`],
+                  ['overview', t('datasets.tab.overview')],
+                  [
+                    'observations',
+                    t('datasets.tab.observations', { count: detailDataset.observationCount }),
+                  ],
+                  [
+                    'variables',
+                    t('datasets.tab.variables', { count: detailDataset.variables.length }),
+                  ],
+                  ['validation', t('datasets.tab.validation')],
+                  [
+                    'imports',
+                    t('datasets.tab.imports', { count: detailDataset.importBatches.length }),
+                  ],
+                  [
+                    'revisions',
+                    t('datasets.tab.revisions', { count: detailDataset.revisions.length }),
+                  ],
                 ] as const
               ).map(([tabKey, label]) => (
                 <button
@@ -1114,15 +1179,15 @@ export function DatasetsSection({
             {detailTab === 'overview' && (
               <div className="ui-detail-grid-2">
                 <div className="ui-subcard">
-                  <h4>Veri Seti Bilgileri</h4>
-                  <p><span className="text-muted">Tür:</span> {detailDataset.datasetType}</p>
-                  <p><span className="text-muted">Kaynak:</span> {DATA_SOURCE_LABELS[detailDataset.dataSource]}</p>
-                  <p><span className="text-muted">Oluşturan:</span> {detailDataset.createdByName}</p>
-                  <p><span className="text-muted">Oluşturulma:</span> {formatDateTime(detailDataset.createdAt)}</p>
-                  <p><span className="text-muted">Kesinleştiren:</span> {detailDataset.finalizedByName || '—'}</p>
-                  <p><span className="text-muted">Açıklama:</span> {detailDataset.description || '—'}</p>
+                  <h4>{t('datasets.overview.infoTitle')}</h4>
+                  <p><span className="text-muted">{t('datasets.overview.type')}</span> {detailDataset.datasetType}</p>
+                  <p><span className="text-muted">{t('datasets.overview.source')}</span> {t(DATA_SOURCE_KEYS[detailDataset.dataSource])}</p>
+                  <p><span className="text-muted">{t('datasets.overview.createdBy')}</span> {detailDataset.createdByName}</p>
+                  <p><span className="text-muted">{t('datasets.overview.createdAt')}</span> {formatDateTime(detailDataset.createdAt)}</p>
+                  <p><span className="text-muted">{t('datasets.overview.finalizedBy')}</span> {detailDataset.finalizedByName || '—'}</p>
+                  <p><span className="text-muted">{t('datasets.overview.description')}</span> {detailDataset.description || '—'}</p>
                   {detailDataset.revisionReason && (
-                    <p><span className="text-muted">Revizyon Gerekçesi:</span> {detailDataset.revisionReason}</p>
+                    <p><span className="text-muted">{t('datasets.overview.revisionReason')}</span> {detailDataset.revisionReason}</p>
                   )}
                 </div>
                 <div className="ui-detail-span-full">
@@ -1133,10 +1198,10 @@ export function DatasetsSection({
                   />
                 </div>
                 <div className="ui-subcard">
-                  <h4>Bağlantılar</h4>
-                  <p><span className="text-muted">Proje:</span> {detailDataset.projectCode || '—'}</p>
+                  <h4>{t('datasets.overview.linksTitle')}</h4>
+                  <p><span className="text-muted">{t('datasets.overview.project')}</span> {detailDataset.projectCode || '—'}</p>
                   <p>
-                    <span className="text-muted">Deney:</span>{' '}
+                    <span className="text-muted">{t('datasets.overview.experiment')}</span>{' '}
                     {detailDataset.experimentId ? (
                       <button
                         type="button"
@@ -1149,11 +1214,11 @@ export function DatasetsSection({
                         {detailDataset.experimentCode} — {detailDataset.experimentTitle}
                       </button>
                     ) : (
-                      'Bağımsız Veri Seti'
+                      t('datasets.standalone')
                     )}
                   </p>
                   <p>
-                    <span className="text-muted">ELN Kaydı:</span>{' '}
+                    <span className="text-muted">{t('datasets.overview.elnEntry')}</span>{' '}
                     {detailDataset.elnEntryId && detailDataset.experimentId ? (
                       <button
                         type="button"
@@ -1169,11 +1234,11 @@ export function DatasetsSection({
                       detailDataset.elnEntryCode || '—'
                     )}
                   </p>
-                  <p><span className="text-muted">Etiketler:</span> {detailDataset.tags.join(', ') || '—'}</p>
+                  <p><span className="text-muted">{t('datasets.overview.tags')}</span> {detailDataset.tags.join(', ') || '—'}</p>
                   <div className="eln-detail-block">
                     <div className="ui-toolbar-row">
                       <strong>
-                        Veri Özeti & Geçmiş Arşiv Analizleri ({datasetAnalyses.length})
+                        {t('datasets.overview.analysesHeading', { count: datasetAnalyses.length })}
                       </strong>
                       {onCreateAnalysisFromDataset && (
                         <button
@@ -1185,12 +1250,12 @@ export function DatasetsSection({
                             onCreateAnalysisFromDataset(dsId);
                           }}
                         >
-                          Veri Özeti & Tidy Dışa Aktarım
+                          {t('datasets.overview.openDataSummary')}
                         </button>
                       )}
                     </div>
                     {datasetAnalyses.length === 0 ? (
-                      <p className="text-muted small-text">Bu veri setine bağlı geçmiş arşiv analizi yok.</p>
+                      <p className="text-muted small-text">{t('datasets.overview.noArchivedAnalyses')}</p>
                     ) : (
                       <ul className="eln-steps-list">
                         {datasetAnalyses.map((an) => (
@@ -1227,7 +1292,7 @@ export function DatasetsSection({
                       type="text"
                       value={obsSearch}
                       onChange={(e) => setObsSearch(e.target.value)}
-                      placeholder="Gözlem kodu / numune ara..."
+                      placeholder={t('datasets.observations.searchPlaceholder')}
                       className="ui-input ui-input-sm"
                       style={{ width: '220px' }}
                     />
@@ -1236,7 +1301,7 @@ export function DatasetsSection({
                       onClick={() => void loadObservations(detailDataset.id, 1)}
                       className="btn-secondary btn-sm"
                     >
-                      Ara
+                      {t('datasets.action.search')}
                     </button>
                   </div>
                   <div className="ui-action-row">
@@ -1247,7 +1312,7 @@ export function DatasetsSection({
                           onClick={() => setShowObsModal(true)}
                           className="ui-btn-neutral"
                         >
-                          + Gözlem Satırı Ekle
+                          {t('datasets.observations.addRow')}
                         </button>
                         {Object.keys(editedCells).length > 0 && (
                           <button
@@ -1255,7 +1320,9 @@ export function DatasetsSection({
                             onClick={() => void handleBulkSaveCells()}
                             className="btn-primary btn-sm"
                           >
-                            Değişiklikleri Kaydet ({Object.keys(editedCells).length})
+                            {t('datasets.observations.saveChanges', {
+                              count: Object.keys(editedCells).length,
+                            })}
                           </button>
                         )}
                       </>
@@ -1267,14 +1334,18 @@ export function DatasetsSection({
                   <table className="data-table small-text">
                     <thead>
                       <tr>
-                        <th>Gözlem</th>
-                        <th>Grup / Tekerrür</th>
-                        <th>Numune</th>
-                        <th>Cihaz</th>
+                        <th>{t('datasets.observations.col.observation')}</th>
+                        <th>{t('datasets.observations.col.groupReplicate')}</th>
+                        <th>{t('datasets.observations.col.sample')}</th>
+                        <th>{t('datasets.observations.col.equipment')}</th>
                         {detailDataset.variables.map((v) => (
                           <th key={v.id}>
                             {v.name} {v.unit ? `(${v.unit})` : ''}
-                            {v.isDerived && <span className="eln-inline-badge">[T]</span>}
+                            {v.isDerived && (
+                              <span className="eln-inline-badge">
+                                {t('datasets.observations.derivedBadge')}
+                              </span>
+                            )}
                           </th>
                         ))}
                       </tr>
@@ -1283,13 +1354,13 @@ export function DatasetsSection({
                       {obsLoading ? (
                         <tr>
                           <td colSpan={4 + detailDataset.variables.length} className="text-center text-muted">
-                            Yükleniyor...
+                            {t('datasets.loading')}
                           </td>
                         </tr>
                       ) : observations.length === 0 ? (
                         <tr>
                           <td colSpan={4 + detailDataset.variables.length} className="text-center text-muted">
-                            Gözlem kaydı bulunmuyor.
+                            {t('datasets.observations.empty')}
                           </td>
                         </tr>
                       ) : (
@@ -1303,7 +1374,11 @@ export function DatasetsSection({
                             </td>
                             <td>
                               {obs.experimentGroupName || '—'}
-                              {obs.replicateNumber ? ` / T${obs.replicateNumber}` : ''}
+                              {obs.replicateNumber
+                                ? t('datasets.observations.replicateShort', {
+                                    number: obs.replicateNumber,
+                                  })
+                                : ''}
                             </td>
                             <td>
                               {obs.sampleId ? (
@@ -1336,7 +1411,11 @@ export function DatasetsSection({
                                     type="text"
                                     disabled={isReadOnly || v.isDerived}
                                     value={currentVal}
-                                    placeholder={meas?.isMissing ? 'Eksik' : ''}
+                                    placeholder={
+                                      meas?.isMissing
+                                        ? t('datasets.observations.missingPlaceholder')
+                                        : ''
+                                    }
                                     onChange={(e) => handleCellChange(obs.id, v, e.target.value)}
                                     className={`ui-cell-input ${cellErr ? 'ui-cell-input-error' : ''}`}
                                   />
@@ -1354,7 +1433,7 @@ export function DatasetsSection({
                 </div>
 
                 <div className="pagination-bar">
-                  <span>Boş hücre = ölçülmemiş (eksik); sıfır değeri için &quot;0&quot; girin.</span>
+                  <span>{t('datasets.observations.missingHint')}</span>
                   {obsTotalPages > 1 && (
                     <div className="pagination-controls">
                       <button
@@ -1367,10 +1446,10 @@ export function DatasetsSection({
                         }}
                         className="btn-secondary btn-sm"
                       >
-                        Önceki
+                        {t('datasets.pagination.previous')}
                       </button>
                       <span>
-                        Sayfa {obsPage} / {obsTotalPages}
+                        {t('datasets.pagination.pageOf', { page: obsPage, total: obsTotalPages })}
                       </span>
                       <button
                         type="button"
@@ -1382,7 +1461,7 @@ export function DatasetsSection({
                         }}
                         className="btn-secondary btn-sm"
                       >
-                        Sonraki
+                        {t('datasets.pagination.next')}
                       </button>
                     </div>
                   )}
@@ -1399,14 +1478,14 @@ export function DatasetsSection({
                       onClick={() => setShowVarModal(true)}
                       className="btn-primary btn-sm"
                     >
-                      + Değişken Tanımla
+                      {t('datasets.variables.define')}
                     </button>
                     <button
                       type="button"
                       onClick={() => setShowDerivedModal(true)}
                       className="ui-btn-indigo"
                     >
-                      + Türetilmiş Değişken Hesapla
+                      {t('datasets.variables.computeDerived')}
                     </button>
                   </div>
                 )}
@@ -1414,12 +1493,12 @@ export function DatasetsSection({
                   <table className="data-table small-text">
                     <thead>
                       <tr>
-                        <th>Kod</th>
-                        <th>Değişken Adı</th>
-                        <th>Tip / Birim</th>
-                        <th>Aralık / Kategoriler</th>
-                        <th>Zorunlu</th>
-                        <th>Yöntem / Türetme</th>
+                        <th>{t('datasets.table.code')}</th>
+                        <th>{t('datasets.variables.col.name')}</th>
+                        <th>{t('datasets.variables.col.typeUnit')}</th>
+                        <th>{t('datasets.variables.col.rangeCategories')}</th>
+                        <th>{t('datasets.variables.col.required')}</th>
+                        <th>{t('datasets.variables.col.methodDerivation')}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1428,7 +1507,7 @@ export function DatasetsSection({
                           <td className="mono-code">{v.variableCode}</td>
                           <td><strong>{v.name}</strong></td>
                           <td>
-                            {DATA_TYPE_LABELS[v.dataType]} {v.unit ? `(${v.unit})` : ''}
+                            {t(DATA_TYPE_KEYS[v.dataType])} {v.unit ? `(${v.unit})` : ''}
                           </td>
                           <td>
                             {v.allowedCategories?.length
@@ -1437,10 +1516,13 @@ export function DatasetsSection({
                                 ? `${v.minValue ?? '-∞'} .. ${v.maxValue ?? '+∞'}`
                                 : '—'}
                           </td>
-                          <td>{v.isRequired ? 'Evet' : 'Hayır'}</td>
+                          <td>{v.isRequired ? t('datasets.common.yes') : t('datasets.common.no')}</td>
                           <td>
                             {v.isDerived && v.derivationFormula
-                              ? `Türetilmiş (${v.derivationFormula.operation}): ${v.derivationFormula.description}`
+                              ? t('datasets.variables.derivedFormat', {
+                                  operation: v.derivationFormula.operation,
+                                  description: v.derivationFormula.description,
+                                })
                               : v.measurementMethod || '—'}
                           </td>
                         </tr>
@@ -1455,7 +1537,7 @@ export function DatasetsSection({
               <div className="ui-list-stack small-text" style={{ marginTop: '1rem' }}>
                 {!validationReport ? (
                   <p className="text-muted">
-                    Doğrulama raporu oluşturmak için üstteki &quot;Doğrula&quot; düğmesine tıklayın.
+                    {t('datasets.validation.emptyPrompt')}
                   </p>
                 ) : (
                   <>
@@ -1463,27 +1545,44 @@ export function DatasetsSection({
                       className={validationReport.isValid ? 'alert-success' : 'alert-error'}
                     >
                       {validationReport.isValid
-                        ? 'Veri seti doğrulamadan geçti (0 hata).'
-                        : `${validationReport.errorCount} hata ve ${validationReport.warningCount} uyarı bulundu.`}
+                        ? t('datasets.validation.passed')
+                        : t('datasets.validation.failedSummary', {
+                            errors: validationReport.errorCount,
+                            warnings: validationReport.warningCount,
+                          })}
                     </div>
                     {validationReport.errors.length > 0 && (
                       <div className="ui-list-stack">
-                        <h4 className="text-danger">Hatalar ({validationReport.errors.length})</h4>
+                        <h4 className="text-danger">
+                          {t('datasets.validation.errorsHeading', {
+                            count: validationReport.errors.length,
+                          })}
+                        </h4>
                         {validationReport.errors.map((err, idx) => (
                           <div key={idx} className="alert-error">
                             <strong>[{err.code}]</strong> {err.message}
-                            {err.observationCode && ` (Gözlem: ${err.observationCode})`}
+                            {err.observationCode &&
+                              t('datasets.validation.observationRef', {
+                                code: err.observationCode,
+                              })}
                           </div>
                         ))}
                       </div>
                     )}
                     {validationReport.warnings.length > 0 && (
                       <div className="ui-list-stack">
-                        <h4 className="text-warning">Uyarılar ({validationReport.warnings.length})</h4>
+                        <h4 className="text-warning">
+                          {t('datasets.validation.warningsHeading', {
+                            count: validationReport.warnings.length,
+                          })}
+                        </h4>
                         {validationReport.warnings.map((w, idx) => (
                           <div key={idx} className="alert-warning">
                             <strong>[{w.code}]</strong> {w.message}
-                            {w.observationCode && ` (Gözlem: ${w.observationCode})`}
+                            {w.observationCode &&
+                              t('datasets.validation.observationRef', {
+                                code: w.observationCode,
+                              })}
                           </div>
                         ))}
                       </div>
@@ -1496,14 +1595,18 @@ export function DatasetsSection({
             {detailTab === 'imports' && (
               <div className="ui-list-stack small-text" style={{ marginTop: '1rem' }}>
                 {detailDataset.importBatches.length === 0 ? (
-                  <p className="text-muted">CSV içe aktarma geçmişi bulunmuyor.</p>
+                  <p className="text-muted">{t('datasets.imports.empty')}</p>
                 ) : (
                   detailDataset.importBatches.map((b) => (
                     <div key={b.id} className="ui-list-row">
                       <div>
                         <strong>{b.fileName}</strong> — {b.status}
                         <div className="text-muted">
-                          Toplam: {b.totalRows} | Başarılı: {b.successRows} | Hatalı: {b.errorRows}
+                          {t('datasets.imports.rowCounts', {
+                            total: b.totalRows,
+                            success: b.successRows,
+                            errors: b.errorRows,
+                          })}
                         </div>
                       </div>
                       <div className="text-right text-muted">
@@ -1519,7 +1622,7 @@ export function DatasetsSection({
             {detailTab === 'revisions' && (
               <div className="ui-list-stack small-text" style={{ marginTop: '1rem' }}>
                 {detailDataset.revisions.length === 0 ? (
-                  <p className="text-muted">Bu veri seti için henüz revizyon oluşturulmamış.</p>
+                  <p className="text-muted">{t('datasets.revisions.empty')}</p>
                 ) : (
                   detailDataset.revisions.map((r) => (
                     <div key={r.id} className="ui-list-row">
@@ -1529,9 +1632,12 @@ export function DatasetsSection({
                           onClick={() => void openDetail(r.newDatasetId)}
                           className="link-button"
                         >
-                          Revizyon {r.revisionNumber} ({r.newDatasetCode})
+                          {t('datasets.revisions.itemLabel', {
+                            number: r.revisionNumber,
+                            code: r.newDatasetCode,
+                          })}
                         </button>
-                        <div>Gerekçe: {r.reason}</div>
+                        <div>{t('datasets.revisions.reason', { reason: r.reason })}</div>
                       </div>
                       <div className="text-right text-muted">
                         <div>{r.createdByName}</div>
@@ -1552,21 +1658,21 @@ export function DatasetsSection({
           open
           onClose={handleCloseCreateModal}
           size="lg"
-          title="Yeni Bilimsel Veri Seti"
+          title={t('datasets.createModal.title')}
         >
           <form onSubmit={handleCreateDataset} className="drawer-form-stack">
             {actionError && <div className="error-banner" role="alert">{actionError}</div>}
             <div className="ui-form-grid-2">
               <input
                 required
-                placeholder="Veri Seti Kodu (örn. DS-2026-01)"
+                placeholder={t('datasets.createModal.codePlaceholder')}
                 value={createForm.datasetCode}
                 onChange={(e) => setCreateForm({ ...createForm, datasetCode: e.target.value })}
                 className="ui-input"
               />
               <input
                 required
-                placeholder="Tür (örn. morphometric, yield)"
+                placeholder={t('datasets.createModal.typePlaceholder')}
                 value={createForm.datasetType}
                 onChange={(e) => setCreateForm({ ...createForm, datasetType: e.target.value })}
                 className="ui-input"
@@ -1574,7 +1680,7 @@ export function DatasetsSection({
             </div>
             <input
               required
-              placeholder="Veri Seti Başlığı"
+              placeholder={t('datasets.createModal.titlePlaceholder')}
               value={createForm.title}
               onChange={(e) => setCreateForm({ ...createForm, title: e.target.value })}
               className="ui-input"
@@ -1584,7 +1690,7 @@ export function DatasetsSection({
               onChange={(e) => setCreateForm({ ...createForm, projectId: e.target.value })}
               className="ui-select"
             >
-              <option value="">Bağlı Proje (Opsiyonel)</option>
+              <option value="">{t('datasets.createModal.projectOptional')}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.code} — {p.title}
@@ -1596,7 +1702,7 @@ export function DatasetsSection({
               onChange={(e) => setCreateForm({ ...createForm, experimentId: e.target.value })}
               className="ui-select"
             >
-              <option value="">Bağlı Deney (Opsiyonel / Bağımsız)</option>
+              <option value="">{t('datasets.createModal.experimentOptional')}</option>
               {experiments.map((exp) => (
                 <option key={exp.id} value={exp.id}>
                   {exp.experimentCode} — {exp.title}
@@ -1608,7 +1714,7 @@ export function DatasetsSection({
               onChange={(e) => setCreateForm({ ...createForm, elnEntryId: e.target.value })}
               className="ui-select"
             >
-              <option value="">Bağlı ELN Kaydı (Opsiyonel)</option>
+              <option value="">{t('datasets.createModal.elnOptional')}</option>
               {elnEntries.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.entryCode} — {entry.title}
@@ -1617,7 +1723,7 @@ export function DatasetsSection({
             </select>
             <textarea
               rows={2}
-              placeholder="Açıklama"
+              placeholder={t('datasets.createModal.descriptionPlaceholder')}
               value={createForm.description}
               onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
               className="ui-textarea"
@@ -1634,10 +1740,12 @@ export function DatasetsSection({
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={handleCloseCreateModal} className="btn-secondary">
-                İptal
+                {t('datasets.action.cancel')}
               </button>
               <button type="submit" className="btn-primary">
-                {pendingCreatedDataset ? 'Özel Alanları Tekrar Kaydet' : 'Oluştur'}
+                {pendingCreatedDataset
+                  ? t('datasets.createModal.retryCustomFields')
+                  : t('datasets.action.create')}
               </button>
             </div>
           </form>
@@ -1650,21 +1758,21 @@ export function DatasetsSection({
           open
           onClose={() => setShowVarModal(false)}
           size="md"
-          title="Yeni Değişken Tanımla"
+          title={t('datasets.varModal.title')}
           subtitle={`${detailDataset.datasetCode} — ${detailDataset.title}`}
         >
           <form onSubmit={handleCreateVariable} className="drawer-form-stack">
             <div className="ui-form-grid-2">
               <input
                 required
-                placeholder="Kısa Kod (örn. ROOT_LEN)"
+                placeholder={t('datasets.varModal.codePlaceholder')}
                 value={varForm.variableCode}
                 onChange={(e) => setVarForm({ ...varForm, variableCode: e.target.value })}
                 className="ui-input"
               />
               <input
                 required
-                placeholder="Değişken Adı"
+                placeholder={t('datasets.varModal.namePlaceholder')}
                 value={varForm.name}
                 onChange={(e) => setVarForm({ ...varForm, name: e.target.value })}
                 className="ui-input"
@@ -1674,14 +1782,16 @@ export function DatasetsSection({
                 onChange={(e) => setVarForm({ ...varForm, dataType: e.target.value as VariableDataType })}
                 className="ui-select"
               >
-                {Object.entries(DATA_TYPE_LABELS).map(([k, label]) => (
+                {(
+                  Object.entries(DATA_TYPE_KEYS) as Array<[VariableDataType, DatasetTranslationKey]>
+                ).map(([k, key]) => (
                   <option key={k} value={k}>
-                    {label}
+                    {t(key)}
                   </option>
                 ))}
               </select>
               <input
-                placeholder="Ölçü Birimi (örn. cm, g, adet)"
+                placeholder={t('datasets.varModal.unitPlaceholder')}
                 value={varForm.unit}
                 onChange={(e) => setVarForm({ ...varForm, unit: e.target.value })}
                 className="ui-input"
@@ -1691,7 +1801,7 @@ export function DatasetsSection({
                   <input
                     type="number"
                     step="any"
-                    placeholder="Min Değer"
+                    placeholder={t('datasets.varModal.minPlaceholder')}
                     value={varForm.minValue}
                     onChange={(e) => setVarForm({ ...varForm, minValue: e.target.value })}
                     className="ui-input"
@@ -1699,7 +1809,7 @@ export function DatasetsSection({
                   <input
                     type="number"
                     step="any"
-                    placeholder="Max Değer"
+                    placeholder={t('datasets.varModal.maxPlaceholder')}
                     value={varForm.maxValue}
                     onChange={(e) => setVarForm({ ...varForm, maxValue: e.target.value })}
                     className="ui-input"
@@ -1709,7 +1819,7 @@ export function DatasetsSection({
             </div>
             {varForm.dataType === 'categorical' && (
               <input
-                placeholder="İzin verilen değerler (virgülle ayırın)"
+                placeholder={t('datasets.varModal.categoriesPlaceholder')}
                 value={varForm.allowedCategoriesText}
                 onChange={(e) => setVarForm({ ...varForm, allowedCategoriesText: e.target.value })}
                 className="ui-input"
@@ -1721,14 +1831,14 @@ export function DatasetsSection({
                 checked={varForm.isRequired}
                 onChange={(e) => setVarForm({ ...varForm, isRequired: e.target.checked })}
               />
-              Zorunlu Değişken
+              {t('datasets.varModal.isRequired')}
             </label>
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowVarModal(false)} className="btn-secondary">
-                İptal
+                {t('datasets.action.cancel')}
               </button>
               <button type="submit" className="btn-primary">
-                Ekle
+                {t('datasets.action.add')}
               </button>
             </div>
           </form>
@@ -1741,21 +1851,21 @@ export function DatasetsSection({
           open
           onClose={() => setShowDerivedModal(false)}
           size="md"
-          title="Türetilmiş Değişken Oluştur"
+          title={t('datasets.derivedModal.title')}
           subtitle={`${detailDataset.datasetCode} — ${detailDataset.title}`}
         >
           <form onSubmit={handleCreateDerivedVariable} className="drawer-form-stack">
             <div className="ui-form-grid-2">
               <input
                 required
-                placeholder="Değişken Kodu (örn. ROOT_SHOOT_RATIO)"
+                placeholder={t('datasets.derivedModal.codePlaceholder')}
                 value={derivedForm.variableCode}
                 onChange={(e) => setDerivedForm({ ...derivedForm, variableCode: e.target.value })}
                 className="ui-input"
               />
               <input
                 required
-                placeholder="Değişken Adı"
+                placeholder={t('datasets.varModal.namePlaceholder')}
                 value={derivedForm.name}
                 onChange={(e) => setDerivedForm({ ...derivedForm, name: e.target.value })}
                 className="ui-input"
@@ -1765,16 +1875,18 @@ export function DatasetsSection({
                 onChange={(e) => setDerivedForm({ ...derivedForm, operation: e.target.value as DerivedOperation })}
                 className="ui-select"
               >
-                <option value="ratio">Oran (A / B)</option>
-                <option value="percent">Yüzde ((A / B) * 100)</option>
-                <option value="sum">Toplam (A + B + ...)</option>
-                <option value="avg">Ortalama</option>
-                <option value="diff">Fark (A - B)</option>
-                <option value="product">Çarpım</option>
-                <option value="scale">Doğrusal Ölçek (A * çarpan + sabit)</option>
+                {(
+                  Object.entries(DERIVED_OPERATION_KEYS) as Array<
+                    [DerivedOperation, DatasetTranslationKey]
+                  >
+                ).map(([k, key]) => (
+                  <option key={k} value={k}>
+                    {t(key)}
+                  </option>
+                ))}
               </select>
               <input
-                placeholder="Birim (örn. oran, %)"
+                placeholder={t('datasets.derivedModal.unitPlaceholder')}
                 value={derivedForm.unit}
                 onChange={(e) => setDerivedForm({ ...derivedForm, unit: e.target.value })}
                 className="ui-input"
@@ -1782,24 +1894,24 @@ export function DatasetsSection({
             </div>
             <input
               required
-              placeholder="Kaynak Değişken Kodları (virgülle ayırın: ROOT_LEN, SHOOT_LEN)"
+              placeholder={t('datasets.derivedModal.sourcesPlaceholder')}
               value={derivedForm.sourceCodesText}
               onChange={(e) => setDerivedForm({ ...derivedForm, sourceCodesText: e.target.value })}
               className="ui-input"
             />
             <input
               required
-              placeholder="Dönüşüm Açıklaması"
+              placeholder={t('datasets.derivedModal.descriptionPlaceholder')}
               value={derivedForm.description}
               onChange={(e) => setDerivedForm({ ...derivedForm, description: e.target.value })}
               className="ui-input"
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowDerivedModal(false)} className="btn-secondary">
-                İptal
+                {t('datasets.action.cancel')}
               </button>
               <button type="submit" className="ui-btn-indigo">
-                Hesapla ve Oluştur
+                {t('datasets.derivedModal.submit')}
               </button>
             </div>
           </form>
@@ -1812,12 +1924,12 @@ export function DatasetsSection({
           open
           onClose={() => setShowObsModal(false)}
           size="md"
-          title="Yeni Gözlem Kaydı"
+          title={t('datasets.obsModal.title')}
           subtitle={`${detailDataset.datasetCode} — ${detailDataset.title}`}
         >
           <form onSubmit={handleCreateObservation} className="drawer-form-stack">
             <input
-              placeholder="Gözlem Kodu (opsiyonel, örn. OBS-01)"
+              placeholder={t('datasets.obsModal.codePlaceholder')}
               value={obsForm.observationCode}
               onChange={(e) => setObsForm({ ...obsForm, observationCode: e.target.value })}
               className="ui-input"
@@ -1827,7 +1939,7 @@ export function DatasetsSection({
               onChange={(e) => setObsForm({ ...obsForm, experimentId: e.target.value, experimentGroupId: '', experimentReplicateId: '' })}
               className="ui-select"
             >
-              <option value="">Deney (Opsiyonel)</option>
+              <option value="">{t('datasets.obsModal.experimentOptional')}</option>
               {experiments.map((exp) => (
                 <option key={exp.id} value={exp.id}>
                   {exp.experimentCode} — {exp.title}
@@ -1841,7 +1953,7 @@ export function DatasetsSection({
                   onChange={(e) => setObsForm({ ...obsForm, experimentGroupId: e.target.value })}
                   className="ui-select ui-select-sm"
                 >
-                  <option value="">Deney Grubu</option>
+                  <option value="">{t('datasets.obsModal.experimentGroup')}</option>
                   {selectedExpDetail.groups.map((g) => (
                     <option key={g.id} value={g.id}>
                       {g.name}
@@ -1853,10 +1965,10 @@ export function DatasetsSection({
                   onChange={(e) => setObsForm({ ...obsForm, experimentReplicateId: e.target.value })}
                   className="ui-select ui-select-sm"
                 >
-                  <option value="">Tekerrür</option>
+                  <option value="">{t('datasets.obsModal.replicate')}</option>
                   {selectedExpDetail.replicates.map((r) => (
                     <option key={r.id} value={r.id}>
-                      Tekerrür #{r.replicateNumber}
+                      {t('datasets.obsModal.replicateOption', { number: r.replicateNumber })}
                     </option>
                   ))}
                 </select>
@@ -1867,7 +1979,7 @@ export function DatasetsSection({
               onChange={(e) => setObsForm({ ...obsForm, sampleId: e.target.value })}
               className="ui-select"
             >
-              <option value="">Numune (Opsiyonel)</option>
+              <option value="">{t('datasets.obsModal.sampleOptional')}</option>
               {samples.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.sampleCode} — {s.name}
@@ -1879,7 +1991,7 @@ export function DatasetsSection({
               onChange={(e) => setObsForm({ ...obsForm, equipmentUsageLogId: e.target.value })}
               className="ui-select"
             >
-              <option value="">Cihaz Kullanım Kaydı (Opsiyonel)</option>
+              <option value="">{t('datasets.obsModal.equipmentLogOptional')}</option>
               {equipmentLogs.map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.equipmentCode} — {u.purpose}
@@ -1888,10 +2000,10 @@ export function DatasetsSection({
             </select>
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowObsModal(false)} className="btn-secondary">
-                İptal
+                {t('datasets.action.cancel')}
               </button>
               <button type="submit" className="btn-primary">
-                Ekle
+                {t('datasets.action.add')}
               </button>
             </div>
           </form>
@@ -1904,27 +2016,30 @@ export function DatasetsSection({
           open
           onClose={() => setShowRevisionModal(false)}
           size="md"
-          title="Yeni Revizyon Oluştur"
-          subtitle={`${detailDataset.datasetCode} (Rev. ${detailDataset.revisionNumber})`}
+          title={t('datasets.revisionModal.title')}
+          subtitle={t('datasets.detail.codeWithRev', {
+            code: detailDataset.datasetCode,
+            revision: detailDataset.revisionNumber,
+          })}
         >
           <form onSubmit={handleCreateRevision} className="drawer-form-stack">
             <p className="small-text text-muted">
-              Mevcut kesinleştirilmiş veri seti salt-okunur olarak korunacak ve taslak durumunda yeni bir revizyon oluşturulacaktır.
+              {t('datasets.revisionModal.description')}
             </p>
             <textarea
               required
               rows={3}
-              placeholder="Revizyon gerekçesi"
+              placeholder={t('datasets.revisionModal.reasonPlaceholder')}
               value={revisionReason}
               onChange={(e) => setRevisionReason(e.target.value)}
               className="ui-textarea"
             />
             <div className="ui-action-row-end">
               <button type="button" onClick={() => setShowRevisionModal(false)} className="btn-secondary">
-                İptal
+                {t('datasets.action.cancel')}
               </button>
               <button type="submit" className="ui-btn-indigo">
-                Revizyon Oluştur
+                {t('datasets.revisionModal.submit')}
               </button>
             </div>
           </form>
@@ -1937,7 +2052,7 @@ export function DatasetsSection({
           open
           onClose={() => setShowImportModal(false)}
           size="lg"
-          title={`CSV Veri İçe Aktarma — ${detailDataset.datasetCode}`}
+          title={t('datasets.importModal.title', { code: detailDataset.datasetCode })}
         >
           <div className="drawer-form-stack">
             <input
@@ -1953,27 +2068,27 @@ export function DatasetsSection({
               <div className="ui-list-stack small-text">
                 <div className="ui-list-row" style={{ background: 'var(--bg-subtle)' }}>
                   <label>
-                    Sütun Ayırıcı:
+                    {t('datasets.importModal.delimiterLabel')}
                     <select
                       value={importDelimiter}
                       onChange={(e) => setImportDelimiter(e.target.value as ',' | ';')}
                       className="ui-select ui-select-sm"
                       style={{ width: 'auto', marginLeft: '0.4rem' }}
                     >
-                      <option value=",">Virgül (,)</option>
-                      <option value=";">Noktalı Virgül (;)</option>
+                      <option value=",">{t('datasets.importModal.comma')}</option>
+                      <option value=";">{t('datasets.importModal.semicolon')}</option>
                     </select>
                   </label>
                   <label>
-                    Ondalık Ayırıcı:
+                    {t('datasets.importModal.decimalLabel')}
                     <select
                       value={importDecimalSep}
                       onChange={(e) => setImportDecimalSep(e.target.value as '.' | ',')}
                       className="ui-select ui-select-sm"
                       style={{ width: 'auto', marginLeft: '0.4rem' }}
                     >
-                      <option value=".">Nokta (.)</option>
-                      <option value=",">Virgül (,)</option>
+                      <option value=".">{t('datasets.importModal.period')}</option>
+                      <option value=",">{t('datasets.importModal.comma')}</option>
                     </select>
                   </label>
                   <button
@@ -1981,12 +2096,12 @@ export function DatasetsSection({
                     onClick={() => void handleRePreviewImport()}
                     className="btn-secondary btn-sm"
                   >
-                    Ön İzlemeyi Güncelle
+                    {t('datasets.importModal.refreshPreview')}
                   </button>
                 </div>
 
                 <div className="ui-list-stack">
-                  <strong>Sütun Eşleştirme</strong>
+                  <strong>{t('datasets.importModal.columnMapping')}</strong>
                   {importMappings.map((m, idx) => (
                     <div key={m.csvColumn} className="ui-action-row">
                       <span className="mono-code" style={{ width: '160px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -2013,14 +2128,23 @@ export function DatasetsSection({
                         className="ui-select ui-select-sm"
                         style={{ width: 'auto' }}
                       >
-                        <option value="ignore">Yoksay</option>
-                        <option value="observationCode">Gözlem Kodu</option>
-                        <option value="sampleCode">Numune Kodu</option>
-                        <option value="observedAt">Gözlem Tarihi</option>
-                        <option value="notes">Notlar</option>
+                        <option value="ignore">{t('datasets.importModal.map.ignore')}</option>
+                        <option value="observationCode">
+                          {t('datasets.importModal.map.observationCode')}
+                        </option>
+                        <option value="sampleCode">
+                          {t('datasets.importModal.map.sampleCode')}
+                        </option>
+                        <option value="observedAt">
+                          {t('datasets.importModal.map.observedAt')}
+                        </option>
+                        <option value="notes">{t('datasets.importModal.map.notes')}</option>
                         {detailDataset.variables.map((v) => (
                           <option key={v.id} value={`var:${v.id}`}>
-                            Değişken: {v.name} ({v.variableCode})
+                            {t('datasets.importModal.map.variable', {
+                              name: v.name,
+                              code: v.variableCode,
+                            })}
                           </option>
                         ))}
                       </select>
@@ -2030,8 +2154,10 @@ export function DatasetsSection({
 
                 <div className="ui-list-row">
                   <span>
-                    Toplam Satır: <strong>{importPreview.totalRows}</strong> | Geçerli:{' '}
-                    <strong className="text-success">{importPreview.validRows}</strong> | Hatalı:{' '}
+                    {t('datasets.importModal.totalRows')} <strong>{importPreview.totalRows}</strong> |{' '}
+                    {t('datasets.importModal.validRows')}{' '}
+                    <strong className="text-success">{importPreview.validRows}</strong> |{' '}
+                    {t('datasets.importModal.errorRows')}{' '}
                     <strong className="text-danger">{importPreview.errorRows}</strong>
                   </span>
                 </div>
@@ -2040,7 +2166,11 @@ export function DatasetsSection({
                   <div className="alert-error" style={{ maxHeight: '160px', overflowY: 'auto' }}>
                     {importPreview.errors.map((err, i) => (
                       <div key={i}>
-                        Satır {err.rowNumber} ({err.columnName}): {err.errorMessage}
+                        {t('datasets.importModal.rowError', {
+                          row: err.rowNumber,
+                          column: err.columnName ?? '—',
+                          message: err.errorMessage,
+                        })}
                       </div>
                     ))}
                   </div>
@@ -2053,13 +2183,33 @@ export function DatasetsSection({
                     onClick={() => void handleCommitImport()}
                     className="btn-primary"
                   >
-                    İçe Aktarmayı Onayla ve Kaydet
+                    {t('datasets.importModal.commit')}
                   </button>
                 </div>
               </div>
             )}
           </div>
         </Drawer>
+      )}
+
+      {detailDataset && (
+        <InstrumentParserDrawer
+          open={showInstrumentParserDrawer}
+          onClose={() => setShowInstrumentParserDrawer(false)}
+          targetType="dataset"
+          targetId={detailDataset.id}
+          targetLabel={t('datasets.parser.targetLabel', {
+            code: detailDataset.datasetCode,
+            title: detailDataset.title,
+          })}
+          onImported={async (res) => {
+            setActionMessage(
+              t('datasets.msg.instrumentImported', { count: res.importedRowCount })
+            );
+            await openDetail(detailDataset.id);
+            await loadDatasets();
+          }}
+        />
       )}
     </div>
   );

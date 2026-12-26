@@ -1,28 +1,24 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { formatScientificText } from '../utils/formatScientificText.js';
 import {
   fetchSetupStatus,
   initializeFirstRunSetup,
 } from '../api/client.js';
+import { useI18n } from '../i18n/index.js';
 import type {
   AuthSessionPayload,
   InitialSetupResponse,
   SetupDisciplineOption,
   SetupStatusResponse,
 } from '../types/api.js';
+import { LanguageSwitcher } from './ui/LanguageSwitcher.js';
 
 interface FirstRunSetupWizardProps {
   initialStatus: SetupStatusResponse;
   onComplete: (session: AuthSessionPayload) => void;
 }
 
-type WizardStep =
-  | 1 // Hoş Geldiniz
-  | 2 // Sistem Hazırlığı
-  | 3 // Laboratuvar Bilgileri
-  | 4 // Yönetici Hesabı
-  | 5 // Kurulum Özeti
-  | 6; // Kurulumun Tamamlanması
+type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 const DRAFT_STORAGE_KEY = 'agro_lims_setup_wizard_draft_v1';
 
@@ -33,33 +29,6 @@ const DISALLOWED_WEAK_PASSWORDS = new Set([
   'changeme1234',
   '123456789012',
 ]);
-
-const FALLBACK_DISCIPLINES: SetupDisciplineOption[] = [
-  {
-    disciplineKey: 'plant_biotech',
-    displayName: 'Bitki Biyoteknolojisi',
-    category: 'biotechnology',
-    description: 'Bitki genetik kaynakları ve biyoteknoloji araştırmaları',
-  },
-  {
-    disciplineKey: 'plant_tissue_culture',
-    displayName: 'Bitki Doku Kültürü',
-    category: 'biotechnology',
-    description: 'in vitro kültür, eksplant, rejenerasyon ve sentetik tohum',
-  },
-  {
-    disciplineKey: 'molecular_biology',
-    displayName: 'Moleküler Biyoloji ve Genetik',
-    category: 'biology',
-    description: 'PCR, qPCR, sekanslama ve genetik analizler',
-  },
-  {
-    disciplineKey: 'analytical_chemistry',
-    displayName: 'Analitik Kimya',
-    category: 'chemistry',
-    description: 'HPLC, GC-MS, ICP-OES ve kromatografi analizleri',
-  },
-];
 
 interface WizardDraftState {
   step: WizardStep;
@@ -87,6 +56,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
   initialStatus,
   onComplete,
 }) => {
+  const { t } = useI18n();
   const savedDraft = loadSavedDraft();
 
   const [status, setStatus] = useState<SetupStatusResponse>(initialStatus);
@@ -108,7 +78,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
   const [adminFullName, setAdminFullName] = useState(savedDraft?.adminFullName ?? '');
   const [adminEmail, setAdminEmail] = useState(savedDraft?.adminEmail ?? '');
   const [adminTitle, setAdminTitle] = useState(
-    savedDraft?.adminTitle ?? 'Laboratuvar Sorumlusu ve Baş Araştırmacı'
+    savedDraft?.adminTitle ?? t('setup.adminTitleDefault')
   );
   const [adminPassword, setAdminPassword] = useState('');
   const [adminPasswordConfirm, setAdminPasswordConfirm] = useState('');
@@ -149,8 +119,38 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
     adminTitle,
   ]);
 
+  const fallbackDisciplines = useMemo<SetupDisciplineOption[]>(
+    () => [
+      {
+        disciplineKey: 'plant_biotech',
+        displayName: t('setup.disc.plant_biotech.name'),
+        category: 'biotechnology',
+        description: t('setup.disc.plant_biotech.desc'),
+      },
+      {
+        disciplineKey: 'plant_tissue_culture',
+        displayName: t('setup.disc.plant_tissue_culture.name'),
+        category: 'biotechnology',
+        description: t('setup.disc.plant_tissue_culture.desc'),
+      },
+      {
+        disciplineKey: 'molecular_biology',
+        displayName: t('setup.disc.molecular_biology.name'),
+        category: 'biology',
+        description: t('setup.disc.molecular_biology.desc'),
+      },
+      {
+        disciplineKey: 'analytical_chemistry',
+        displayName: t('setup.disc.analytical_chemistry.name'),
+        category: 'chemistry',
+        description: t('setup.disc.analytical_chemistry.desc'),
+      },
+    ],
+    [t]
+  );
+
   const availableDisciplines =
-    status.availableDisciplines.length > 0 ? status.availableDisciplines : FALLBACK_DISCIPLINES;
+    status.availableDisciplines.length > 0 ? status.availableDisciplines : fallbackDisciplines;
 
   const isCoreSystemReady =
     status.systemReady.databaseConnected &&
@@ -165,7 +165,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
       setStatus(fresh);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Sistem hazırlık durumu kontrol edilemedi.'
+        err instanceof Error ? err.message : t('setup.errReadiness')
       );
     } finally {
       setRefreshingStatus(false);
@@ -185,18 +185,16 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
   const validateStep3 = (): boolean => {
     setErrorMessage(null);
     if (labName.trim().length < 2) {
-      setErrorMessage('Lütfen en az 2 karakterden oluşan bir laboratuvar adı giriniz.');
+      setErrorMessage(t('setup.errLabName'));
       return false;
     }
     const cleanCode = labCode.trim().toUpperCase();
     if (!/^[A-Z0-9_-]{2,32}$/.test(cleanCode)) {
-      setErrorMessage(
-        'Laboratuvar kodu 2-32 karakter olmalı ve yalnızca harf, rakam, tire (-) veya alt çizgi (_) içermelidir.'
-      );
+      setErrorMessage(t('setup.errLabCode'));
       return false;
     }
     if (labDepartment.trim().length < 2) {
-      setErrorMessage('Lütfen bağlı olunan bölüm veya birim adını giriniz.');
+      setErrorMessage(t('setup.errLabDept'));
       return false;
     }
     setLabCode(cleanCode);
@@ -206,23 +204,23 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
   const validateStep4 = (): boolean => {
     setErrorMessage(null);
     if (adminFullName.trim().length < 2) {
-      setErrorMessage('Yönetici adı ve soyadı en az 2 karakter olmalıdır.');
+      setErrorMessage(t('setup.errAdminName'));
       return false;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail.trim())) {
-      setErrorMessage('Lütfen geçerli bir kurumsal e-posta adresi giriniz.');
+      setErrorMessage(t('setup.errAdminEmail'));
       return false;
     }
     if (adminPassword.length < 12) {
-      setErrorMessage('Yönetici parolası güvenlik politikası gereği en az 12 karakter olmalıdır.');
+      setErrorMessage(t('setup.errAdminPasswordLength'));
       return false;
     }
     if (DISALLOWED_WEAK_PASSWORDS.has(adminPassword.toLowerCase())) {
-      setErrorMessage('Lütfen bilinen örnek veya zayıf bir parola yerine özgün bir parola belirleyiniz.');
+      setErrorMessage(t('setup.errAdminPasswordWeak'));
       return false;
     }
     if (adminPassword !== adminPasswordConfirm) {
-      setErrorMessage('Girilen parolalar birbiriyle eşleşmiyor.');
+      setErrorMessage(t('setup.errAdminPasswordMismatch'));
       return false;
     }
     return true;
@@ -241,7 +239,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
         disciplineKeys,
         adminFullName: adminFullName.trim(),
         adminEmail: adminEmail.trim().toLowerCase(),
-        adminTitle: adminTitle.trim() || 'Laboratuvar ve Platform Yöneticisi',
+        adminTitle: adminTitle.trim() || t('setup.adminTitleFallback'),
         adminPassword,
       });
       try {
@@ -253,7 +251,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
       setStep(6);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'İlk kurulum tamamlanırken bir hata oluştu.'
+        err instanceof Error ? err.message : t('setup.errSubmit')
       );
     } finally {
       setSubmitting(false);
@@ -261,26 +259,26 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
   };
 
   const stepLabels: Array<{ num: WizardStep; title: string }> = [
-    { num: 1, title: '1. Hoş Geldiniz' },
-    { num: 2, title: '2. Sistem Hazırlığı' },
-    { num: 3, title: '3. Laboratuvar Bilgileri' },
-    { num: 4, title: '4. Yönetici Hesabı' },
-    { num: 5, title: '5. Kurulum Özeti' },
-    { num: 6, title: '6. Tamamlandı' },
+    { num: 1, title: t('setup.step1') },
+    { num: 2, title: t('setup.step2') },
+    { num: 3, title: t('setup.step3') },
+    { num: 4, title: t('setup.step4') },
+    { num: 5, title: t('setup.step5') },
+    { num: 6, title: t('setup.step6') },
   ];
 
   return (
     <div className="login-page" data-testid="first-run-setup-wizard">
       <div className="login-card wizard-card">
         <div className="login-header">
-          <div className="brand-badge">AGRO-BIOTECH LIMS • İLK KURULUM SİHİRBAZI</div>
-          <h1>Bağımsız Laboratuvar İlk Yapılandırması</h1>
-          <p className="subtitle">
-            Bu bilgisayardaki yerel veritabanı ve bilimsel veri altyapısını laboratuvarınız için
-            güvenli biçimde yapılandırın.
-          </p>
+          <div className="wizard-topbar-row">
+            <div className="brand-badge">{t('setup.badge')}</div>
+            <LanguageSwitcher compact testId="setup-lang-switcher" />
+          </div>
+          <h1>{t('setup.title')}</h1>
+          <p className="subtitle">{t('setup.subtitle')}</p>
 
-          <div className="wizard-steps-bar" aria-label="Kurulum Adımları">
+          <div className="wizard-steps-bar" aria-label={t('setup.stepsAriaLabel')}>
             {stepLabels.map((item) => {
               const isActive = step === item.num;
               const isDone = step > item.num;
@@ -305,27 +303,17 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
         {step === 1 && (
           <div className="section-stack" data-testid="wizard-step-1">
             <div className="ui-subtle-panel ui-card-stack">
-              <h3 className="ui-card-title">
-                Hoş Geldiniz — Çevrimdışı Çalışabilen Laboratuvar Bilgi Yönetim Sistemi
-              </h3>
-              <p className="wizard-body-text">
-                Agro-Biotech LIMS masaüstü sürümü; harici bir sunucu, Docker veya internet bağlantısı
-                gerektirmeden tüm araştırma, numune, deney, ELN, kalite, veri özeti ve dışa aktarım
-                süreçlerinizi bu bilgisayarda yerel olarak yönetir.
-              </p>
+              <h3 className="ui-card-title">{t('setup.step1Title')}</h3>
+              <p className="wizard-body-text">{t('setup.step1Body')}</p>
               <ul className="wizard-feature-list">
                 <li>
-                  <strong>Tam Veri İzolasyonu:</strong> Tüm verileriniz PostgreSQL 16 satır düzeyi
-                  güvenlik (RLS) politikaları ile korunur.
+                  <strong>{t('setup.feature1Title')}</strong> {t('setup.feature1Body')}
                 </li>
                 <li>
-                  <strong>Veri Özeti &amp; Tidy Dışa Aktarım:</strong> Tanımlayıcı özetler, tolerans
-                  kontrol grafikleri ve R / SPSS / GraphPad / Python uyumlu uzun format dışa aktarım
-                  yerel olarak üretilir.
+                  <strong>{t('setup.feature2Title')}</strong> {t('setup.feature2Body')}
                 </li>
                 <li>
-                  <strong>Tutarlı Yedekleme:</strong> Veritabanı ve ekli dosyalarınız tek tıkla
-                  SHA-256 doğrulamalı tam yedek paketleri halinde saklanır.
+                  <strong>{t('setup.feature3Title')}</strong> {t('setup.feature3Body')}
                 </li>
               </ul>
             </div>
@@ -339,7 +327,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                   setStep(2);
                 }}
               >
-                Kuruluma Başla →
+                {t('setup.startBtn')}
               </button>
             </div>
           </div>
@@ -348,14 +336,14 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
         {step === 2 && (
           <div className="section-stack" data-testid="wizard-step-2">
             <div className="ui-toolbar-row">
-              <h3 className="ui-card-title">Yerel Sistem Bileşenleri Hazırlık Kontrolü</h3>
+              <h3 className="ui-card-title">{t('setup.step2Title')}</h3>
               <button
                 type="button"
                 className="btn-secondary"
                 disabled={refreshingStatus}
                 onClick={handleRefreshReadiness}
               >
-                {refreshingStatus ? 'Kontrol Ediliyor...' : 'Durumu Yenile'}
+                {refreshingStatus ? t('setup.refreshingBtn') : t('setup.refreshBtn')}
               </button>
             </div>
 
@@ -364,13 +352,11 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className={`wizard-check-row ${status.systemReady.databaseConnected ? 'ok' : 'fail'}`}
               >
                 <div>
-                  <strong>Yerel PostgreSQL 16 Veritabanı</strong>
-                  <div className="small-text muted-text">
-                    Uygulama veri dizininde izole yerel veritabanı motoru
-                  </div>
+                  <strong>{t('setup.checkDbTitle')}</strong>
+                  <div className="small-text muted-text">{t('setup.checkDbDesc')}</div>
                 </div>
                 <span className={status.systemReady.databaseConnected ? 'text-success' : 'text-danger'}>
-                  {status.systemReady.databaseConnected ? 'Hazır' : 'Bağlantı Yok'}
+                  {status.systemReady.databaseConnected ? t('setup.checkReady') : t('setup.checkDisconnected')}
                 </span>
               </div>
 
@@ -378,14 +364,16 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className={`wizard-check-row ${status.systemReady.migrationsAppliedCount > 0 ? 'ok' : 'fail'}`}
               >
                 <div>
-                  <strong>Veritabanı Şeması ve RLS Güvenlik Politikaları</strong>
+                  <strong>{t('setup.checkSchemaTitle')}</strong>
                   <div className="small-text muted-text">
-                    Uygulanan şema adımı: <span className="tabular-nums">{status.systemReady.migrationsAppliedCount}</span> (Son sürüm:{' '}
+                    {t('setup.checkSchemaApplied')}{' '}
+                    <span className="tabular-nums">{status.systemReady.migrationsAppliedCount}</span>{' '}
+                    {t('setup.checkSchemaLatest')}{' '}
                     <code className="mono-code">{status.systemReady.latestMigrationVersion ?? '—'}</code>)
                   </div>
                 </div>
                 <span className={status.systemReady.migrationsAppliedCount > 0 ? 'text-success' : 'text-danger'}>
-                  {status.systemReady.migrationsAppliedCount > 0 ? 'Doğrulandı' : 'Eksik'}
+                  {status.systemReady.migrationsAppliedCount > 0 ? t('setup.checkVerified') : t('setup.checkMissing')}
                 </span>
               </div>
 
@@ -393,13 +381,11 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className={`wizard-check-row ${status.systemReady.storageWritable ? 'ok' : 'fail'}`}
               >
                 <div>
-                  <strong>Yerel Dosya Depolama Alanı</strong>
-                  <div className="small-text muted-text">
-                    Numune, protokol, rapor ve kromatogram ekleri için yazılabilir yerel depo
-                  </div>
+                  <strong>{t('setup.checkStorageTitle')}</strong>
+                  <div className="small-text muted-text">{t('setup.checkStorageDesc')}</div>
                 </div>
                 <span className={status.systemReady.storageWritable ? 'text-success' : 'text-danger'}>
-                  {status.systemReady.storageWritable ? 'Yazılabilir' : 'Salt Okunur / Hata'}
+                  {status.systemReady.storageWritable ? t('setup.checkWritable') : t('setup.checkReadonlyError')}
                 </span>
               </div>
 
@@ -407,13 +393,11 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className={`wizard-check-row ${status.systemReady.backupToolsAvailable ? 'ok' : 'warn'}`}
               >
                 <div>
-                  <strong>Fiziksel Yedekleme Araçları (pg_dump / pg_restore)</strong>
-                  <div className="small-text muted-text">
-                    Tam veritabanı ve dosya yedeği alma / geri yükleme altyapısı
-                  </div>
+                  <strong>{t('setup.checkBackupTitle')}</strong>
+                  <div className="small-text muted-text">{t('setup.checkBackupDesc')}</div>
                 </div>
                 <span className={status.systemReady.backupToolsAvailable ? 'text-success' : 'text-warning'}>
-                  {status.systemReady.backupToolsAvailable ? 'Hazır' : 'Bulunamadı'}
+                  {status.systemReady.backupToolsAvailable ? t('setup.checkReady') : t('setup.checkNotFound')}
                 </span>
               </div>
             </div>
@@ -424,7 +408,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className="btn-secondary"
                 onClick={() => setStep(1)}
               >
-                ← Geri
+                {t('common.back')}
               </button>
               <button
                 type="button"
@@ -435,7 +419,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                   setStep(3);
                 }}
               >
-                Laboratuvar Bilgilerine Geç →
+                {t('setup.nextLabBtn')}
               </button>
             </div>
           </div>
@@ -443,10 +427,10 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
 
         {step === 3 && (
           <div className="section-stack" data-testid="wizard-step-3">
-            <h3 className="ui-card-title">Laboratuvar Kimlik ve Disiplin Yapılandırması</h3>
+            <h3 className="ui-card-title">{t('setup.step3Title')}</h3>
 
             <div className="form-group">
-              <label htmlFor="setup-lab-name">Laboratuvar Adı *</label>
+              <label htmlFor="setup-lab-name">{t('setup.labNameLabel')}</label>
               <input
                 id="setup-lab-name"
                 type="text"
@@ -466,49 +450,49 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                     }
                   }
                 }}
-                placeholder="Örn: Merkez Tarımsal Biyoteknoloji ve Analiz Laboratuvarı"
+                placeholder={t('setup.labNamePlaceholder')}
               />
             </div>
 
             <div className="ui-form-grid-2">
               <div className="form-group">
-                <label htmlFor="setup-lab-code">Laboratuvar Kodu *</label>
+                <label htmlFor="setup-lab-code">{t('setup.labCodeLabel')}</label>
                 <input
                   id="setup-lab-code"
                   type="text"
                   required
                   value={labCode}
                   onChange={(e) => setLabCode(e.target.value.toUpperCase())}
-                  placeholder="Örn: AGRO-LAB-01"
+                  placeholder={t('setup.labCodePlaceholder')}
                 />
               </div>
 
               <div className="form-group">
-                <label htmlFor="setup-lab-dept">Bölüm / Birim / Enstitü *</label>
+                <label htmlFor="setup-lab-dept">{t('setup.labDeptLabel')}</label>
                 <input
                   id="setup-lab-dept"
                   type="text"
                   required
                   value={labDepartment}
                   onChange={(e) => setLabDepartment(e.target.value)}
-                  placeholder="Örn: Tarımsal Biyoteknoloji Bölümü"
+                  placeholder={t('setup.labDeptPlaceholder')}
                 />
               </div>
             </div>
 
             <div className="form-group">
-              <label htmlFor="setup-lab-desc">Laboratuvar Çalışma Alanı Açıklaması (İsteğe Bağlı)</label>
+              <label htmlFor="setup-lab-desc">{t('setup.labDescLabel')}</label>
               <input
                 id="setup-lab-desc"
                 type="text"
                 value={labDescription}
                 onChange={(e) => setLabDescription(e.target.value)}
-                placeholder="Örn: Bitki doku kültürü, moleküler ıslah ve enstrümantal kalite analizleri"
+                placeholder={t('setup.labDescPlaceholder')}
               />
             </div>
 
             <div className="form-group">
-              <label>Etkinleştirilecek Bilimsel Disiplinler (En az 1 seçiniz)</label>
+              <label>{t('setup.disciplinesLabel')}</label>
               <div className="wizard-disciplines-grid">
                 {availableDisciplines.map((disc) => {
                   const checked = disciplineKeys.includes(disc.disciplineKey);
@@ -538,7 +522,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className="btn-secondary"
                 onClick={() => setStep(2)}
               >
-                ← Geri
+                {t('common.back')}
               </button>
               <button
                 type="button"
@@ -549,7 +533,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                   }
                 }}
               >
-                Yönetici Hesabına Geç →
+                {t('setup.nextAdminBtn')}
               </button>
             </div>
           </div>
@@ -557,39 +541,40 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
 
         {step === 4 && (
           <div className="section-stack" data-testid="wizard-step-4">
-            <h3 className="ui-card-title">İlk Yönetici Hesabının Oluşturulması</h3>
+            <h3 className="ui-card-title">{t('setup.step4Title')}</h3>
             <p className="section-desc">
-              Bu hesap hem <strong>Platform Yöneticisi</strong> (yedekleme, geri yükleme ve sistem
-              yönetimi) hem de <strong>Laboratuvar Yöneticisi</strong> yetkilerine sahip olacaktır.
+              {t('setup.step4DescPrefix')} <strong>{t('setup.step4PlatformAdmin')}</strong>{' '}
+              {t('setup.step4DescMid')} <strong>{t('setup.step4LabAdmin')}</strong>{' '}
+              {t('setup.step4DescSuffix')}
             </p>
 
             <div className="ui-form-grid-2">
               <div className="form-group">
-                <label htmlFor="setup-admin-name">Ad Soyad *</label>
+                <label htmlFor="setup-admin-name">{t('setup.adminNameLabel')}</label>
                 <input
                   id="setup-admin-name"
                   type="text"
                   required
                   value={adminFullName}
                   onChange={(e) => setAdminFullName(e.target.value)}
-                  placeholder="Örn: Prof. Dr. Deniz Yılmaz"
+                  placeholder={t('setup.adminNamePlaceholder')}
                 />
               </div>
 
               <div className="form-group">
-                <label htmlFor="setup-admin-title">Ünvan / Görev</label>
+                <label htmlFor="setup-admin-title">{t('setup.adminTitleLabel')}</label>
                 <input
                   id="setup-admin-title"
                   type="text"
                   value={adminTitle}
                   onChange={(e) => setAdminTitle(e.target.value)}
-                  placeholder="Örn: Laboratuvar Sorumlusu"
+                  placeholder={t('setup.adminTitlePlaceholder')}
                 />
               </div>
             </div>
 
             <div className="form-group">
-              <label htmlFor="setup-admin-email">Kurumsal E-posta Adresi *</label>
+              <label htmlFor="setup-admin-email">{t('setup.adminEmailLabel')}</label>
               <input
                 id="setup-admin-email"
                 type="email"
@@ -597,13 +582,13 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 autoComplete="username"
                 value={adminEmail}
                 onChange={(e) => setAdminEmail(e.target.value)}
-                placeholder="Örn: deniz.yilmaz@kurum.edu.tr"
+                placeholder={t('setup.adminEmailPlaceholder')}
               />
             </div>
 
             <div className="ui-form-grid-2">
               <div className="form-group">
-                <label htmlFor="setup-admin-password">Yönetici Parolası (En az 12 karakter) *</label>
+                <label htmlFor="setup-admin-password">{t('setup.adminPasswordLabel')}</label>
                 <input
                   id="setup-admin-password"
                   type="password"
@@ -612,12 +597,12 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                   autoComplete="new-password"
                   value={adminPassword}
                   onChange={(e) => setAdminPassword(e.target.value)}
-                  placeholder="En az 12 karakterli güçlü parola"
+                  placeholder={t('setup.adminPasswordPlaceholder')}
                 />
               </div>
 
               <div className="form-group">
-                <label htmlFor="setup-admin-password-confirm">Parola Tekrarı *</label>
+                <label htmlFor="setup-admin-password-confirm">{t('setup.adminPasswordConfirmLabel')}</label>
                 <input
                   id="setup-admin-password-confirm"
                   type="password"
@@ -626,7 +611,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                   autoComplete="new-password"
                   value={adminPasswordConfirm}
                   onChange={(e) => setAdminPasswordConfirm(e.target.value)}
-                  placeholder="Parolayı tekrar giriniz"
+                  placeholder={t('setup.adminPasswordConfirmPlaceholder')}
                 />
               </div>
             </div>
@@ -637,7 +622,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className="btn-secondary"
                 onClick={() => setStep(3)}
               >
-                ← Geri
+                {t('common.back')}
               </button>
               <button
                 type="button"
@@ -648,7 +633,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                   }
                 }}
               >
-                Kurulum Özetini İncele →
+                {t('setup.nextSummaryBtn')}
               </button>
             </div>
           </div>
@@ -656,27 +641,23 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
 
         {step === 5 && (
           <div className="section-stack" data-testid="wizard-step-5">
-            <h3 className="ui-card-title">Kurulum Özeti ve Onay</h3>
-            <p className="section-desc">
-              Lütfen aşağıdaki yapılandırma bilgilerini kontrol edin. Onayladığınızda laboratuvarınız
-              ve yönetici hesabınız atomik olarak oluşturulacak ve ilk kurulum sihirbazı kalıcı
-              olarak kapatılacaktır.
-            </p>
+            <h3 className="ui-card-title">{t('setup.step5Title')}</h3>
+            <p className="section-desc">{t('setup.step5Desc')}</p>
 
             <div className="ui-subtle-panel ui-card-stack">
               <div>
-                <strong>Laboratuvar Adı:</strong> {labName} (<code className="mono-code">{labCode}</code>)
+                <strong>{t('setup.summaryLabName')}</strong> {labName} (<code className="mono-code">{labCode}</code>)
               </div>
               <div>
-                <strong>Bölüm / Birim:</strong> {labDepartment}
+                <strong>{t('setup.summaryDept')}</strong> {labDepartment}
               </div>
               {labDescription && (
                 <div>
-                  <strong>Açıklama:</strong> {labDescription}
+                  <strong>{t('setup.summaryDesc')}</strong> {labDescription}
                 </div>
               )}
               <div>
-                <strong>Seçilen Bilimsel Disiplinler:</strong>{' '}
+                <strong>{t('setup.summaryDisciplines')}</strong>{' '}
                 {disciplineKeys
                   .map(
                     (k) =>
@@ -686,14 +667,14 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
               </div>
               <hr className="ui-divider" />
               <div>
-                <strong>İlk Yönetici:</strong> {adminFullName} ({adminTitle || 'Yönetici'})
+                <strong>{t('setup.summaryAdmin')}</strong> {adminFullName} ({adminTitle || t('setup.summaryAdminFallback')})
               </div>
               <div>
-                <strong>Yönetici E-posta:</strong>{' '}
+                <strong>{t('setup.summaryEmail')}</strong>{' '}
                 <code className="mono-code">{adminEmail.trim().toLowerCase()}</code>
               </div>
               <div>
-                <strong>Yetki Kapsamı:</strong> Platform Yöneticisi + Laboratuvar Yöneticisi (
+                <strong>{t('setup.summaryScope')}</strong> {t('setup.summaryScopeValue')} (
                 <code className="mono-code">lab_admin</code>)
               </div>
             </div>
@@ -705,7 +686,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 disabled={submitting}
                 onClick={() => setStep(4)}
               >
-                ← Bilgileri Düzenle
+                {t('setup.editInfoBtn')}
               </button>
               <button
                 type="button"
@@ -713,7 +694,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 disabled={submitting}
                 onClick={handleExecuteSetup}
               >
-                {submitting ? 'Kurulum Tamamlanıyor...' : 'Kurulumu Tamamla ve Başlat'}
+                {submitting ? t('setup.finishingBtn') : t('setup.finishBtn')}
               </button>
             </div>
           </div>
@@ -722,19 +703,19 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
         {step === 6 && completedResult && (
           <div className="section-stack" data-testid="wizard-step-6">
             <div className="ui-notice-success ui-card-stack">
-              <h3 className="ui-card-title">İlk Kurulum Başarıyla Tamamlandı</h3>
+              <h3 className="ui-card-title">{t('setup.step6Title')}</h3>
               <p>
                 <strong>{completedResult.lab.name}</strong> (
-                <code className="mono-code">{completedResult.lab.code}</code>) laboratuvarı ve
-                yönetici hesabınız güvenli biçimde oluşturuldu.
+                <code className="mono-code">{completedResult.lab.code}</code>){' '}
+                {t('setup.step6BodySuffix')}
               </p>
               <div className="small-text">
                 <div>
-                  <strong>Etkinleştirilen Disiplinler:</strong>{' '}
+                  <strong>{t('setup.enabledDisciplines')}</strong>{' '}
                   {completedResult.enabledDisciplines.join(', ')}
                 </div>
                 <div>
-                  <strong>Etkinleştirilen Modüller:</strong>{' '}
+                  <strong>{t('setup.enabledModules')}</strong>{' '}
                   {completedResult.enabledModules.join(', ')}
                 </div>
               </div>
@@ -746,7 +727,7 @@ export const FirstRunSetupWizard: React.FC<FirstRunSetupWizardProps> = ({
                 className="primary-btn"
                 onClick={() => onComplete(completedResult.session)}
               >
-                Laboratuvar Yönetim Paneline Geç →
+                {t('setup.goToDashboardBtn')}
               </button>
             </div>
           </div>

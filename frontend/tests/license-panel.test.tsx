@@ -232,7 +232,7 @@ function makeOpenSourceLicenseInfo(
     copyright: 'Copyright (C) 2026 Taha Baştuğ',
     openSource: true,
     unrestricted: true,
-    version: '1.0.0-rc.7',
+    version: '1.0.0',
     ...overrides,
   };
 }
@@ -269,7 +269,7 @@ describe('LicenseAndUpdatePanel (Sürüm, Güncelleme ve Açık Kaynak Lisansı)
     expect(text).toContain('GNU Affero General Public License v3.0');
     expect(text).toContain('AGPL-3.0-only');
     expect(text).toContain('Copyright (C) 2026 Taha Baştuğ');
-    expect(text).toContain('1.0.0-rc.7');
+    expect(text).toContain('1.0.0');
     expect(text).toContain('Sınırsız Tam Erişim');
     expect(text).toContain('scripts/update-verify-cli.mjs');
 
@@ -295,7 +295,7 @@ describe('LicenseAndUpdatePanel (Sürüm, Güncelleme ve Açık Kaynak Lisansı)
       reasonCode: 'OK',
       message: 'Çevrimdışı güncelleme paketi (1.1.0) Ed25519 imza ve SHA-256 doğrulamasından başarıyla geçti.',
       targetVersion: '1.1.0',
-      currentVersion: '1.0.0-rc.7',
+      currentVersion: '1.0.0',
       artifactName: 'Agro-Biotech-LIMS-1.1.0-arm64.dmg',
       sha256: 'a'.repeat(64),
       sizeBytes: 120 * 1024 * 1024,
@@ -307,9 +307,9 @@ describe('LicenseAndUpdatePanel (Sürüm, Güncelleme ve Açık Kaynak Lisansı)
       canceled: false,
       ok: false,
       reasonCode: 'VERSION_DOWNGRADE_BLOCKED',
-      message: 'Hedef sürüm (0.9.5) kurulu sürümden (1.0.0-rc.7) daha eski; kontrolsüz downgrade engellendi.',
+      message: 'Hedef sürüm (0.9.5) kurulu sürümden (1.0.0) daha eski; kontrolsüz downgrade engellendi.',
       targetVersion: '0.9.5',
-      currentVersion: '1.0.0-rc.7',
+      currentVersion: '1.0.0',
       artifactName: 'Agro-Biotech-LIMS-0.9.5-arm64.dmg',
       sha256: null,
       sizeBytes: null,

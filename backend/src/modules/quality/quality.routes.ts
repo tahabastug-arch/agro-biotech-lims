@@ -4,6 +4,7 @@ import type { AppConfig } from '../../config/env.js';
 import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
+import { resolveRequestLocale } from '../shared/locale.js';
 import {
   completeAuthorizedInternalAudit,
   createAuthorizedAuditFinding,
@@ -95,7 +96,12 @@ export async function registerQualityRoutes(
   });
 
   app.get('/quality/suggestions', { preHandler: [requireAuth] }, async (request) => {
-    const suggestions = await listAuthorizedQualitySuggestions(deps.pool, extractActor(request));
+    const locale = resolveRequestLocale(request);
+    const suggestions = await listAuthorizedQualitySuggestions(
+      deps.pool,
+      extractActor(request),
+      locale
+    );
     return { suggestions };
   });
 
@@ -457,10 +463,28 @@ export async function registerQualityRoutes(
       z.object({
         toStatus: z.enum(['draft', 'under_review', 'approved', 'effective', 'obsolete', 'archived']),
         effectiveDate: z.string().trim().nullable().optional(),
+        signature: z
+          .object({
+            password: z.string().min(1).max(256),
+            reason: z.string().trim().max(1000).nullable().optional(),
+            meaning: z.enum(['authored', 'reviewed', 'approved', 'verified']).optional(),
+          })
+          .optional(),
       }),
       request.body
     );
-    const version = await transitionAuthorizedDocumentVersionStatus(deps.pool, extractActor(request), id, versionNumber, body);
+    const auth = request.sessionContext!;
+    const version = await transitionAuthorizedDocumentVersionStatus(
+      deps.pool,
+      {
+        ...extractActor(request),
+        userEmail: auth.user.email,
+        userFullName: auth.user.fullName,
+      },
+      id,
+      versionNumber,
+      body
+    );
     return { version };
   });
 }

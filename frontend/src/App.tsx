@@ -11,10 +11,12 @@ import { DashboardView } from './components/DashboardView.js';
 import { FirstRunSetupWizard } from './components/FirstRunSetupWizard.js';
 import { LoginView } from './components/LoginView.js';
 import { useTheme } from './hooks/useTheme.js';
+import { I18nProvider, useI18n } from './i18n/index.js';
 import type { AuthSessionPayload, HealthResponse, SetupStatusResponse } from './types/api.js';
 
-export const App: React.FC = () => {
+const AppContent: React.FC = () => {
   useTheme();
+  const { t } = useI18n();
   const [session, setSession] = useState<AuthSessionPayload | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [setupStatus, setSetupStatus] = useState<SetupStatusResponse | null>(null);
@@ -73,7 +75,7 @@ export const App: React.FC = () => {
   if (initializing) {
     return (
       <div className="loading-screen">
-        Oturum ve sistem durumu doğrulanıyor...
+        {t('common.loadingSession')}
       </div>
     );
   }
@@ -108,3 +110,9 @@ export const App: React.FC = () => {
     />
   );
 };
+
+export const App: React.FC = () => (
+  <I18nProvider>
+    <AppContent />
+  </I18nProvider>
+);

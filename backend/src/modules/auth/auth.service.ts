@@ -38,6 +38,18 @@ interface VerifiedSessionRow {
   expires_at: Date;
 }
 
+interface ResolvedApiTokenRow {
+  token_id: string;
+  user_id: string;
+  lab_id: string;
+  scopes: string[];
+  email: string;
+  full_name: string;
+  title: string | null;
+  active_lab_role: LabRole;
+  expires_at: Date | null;
+}
+
 export async function loginWithPassword(
   pool: DbPool,
   params: {
@@ -267,6 +279,94 @@ export async function verifySessionByRawToken(
 
   if (!contextResult) {
     await pool.query(`SELECT public.auth_revoke_session($1)`, [tokenHash]);
+    throw new AppError(
+      403,
+      'LAB_MEMBERSHIP_REVOKED',
+      'Aktif laboratuvar üyeliğiniz sonlandırılmış.'
+    );
+  }
+
+  return contextResult;
+}
+
+export async function verifyApiTokenByRawToken(
+  pool: DbPool,
+  rawApiToken: string
+): Promise<SessionContext> {
+  const trimmed = rawApiToken.trim();
+  if (!trimmed.startsWith('agrolims_') || trimmed.length < 24 || trimmed.length > 256) {
+    throw new AppError(401, 'UNAUTHENTICATED', 'Geçersiz API anahtarı biçimi.');
+  }
+
+  const tokenHash = hashTokenSha256(trimmed);
+
+  const resolveRes = await pool.query<ResolvedApiTokenRow>(
+    `SELECT
+       token_id,
+       user_id,
+       lab_id,
+       scopes,
+       email,
+       full_name,
+       title,
+       active_lab_role,
+       expires_at
+     FROM public.auth_resolve_api_token($1)`,
+    [tokenHash]
+  );
+
+  const resolved = resolveRes.rows[0];
+  if (!resolved) {
+    throw new AppError(
+      401,
+      'UNAUTHENTICATED',
+      'API anahtarı geçersiz, iptal edilmiş veya süresi dolmuş.'
+    );
+  }
+
+  const contextResult = await withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: tokenHash,
+      userId: resolved.user_id,
+      labId: resolved.lab_id,
+    },
+    async (client) => {
+      const memberships = await getUserActiveLabMemberships(client, resolved.user_id);
+      const activeMembership = memberships.find((m) => m.labId === resolved.lab_id);
+      if (!activeMembership) {
+        return null;
+      }
+
+      return {
+        sessionId: resolved.token_id,
+        tokenHash,
+        csrfTokenHash: '',
+        expiresAt: (
+          resolved.expires_at ?? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+        ).toISOString(),
+        authMethod: 'api_token' as const,
+        tokenScopes: resolved.scopes ?? [],
+        apiTokenId: resolved.token_id,
+        user: {
+          id: resolved.user_id,
+          email: resolved.email,
+          fullName: resolved.full_name,
+          title: resolved.title,
+        },
+        activeLab: {
+          id: activeMembership.labId,
+          code: activeMembership.labCode,
+          name: activeMembership.labName,
+          department: activeMembership.department,
+          role: activeMembership.role,
+        },
+        memberships,
+      };
+    }
+  );
+
+  if (!contextResult) {
     throw new AppError(
       403,
       'LAB_MEMBERSHIP_REVOKED',

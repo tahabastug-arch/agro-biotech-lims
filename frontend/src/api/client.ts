@@ -1,3 +1,5 @@
+import { getActiveLocale, translate } from '../i18n/I18nContext.js';
+import type { Locale } from '../i18n/types.js';
 import type {
   AnalysesListResponse,
   AnalysisCategory,
@@ -115,9 +117,26 @@ const API_BASE_URL =
     ? rawApiBaseUrl.replace(/\/+$/, '')
     : '/api/v1';
 
+export function appendLocaleQuery(path: string, locale: Locale = getActiveLocale()): string {
+  const [beforeHash, hashPart] = path.split('#', 2);
+  const [pathname, queryStr] = (beforeHash ?? '').split('?', 2);
+  const params = new URLSearchParams(queryStr ?? '');
+  if (!params.has('lang')) {
+    params.set('lang', locale);
+  }
+  const rebuilt = `${pathname ?? ''}?${params.toString()}`;
+  return hashPart !== undefined ? `${rebuilt}#${hashPart}` : rebuilt;
+}
+
 export function buildApiUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE_URL}${normalized}`;
+  const pathWithoutQuery = normalized.split('?')[0] ?? normalized;
+  const shouldAttachLang =
+    pathWithoutQuery === '/docs' ||
+    pathWithoutQuery.endsWith('.pdf') ||
+    pathWithoutQuery.endsWith('/docs');
+  const finalPath = shouldAttachLang ? appendLocaleQuery(normalized) : normalized;
+  return `${API_BASE_URL}${finalPath}`;
 }
 
 let inMemoryCsrfToken: string | null = null;
@@ -129,12 +148,16 @@ export function setCsrfToken(token: string | null): void {
 export class ApiClientError extends Error {
   public readonly statusCode: number;
   public readonly code: string;
+  public readonly details?: unknown;
 
-  constructor(statusCode: number, code: string, message: string) {
+  constructor(statusCode: number, code: string, message: string, details?: unknown) {
     super(message);
     this.name = 'ApiClientError';
     this.statusCode = statusCode;
     this.code = code;
+    if (details !== undefined) {
+      this.details = details;
+    }
   }
 }
 
@@ -146,8 +169,10 @@ async function apiRequest<T>(
   } = {}
 ): Promise<T> {
   const method = options.method ?? 'GET';
+  const activeLocale = getActiveLocale();
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    'Accept-Language': activeLocale,
   };
 
   if (options.body !== undefined) {
@@ -169,8 +194,9 @@ async function apiRequest<T>(
 
   if (!response.ok) {
     const code = data?.error?.code ?? 'API_ERROR';
-    const message = data?.error?.message ?? 'İstek işlenirken bir hata oluştu.';
-    throw new ApiClientError(response.status, code, message);
+    const message =
+      data?.error?.message ?? translate(getActiveLocale(), 'api.error.requestFailed');
+    throw new ApiClientError(response.status, code, message, data?.error?.details);
   }
 
   return data as T;
@@ -326,6 +352,37 @@ export async function archiveSample(
       method: 'POST',
       body: reason ? { reason } : {},
     }
+  );
+}
+
+export async function aliquotSampleApi(
+  sampleId: string,
+  payload: import('../types/api.js').AliquotSamplePayload
+): Promise<import('../types/api.js').AliquotSampleResponse> {
+  return apiRequest<import('../types/api.js').AliquotSampleResponse>(
+    `/samples/${encodeURIComponent(sampleId)}/aliquot`,
+    {
+      method: 'POST',
+      body: payload,
+    }
+  );
+}
+
+export async function poolSamplesApi(
+  payload: import('../types/api.js').PoolSamplesPayload
+): Promise<import('../types/api.js').PoolSamplesResponse> {
+  return apiRequest<import('../types/api.js').PoolSamplesResponse>('/samples/pool', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function getSampleLineageApi(
+  sampleId: string,
+  maxDepth = 6
+): Promise<import('../types/api.js').SampleLineageResponse> {
+  return apiRequest<import('../types/api.js').SampleLineageResponse>(
+    `/samples/${encodeURIComponent(sampleId)}/lineage?maxDepth=${encodeURIComponent(String(maxDepth))}`
   );
 }
 
@@ -653,13 +710,14 @@ export async function updateElnEntryApi(
 }
 
 export async function finalizeElnEntryApi(
-  id: string
+  id: string,
+  signature?: import('../types/api.js').InlineSignaturePayload | null
 ): Promise<{ entry: ElnEntryDetailItem }> {
   return apiRequest<{ entry: ElnEntryDetailItem }>(
     `/eln/entries/${encodeURIComponent(id)}/finalize`,
     {
       method: 'POST',
-      body: {},
+      body: signature ? { signature } : {},
     }
   );
 }
@@ -725,6 +783,98 @@ export async function updateStorageLocationApi(
 
 export async function getInventoryAlertsApi(): Promise<InventoryAlertsSummary> {
   return apiRequest<InventoryAlertsSummary>('/inventory/alerts');
+}
+
+// ============================================================================
+// Phase 1: Visual Storage Containers & Plate Maps API
+// ============================================================================
+
+export async function listStorageContainersApi(params?: {
+  locationId?: string;
+  containerType?: import('../types/api.js').StorageContainerType;
+  activeOnly?: boolean;
+  search?: string;
+}): Promise<{
+  items: import('../types/api.js').StorageContainerSummary[];
+  occupancySummary: import('../types/api.js').StorageOccupancyOverview;
+}> {
+  const qs = new URLSearchParams();
+  if (params?.locationId) qs.set('locationId', params.locationId);
+  if (params?.containerType) qs.set('containerType', params.containerType);
+  if (params?.activeOnly) qs.set('activeOnly', 'true');
+  if (params?.search) qs.set('search', params.search);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/inventory/containers${suffix}`);
+}
+
+export async function getStorageContainerDetailApi(
+  containerId: string,
+  includeHistory = false
+): Promise<{ container: import('../types/api.js').StorageContainerDetail }> {
+  const qs = includeHistory ? '?includeHistory=true' : '';
+  return apiRequest(`/inventory/containers/${encodeURIComponent(containerId)}${qs}`);
+}
+
+export async function createStorageContainerApi(
+  payload: import('../types/api.js').CreateStorageContainerPayload
+): Promise<{ container: import('../types/api.js').StorageContainerSummary }> {
+  return apiRequest('/inventory/containers', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateStorageContainerApi(
+  containerId: string,
+  payload: Partial<import('../types/api.js').CreateStorageContainerPayload> & {
+    isActive?: boolean;
+  }
+): Promise<{ container: import('../types/api.js').StorageContainerSummary }> {
+  return apiRequest(`/inventory/containers/${encodeURIComponent(containerId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function assignStorageSlotApi(
+  containerId: string,
+  payload: import('../types/api.js').AssignStorageSlotPayload
+): Promise<{ slot: import('../types/api.js').StorageSlotAssignmentItem }> {
+  return apiRequest(`/inventory/containers/${encodeURIComponent(containerId)}/slots`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function moveStorageSlotApi(
+  containerId: string,
+  assignmentId: string,
+  payload: import('../types/api.js').MoveStorageSlotPayload
+): Promise<{
+  previousAssignment: import('../types/api.js').StorageSlotAssignmentItem;
+  newAssignment: import('../types/api.js').StorageSlotAssignmentItem;
+}> {
+  return apiRequest(
+    `/inventory/containers/${encodeURIComponent(containerId)}/slots/${encodeURIComponent(assignmentId)}/move`,
+    {
+      method: 'POST',
+      body: payload,
+    }
+  );
+}
+
+export async function removeStorageSlotApi(
+  containerId: string,
+  assignmentId: string,
+  notes?: string | null
+): Promise<{ slot: import('../types/api.js').StorageSlotAssignmentItem }> {
+  return apiRequest(
+    `/inventory/containers/${encodeURIComponent(containerId)}/slots/${encodeURIComponent(assignmentId)}/remove`,
+    {
+      method: 'POST',
+      body: notes ? { notes } : {},
+    }
+  );
 }
 
 export async function listInventoryItemsApi(params?: {
@@ -1838,7 +1988,11 @@ export async function createControlledDocumentVersionApi(
 export async function transitionControlledDocumentVersionApi(
   docId: string,
   versionNumber: number,
-  payload: { toStatus: string; effectiveDate?: string | null }
+  payload: {
+    toStatus: string;
+    effectiveDate?: string | null;
+    signature?: import('../types/api.js').InlineSignaturePayload | null;
+  }
 ): Promise<{ version: import('../types/api.js').ControlledDocumentVersionItem }> {
   return apiRequest(
     `/quality/documents/${encodeURIComponent(docId)}/versions/${versionNumber}/transition`,
@@ -1852,7 +2006,7 @@ export async function downloadQualityEventsCsvApi(): Promise<string> {
     credentials: 'include',
   });
   if (!response.ok) {
-    throw new Error('Kalite olayları CSV raporu indirilemedi.');
+    throw new Error(translate(getActiveLocale(), 'api.error.qualityEventsCsvFailed'));
   }
   return response.text();
 }
@@ -2583,8 +2737,14 @@ export async function recordAnalyticalResultApi(payload: Record<string, unknown>
   return apiRequest('/analytical-chemistry/results', { method: 'POST', body: payload });
 }
 
-export async function approveAnalyticalResultApi(id: string): Promise<{ result: Record<string, unknown> }> {
-  return apiRequest(`/analytical-chemistry/results/${encodeURIComponent(id)}/approve`, { method: 'POST', body: {} });
+export async function approveAnalyticalResultApi(
+  id: string,
+  signature?: import('../types/api.js').InlineSignaturePayload | null
+): Promise<{ result: Record<string, unknown> }> {
+  return apiRequest(`/analytical-chemistry/results/${encodeURIComponent(id)}/approve`, {
+    method: 'POST',
+    body: signature ? { signature } : {},
+  });
 }
 
 export async function fetchAnalyticalQcApi(): Promise<{ qcRecords: Array<Record<string, unknown>> }> {
@@ -2744,4 +2904,1310 @@ export async function getLegalNotices(): Promise<
   import('../types/api.js').LegalNoticesPayload
 > {
   return apiRequest<import('../types/api.js').LegalNoticesPayload>('/license/legal');
+}
+
+// ============================================================================
+// Phase 2 — Labels, Quick Scan, UTF-8 PDFs, Compliance/E-Signatures, Notifications & Bulk CSV
+// ============================================================================
+
+async function downloadBinaryFile(path: string, fallbackFilename: string): Promise<{ blob: Blob; fileName: string }> {
+  const activeLocale = getActiveLocale();
+  const localizedPath = appendLocaleQuery(path, activeLocale);
+  const response = await fetch(`${API_BASE_URL}${localizedPath}`, {
+    method: 'GET',
+    headers: {
+      'Accept-Language': activeLocale,
+    },
+    credentials: 'include',
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => null);
+    throw new ApiClientError(
+      response.status,
+      err?.error?.code ?? 'DOWNLOAD_ERROR',
+      err?.error?.message ?? 'Dosya indirilemedi.'
+    );
+  }
+  const disp = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="?([^";]+)"?/i.exec(disp);
+  const fileName = match?.[1] ?? fallbackFilename;
+  const blob = await response.blob();
+  return { blob, fileName };
+}
+
+export function triggerBrowserDownload(blob: Blob, fileName: string): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function fetchLabelTemplatesApi(params?: {
+  targetType?: import('../types/api.js').LabelTargetType;
+  format?: import('../types/api.js').LabelFormat;
+}): Promise<{ templates: import('../types/api.js').LabelTemplateItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.targetType) qs.set('targetType', params.targetType);
+  if (params?.format) qs.set('format', params.format);
+  const query = qs.toString();
+  return apiRequest(`/labels/templates${query ? `?${query}` : ''}`);
+}
+
+export async function createLabelTemplateApi(payload: {
+  code: string;
+  name: string;
+  targetType: import('../types/api.js').LabelTargetType;
+  format: import('../types/api.js').LabelFormat;
+  barcodeType: import('../types/api.js').LabelBarcodeType;
+  widthMm: number;
+  heightMm: number;
+  columnsPerRow?: number;
+  isDefault?: boolean;
+}): Promise<{ template: import('../types/api.js').LabelTemplateItem }> {
+  return apiRequest('/labels/templates', { method: 'POST', body: payload });
+}
+
+export async function renderLabelsApi(payload: {
+  targetType: import('../types/api.js').LabelTargetType;
+  entityIds: string[];
+  templateId?: string | null;
+  format?: import('../types/api.js').LabelFormat;
+  barcodeType?: import('../types/api.js').LabelBarcodeType;
+  widthMm?: number;
+  heightMm?: number;
+  columnsPerRow?: number;
+  copies?: number;
+  thermalPage?: boolean;
+  dpi?: number;
+}): Promise<{
+  format: import('../types/api.js').LabelFormat;
+  fileName: string;
+  labelCount: number;
+  blob?: Blob;
+  zplText?: string;
+}> {
+  const activeLocale = getActiveLocale();
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'Accept-Language': activeLocale,
+  };
+  if (inMemoryCsrfToken) {
+    headers['X-CSRF-Token'] = inMemoryCsrfToken;
+  }
+  const response = await fetch(`${API_BASE_URL}${appendLocaleQuery('/labels/render', activeLocale)}`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const err = await response.json().catch(() => null);
+    throw new ApiClientError(
+      response.status,
+      err?.error?.code ?? 'LABEL_RENDER_ERROR',
+      err?.error?.message ?? translate(getActiveLocale(), 'api.error.labelRenderFailed')
+    );
+  }
+  const disp = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="?([^";]+)"?/i.exec(disp);
+  const labelCount = Number(response.headers.get('X-Label-Count') ?? '0');
+  const contentType = response.headers.get('Content-Type') ?? '';
+  if (payload.format === 'zpl' || contentType.includes('text/plain')) {
+    const zplText = await response.text();
+    return {
+      format: 'zpl',
+      fileName: match?.[1] ?? 'etiketler.zpl',
+      labelCount,
+      zplText,
+    };
+  }
+  const blob = await response.blob();
+  return {
+    format: 'pdf_a4',
+    fileName: match?.[1] ?? 'etiketler.pdf',
+    labelCount,
+    blob,
+  };
+}
+
+export async function resolveScanCodeApi(
+  code: string
+): Promise<import('../types/api.js').ScanResolveResponse> {
+  return apiRequest(`/scan/resolve?code=${encodeURIComponent(code)}`);
+}
+
+export async function downloadCoaPdfApi(runId: string): Promise<{ blob: Blob; fileName: string }> {
+  return downloadBinaryFile(`/analytical-chemistry/runs/${encodeURIComponent(runId)}/coa.pdf`, `CoA-${runId}.pdf`);
+}
+
+export async function downloadElnEntryPdfApi(entryId: string): Promise<{ blob: Blob; fileName: string }> {
+  return downloadBinaryFile(`/eln/entries/${encodeURIComponent(entryId)}/export.pdf`, `ELN-${entryId}.pdf`);
+}
+
+export async function downloadExperimentSummaryPdfApi(
+  experimentId: string
+): Promise<{ blob: Blob; fileName: string }> {
+  const prefix = getActiveLocale() === 'en' ? 'Experiment' : 'Deney';
+  return downloadBinaryFile(
+    `/experiments/${encodeURIComponent(experimentId)}/summary.pdf`,
+    `${prefix}-${experimentId}.pdf`
+  );
+}
+
+export async function fetchComplianceSettingsApi(): Promise<{
+  settings: import('../types/api.js').LabComplianceSettings;
+}> {
+  return apiRequest('/compliance/settings');
+}
+
+export async function updateComplianceSettingsApi(payload: {
+  iso17025StrictMode?: boolean;
+  requireReauthForApproval?: boolean;
+  requireSignatureReason?: boolean;
+  coaHeaderText?: string | null;
+  coaFooterText?: string | null;
+}): Promise<{ settings: import('../types/api.js').LabComplianceSettings }> {
+  return apiRequest('/compliance/settings', { method: 'PATCH', body: payload });
+}
+
+export async function fetchElectronicSignaturesApi(params?: {
+  entityType?: import('../types/api.js').SignatureEntityType;
+  entityId?: string;
+}): Promise<{ signatures: import('../types/api.js').ElectronicSignatureItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.entityType) qs.set('entityType', params.entityType);
+  if (params?.entityId) qs.set('entityId', params.entityId);
+  const query = qs.toString();
+  return apiRequest(`/signatures${query ? `?${query}` : ''}`);
+}
+
+export async function createElectronicSignatureApi(payload: {
+  entityType: import('../types/api.js').SignatureEntityType;
+  entityId: string;
+  meaning: import('../types/api.js').SignatureMeaning;
+  reason?: string | null;
+  password: string;
+}): Promise<{ signature: import('../types/api.js').ElectronicSignatureItem }> {
+  return apiRequest('/signatures', { method: 'POST', body: payload });
+}
+
+export async function verifyElectronicSignatureApi(signatureId: string): Promise<{
+  verification: import('../types/api.js').ElectronicSignatureVerificationResult;
+}> {
+  return apiRequest(`/signatures/${encodeURIComponent(signatureId)}/verify`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function fetchNotificationCenterApi(params?: {
+  category?: import('../types/api.js').NotificationCategory;
+  unreadOnly?: boolean;
+  limit?: number;
+}): Promise<import('../types/api.js').NotificationCenterResponse> {
+  const qs = new URLSearchParams();
+  if (params?.category) qs.set('category', params.category);
+  if (params?.unreadOnly) qs.set('unreadOnly', 'true');
+  if (params?.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiRequest(`/notifications/center${query ? `?${query}` : ''}`);
+}
+
+export async function markNotificationReadApi(id: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/notifications/${encodeURIComponent(id)}/read`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function markAllNotificationsReadApi(
+  category?: import('../types/api.js').NotificationCategory
+): Promise<{ ok: boolean; markedCount: number }> {
+  return apiRequest('/notifications/read-all', {
+    method: 'POST',
+    body: category ? { category } : {},
+  });
+}
+
+export async function downloadBulkCsvTemplateApi(
+  entity: import('../types/api.js').BulkImportEntity
+): Promise<{ blob: Blob; fileName: string }> {
+  return downloadBinaryFile(`/imports/${encodeURIComponent(entity)}/template.csv`, `${entity}-sablon.csv`);
+}
+
+export async function uploadBulkCsvImportApi(
+  entity: import('../types/api.js').BulkImportEntity,
+  payload: { csvContent: string; delimiter?: ',' | ';' | null; dryRun: boolean }
+): Promise<import('../types/api.js').BulkCsvImportResult> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+    'Accept-Language': getActiveLocale(),
+  };
+  if (inMemoryCsrfToken) {
+    headers['X-CSRF-Token'] = inMemoryCsrfToken;
+  }
+  const response = await fetch(
+    `${API_BASE_URL}/imports/${encodeURIComponent(entity)}/csv?dryRun=${payload.dryRun ? 'true' : 'false'}`,
+    {
+      method: 'POST',
+      headers,
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    }
+  );
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (data && typeof data === 'object' && Array.isArray(data.errors)) {
+      return data as import('../types/api.js').BulkCsvImportResult;
+    }
+    throw new ApiClientError(
+      response.status,
+      data?.error?.code ?? 'CSV_IMPORT_ERROR',
+      data?.error?.message ?? translate(getActiveLocale(), 'api.error.csvImportFailed')
+    );
+  }
+  return data as import('../types/api.js').BulkCsvImportResult;
+}
+
+// ============================================================================
+// Phase 3A: Worklists & Instrument File Parsers API
+// ============================================================================
+
+export async function listWorklistsApi(params?: {
+  status?: import('../types/api.js').WorklistStatus;
+  worklistType?: import('../types/api.js').WorklistType;
+  projectId?: string;
+  search?: string;
+}): Promise<{ worklists: import('../types/api.js').WorklistSummaryItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.status) qs.set('status', params.status);
+  if (params?.worklistType) qs.set('worklistType', params.worklistType);
+  if (params?.projectId) qs.set('projectId', params.projectId);
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  const query = qs.toString();
+  return apiRequest(`/worklists${query ? `?${query}` : ''}`);
+}
+
+export async function getWorklistDetailApi(
+  worklistId: string
+): Promise<import('../types/api.js').WorklistDetailResponse> {
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}`);
+}
+
+export async function createWorklistApi(
+  payload: import('../types/api.js').CreateWorklistPayload
+): Promise<{ worklist: import('../types/api.js').WorklistSummaryItem }> {
+  return apiRequest('/worklists', { method: 'POST', body: payload });
+}
+
+export async function updateWorklistApi(
+  worklistId: string,
+  payload: Partial<import('../types/api.js').CreateWorklistPayload> & {
+    status?: import('../types/api.js').WorklistStatus;
+    signature?: import('../types/api.js').InlineSignaturePayload | null;
+  }
+): Promise<{ worklist: import('../types/api.js').WorklistSummaryItem }> {
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function bulkAddWorklistItemsApi(
+  worklistId: string,
+  payload: {
+    autoAssignPlate?: boolean;
+    items: import('../types/api.js').BulkAddWorklistItemInput[];
+  }
+): Promise<{
+  worklist: import('../types/api.js').WorklistSummaryItem;
+  addedItems: import('../types/api.js').WorklistItemRecord[];
+  items: import('../types/api.js').WorklistItemRecord[];
+}> {
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}/items/bulk`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function bulkUpdateWorklistResultsApi(
+  worklistId: string,
+  items: import('../types/api.js').BulkResultUpdateItemInput[]
+): Promise<{
+  worklist: import('../types/api.js').WorklistSummaryItem;
+  updatedCount: number;
+  items: import('../types/api.js').WorklistItemRecord[];
+}> {
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}/items/bulk-results`, {
+    method: 'PATCH',
+    body: { items },
+  });
+}
+
+export async function deleteWorklistItemApi(
+  worklistId: string,
+  itemId: string
+): Promise<{
+  worklist: import('../types/api.js').WorklistSummaryItem;
+  items: import('../types/api.js').WorklistItemRecord[];
+}> {
+  return apiRequest(
+    `/worklists/${encodeURIComponent(worklistId)}/items/${encodeURIComponent(itemId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function commitWorklistToRunApi(
+  worklistId: string,
+  payload: {
+    analyticalRunId?: string | null;
+    analyticalMethodId?: string | null;
+    unitId?: string | null;
+    includeStatuses?: import('../types/api.js').WorklistItemStatus[];
+    approveResults?: boolean;
+    signature?: import('../types/api.js').InlineSignaturePayload | null;
+  }
+): Promise<{
+  worklist: import('../types/api.js').WorklistSummaryItem;
+  committedCount: number;
+  skippedCount: number;
+  createdRunIds: string[];
+  createdResultIds: string[];
+  signatureId: string | null;
+}> {
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}/commit-to-run`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function commitWorklistToDatasetApi(
+  worklistId: string,
+  payload: {
+    datasetId: string;
+    variableId?: string | null;
+    autoCreateVariable?: boolean;
+    includeStatuses?: import('../types/api.js').WorklistItemStatus[];
+    approveWorklist?: boolean;
+    signature?: import('../types/api.js').InlineSignaturePayload | null;
+  }
+): Promise<{
+  worklist: import('../types/api.js').WorklistSummaryItem;
+  datasetId: string;
+  committedCount: number;
+  skippedCount: number;
+  createdObservationIds: string[];
+  createdMeasurementIds: string[];
+  createdVariableIds: string[];
+  signatureId: string | null;
+}> {
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}/commit-to-dataset`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function listInstrumentParserPresetsApi(): Promise<{
+  presets: import('../types/api.js').BuiltInInstrumentPreset[];
+}> {
+  return apiRequest('/instrument-parsers/presets');
+}
+
+export async function listInstrumentParserProfilesApi(params?: {
+  activeOnly?: boolean;
+  instrumentType?: import('../types/api.js').InstrumentType;
+}): Promise<{ profiles: import('../types/api.js').InstrumentParserProfileItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.activeOnly) qs.set('activeOnly', 'true');
+  if (params?.instrumentType) qs.set('instrumentType', params.instrumentType);
+  const query = qs.toString();
+  return apiRequest(`/instrument-parsers/profiles${query ? `?${query}` : ''}`);
+}
+
+export async function createInstrumentParserProfileApi(payload: {
+  code: string;
+  name: string;
+  instrumentType?: import('../types/api.js').InstrumentType;
+  equipmentId?: string | null;
+  analyticalMethodId?: string | null;
+  format: import('../types/api.js').ParserFormat;
+  delimiter?: import('../types/api.js').ParserDelimiter;
+  skipRows?: number;
+  headerRowIndex?: number;
+  sampleCodeColumn?: string | null;
+  valueColumn?: string | null;
+  analyteColumn?: string | null;
+  unitColumn?: string | null;
+  wellColumn?: string | null;
+  columnMap?: Record<string, string>;
+  valueTransform?: import('../types/api.js').ParserValueTransform;
+  isActive?: boolean;
+}): Promise<{ profile: import('../types/api.js').InstrumentParserProfileItem }> {
+  return apiRequest('/instrument-parsers/profiles', { method: 'POST', body: payload });
+}
+
+export async function updateInstrumentParserProfileApi(
+  profileId: string,
+  payload: Partial<Parameters<typeof createInstrumentParserProfileApi>[0]>
+): Promise<{ profile: import('../types/api.js').InstrumentParserProfileItem }> {
+  return apiRequest(`/instrument-parsers/profiles/${encodeURIComponent(profileId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function listInstrumentImportLogsApi(params?: {
+  targetType?: import('../types/api.js').InstrumentImportTargetType;
+  targetId?: string;
+}): Promise<{ logs: import('../types/api.js').InstrumentImportLogItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.targetType) qs.set('targetType', params.targetType);
+  if (params?.targetId) qs.set('targetId', params.targetId);
+  const query = qs.toString();
+  return apiRequest(`/instrument-parsers/logs${query ? `?${query}` : ''}`);
+}
+
+export async function previewInstrumentImportApi(payload: {
+  profileId?: string | null;
+  presetCode?: string | null;
+  profileConfig?: import('../types/api.js').ParserConfigSpec | null;
+  fileName?: string;
+  rawContent: string;
+  targetType?: import('../types/api.js').InstrumentImportTargetType | null;
+  targetId?: string | null;
+}): Promise<import('../types/api.js').InstrumentImportPreviewResponse> {
+  return apiRequest('/instrument-parsers/preview', { method: 'POST', body: payload });
+}
+
+export async function commitInstrumentImportApi(payload: {
+  profileId?: string | null;
+  presetCode?: string | null;
+  profileConfig?: import('../types/api.js').ParserConfigSpec | null;
+  targetType: import('../types/api.js').InstrumentImportTargetType;
+  targetId: string;
+  fileName: string;
+  rawContent: string;
+  variableId?: string | null;
+  unitId?: string | null;
+  createMissingWorklistItems?: boolean;
+}): Promise<import('../types/api.js').InstrumentImportCommitResponse> {
+  return apiRequest('/instrument-parsers/import', { method: 'POST', body: payload });
+}
+
+// ============================================================================
+// Phase 3B: Media Recipes, Preparation Batches & Contamination Analytics API
+// ============================================================================
+
+export async function listMediaPresetsApi(): Promise<{
+  presets: import('../types/api.js').MediaRecipePreset[];
+}> {
+  return apiRequest('/plant-materials/media-presets');
+}
+
+export async function listMediaRecipesApi(params?: {
+  search?: string;
+  baseFormula?: import('../types/api.js').MediaBaseFormula;
+  isActive?: boolean;
+}): Promise<{ items: import('../types/api.js').MediaRecipeItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.search) qs.set('search', params.search);
+  if (params?.baseFormula) qs.set('baseFormula', params.baseFormula);
+  if (params?.isActive !== undefined) qs.set('isActive', String(params.isActive));
+  const query = qs.toString();
+  return apiRequest(`/plant-materials/media-recipes${query ? `?${query}` : ''}`);
+}
+
+export async function createMediaRecipeApi(payload: {
+  code: string;
+  name: string;
+  baseFormula?: import('../types/api.js').MediaBaseFormula;
+  referenceVolumeMl?: number;
+  targetPh?: number | null;
+  autoclaveTempC?: number;
+  autoclaveDurationMin?: number;
+  gellingAgent?: string | null;
+  notes?: string | null;
+  isActive?: boolean;
+  ingredients?: import('../types/api.js').MediaRecipeIngredientInput[];
+}): Promise<{ recipe: import('../types/api.js').MediaRecipeItem }> {
+  return apiRequest('/plant-materials/media-recipes', { method: 'POST', body: payload });
+}
+
+export async function updateMediaRecipeApi(
+  recipeId: string,
+  payload: Partial<Parameters<typeof createMediaRecipeApi>[0]>
+): Promise<{ recipe: import('../types/api.js').MediaRecipeItem }> {
+  return apiRequest(`/plant-materials/media-recipes/${encodeURIComponent(recipeId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function scaleMediaRecipeApi(
+  recipeId: string,
+  volumeMl: number
+): Promise<{ preview: import('../types/api.js').MediaRecipeScalePreview }> {
+  return apiRequest(
+    `/plant-materials/media-recipes/${encodeURIComponent(recipeId)}/scale?volumeMl=${encodeURIComponent(String(volumeMl))}`,
+    { method: 'POST', body: { volumeMl } }
+  );
+}
+
+export async function listMediaBatchesApi(params?: {
+  recipeId?: string;
+  status?: import('../types/api.js').MediaBatchStatus;
+  search?: string;
+}): Promise<{ items: import('../types/api.js').MediaBatchItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.recipeId) qs.set('recipeId', params.recipeId);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.search) qs.set('search', params.search);
+  const query = qs.toString();
+  return apiRequest(`/plant-materials/media-batches${query ? `?${query}` : ''}`);
+}
+
+export async function createMediaBatchApi(payload: {
+  batchCode: string;
+  recipeId: string;
+  preparedVolumeMl: number;
+  measuredPh?: number | null;
+  autoclaveTempC?: number | null;
+  autoclaveDurationMin?: number | null;
+  autoclaveCycleCode?: string | null;
+  equipmentId?: string | null;
+  preparedAt?: string | null;
+  expiresAt?: string | null;
+  status?: import('../types/api.js').MediaBatchStatus;
+  notes?: string | null;
+  stockDeductions?: Array<{
+    inventoryLotId: string;
+    quantity: number;
+    unitText?: string | null;
+    notes?: string | null;
+  }>;
+}): Promise<{ batch: import('../types/api.js').MediaBatchItem }> {
+  return apiRequest('/plant-materials/media-batches', { method: 'POST', body: payload });
+}
+
+export async function updateMediaBatchApi(
+  batchId: string,
+  payload: Partial<{
+    measuredPh: number | null;
+    autoclaveTempC: number | null;
+    autoclaveDurationMin: number | null;
+    autoclaveCycleCode: string | null;
+    equipmentId: string | null;
+    expiresAt: string | null;
+    status: import('../types/api.js').MediaBatchStatus;
+    notes: string | null;
+  }>
+): Promise<{ batch: import('../types/api.js').MediaBatchItem }> {
+  return apiRequest(`/plant-materials/media-batches/${encodeURIComponent(batchId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function getContaminationAnalyticsApi(params?: {
+  dateFrom?: string;
+  dateTo?: string;
+  recipeId?: string;
+  mediaBatchId?: string;
+  contaminationAgent?: import('../types/api.js').ContaminationAgent;
+  materialId?: string;
+}): Promise<{ analytics: import('../types/api.js').ContaminationAnalyticsReport }> {
+  const qs = new URLSearchParams();
+  if (params?.dateFrom) qs.set('dateFrom', params.dateFrom);
+  if (params?.dateTo) qs.set('dateTo', params.dateTo);
+  if (params?.recipeId) qs.set('recipeId', params.recipeId);
+  if (params?.mediaBatchId) qs.set('mediaBatchId', params.mediaBatchId);
+  if (params?.contaminationAgent) qs.set('contaminationAgent', params.contaminationAgent);
+  if (params?.materialId) qs.set('materialId', params.materialId);
+  const query = qs.toString();
+  return apiRequest(`/plant-materials/contamination-analytics${query ? `?${query}` : ''}`);
+}
+
+// ============================================================================
+// Phase 3B: Experiment Spatial Layouts API
+// ============================================================================
+
+export async function listExperimentSpatialLayoutsApi(
+  experimentId: string
+): Promise<{ items: import('../types/api.js').SpatialLayoutSummary[] }> {
+  return apiRequest(`/experiments/${encodeURIComponent(experimentId)}/spatial-layouts`);
+}
+
+export async function getExperimentSpatialLayoutApi(
+  experimentId: string,
+  layoutId: string
+): Promise<{ layout: import('../types/api.js').SpatialLayoutDetail }> {
+  return apiRequest(
+    `/experiments/${encodeURIComponent(experimentId)}/spatial-layouts/${encodeURIComponent(layoutId)}`
+  );
+}
+
+export async function createExperimentSpatialLayoutApi(
+  experimentId: string,
+  payload: {
+    code: string;
+    name: string;
+    environmentType?: import('../types/api.js').SpatialEnvironmentType;
+    designType?: import('../types/api.js').SpatialDesignType;
+    rows: number;
+    cols: number;
+    blockCount?: number;
+    locationId?: string | null;
+    randomizationSeed?: string | null;
+    metadata?: Record<string, unknown>;
+    initializeCells?: boolean;
+  }
+): Promise<{ layout: import('../types/api.js').SpatialLayoutDetail }> {
+  return apiRequest(`/experiments/${encodeURIComponent(experimentId)}/spatial-layouts`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function updateExperimentSpatialLayoutApi(
+  experimentId: string,
+  layoutId: string,
+  payload: Partial<Parameters<typeof createExperimentSpatialLayoutApi>[1]>
+): Promise<{ layout: import('../types/api.js').SpatialLayoutDetail }> {
+  return apiRequest(
+    `/experiments/${encodeURIComponent(experimentId)}/spatial-layouts/${encodeURIComponent(layoutId)}`,
+    { method: 'PATCH', body: payload }
+  );
+}
+
+export async function upsertExperimentSpatialCellsApi(
+  experimentId: string,
+  layoutId: string,
+  cells: Array<{
+    rowIndex: number;
+    colIndex: number;
+    cellLabel?: string | null;
+    blockNumber?: number | null;
+    experimentGroupId?: string | null;
+    experimentReplicateId?: string | null;
+    sampleId?: string | null;
+    plantMaterialId?: string | null;
+    status?: import('../types/api.js').SpatialCellStatus;
+    notes?: string | null;
+  }>
+): Promise<{ layout: import('../types/api.js').SpatialLayoutDetail }> {
+  return apiRequest(
+    `/experiments/${encodeURIComponent(experimentId)}/spatial-layouts/${encodeURIComponent(layoutId)}/cells`,
+    { method: 'PUT', body: { cells } }
+  );
+}
+
+export async function randomizeExperimentSpatialLayoutApi(
+  experimentId: string,
+  layoutId: string,
+  payload?: {
+    designType?: import('../types/api.js').SpatialDesignType;
+    seed?: string;
+    blockCount?: number;
+    groupIds?: string[];
+    preserveNonEmptyStatus?: boolean;
+  }
+): Promise<{ layout: import('../types/api.js').SpatialLayoutDetail }> {
+  return apiRequest(
+    `/experiments/${encodeURIComponent(experimentId)}/spatial-layouts/${encodeURIComponent(layoutId)}/randomize`,
+    { method: 'POST', body: payload ?? {} }
+  );
+}
+
+export async function recordSpatialCellObservationApi(
+  experimentId: string,
+  layoutId: string,
+  cellId: string,
+  payload: {
+    variableKey: string;
+    variableName: string;
+    unit?: string | null;
+    dataType: 'numeric' | 'integer' | 'categorical' | 'boolean' | 'text';
+    isMissing?: boolean;
+    valueNumeric?: number | null;
+    valueInteger?: number | null;
+    valueText?: string | null;
+    valueBoolean?: boolean | null;
+    valueCategorical?: string | null;
+    validityStatus?: 'valid' | 'suspect' | 'invalid';
+    observedAt?: string | null;
+    notes?: string | null;
+  }
+): Promise<{
+  observation: import('../types/api.js').SpatialCellLatestObservation & {
+    experimentId: string;
+    experimentGroupId: string | null;
+    experimentReplicateId: string | null;
+    sampleId: string | null;
+    plantMaterialId: string | null;
+    validityStatus: string;
+    notes: string | null;
+  };
+  cellId: string;
+  cellLabel: string;
+}> {
+  return apiRequest(
+    `/experiments/${encodeURIComponent(experimentId)}/spatial-layouts/${encodeURIComponent(layoutId)}/cells/${encodeURIComponent(cellId)}/observations`,
+    { method: 'POST', body: payload }
+  );
+}
+
+// ============================================================================
+// Phase 4A: API Tokens (PAT), Outgoing Webhooks, Optional SMTP & Scheduler
+// ============================================================================
+
+export async function fetchApiTokensApi(): Promise<{
+  items: import('../types/api.js').ApiTokenItem[];
+  availableScopes: import('../types/api.js').ApiTokenScopeDefinition[];
+}> {
+  return apiRequest('/api-tokens');
+}
+
+export async function createApiTokenApi(payload: {
+  name: string;
+  scopes: string[];
+  expiresInDays?: number | null;
+}): Promise<{
+  token: import('../types/api.js').ApiTokenItem;
+  rawToken: string;
+}> {
+  return apiRequest('/api-tokens', { method: 'POST', body: payload });
+}
+
+export async function revokeApiTokenApi(tokenId: string): Promise<{
+  token: import('../types/api.js').ApiTokenItem;
+}> {
+  return apiRequest(`/api-tokens/${encodeURIComponent(tokenId)}/revoke`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function fetchWebhooksApi(): Promise<{
+  items: import('../types/api.js').WebhookSubscriptionItem[];
+  availableEvents: import('../types/api.js').WebhookEventOption[];
+}> {
+  return apiRequest('/integrations/webhooks');
+}
+
+export async function createWebhookApi(payload: {
+  name: string;
+  targetUrl: string;
+  secretHmac?: string;
+  eventTypes: string[];
+  isActive?: boolean;
+}): Promise<{
+  webhook: import('../types/api.js').WebhookSubscriptionItem;
+  secretHmac: string;
+}> {
+  return apiRequest('/integrations/webhooks', { method: 'POST', body: payload });
+}
+
+export async function updateWebhookApi(
+  webhookId: string,
+  payload: {
+    name?: string;
+    targetUrl?: string;
+    secretHmac?: string;
+    eventTypes?: string[];
+    isActive?: boolean;
+  }
+): Promise<{ webhook: import('../types/api.js').WebhookSubscriptionItem }> {
+  return apiRequest(`/integrations/webhooks/${encodeURIComponent(webhookId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteWebhookApi(webhookId: string): Promise<{ deleted: boolean }> {
+  return apiRequest(`/integrations/webhooks/${encodeURIComponent(webhookId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchWebhookDeliveriesApi(webhookId: string): Promise<{
+  items: import('../types/api.js').WebhookDeliveryItem[];
+}> {
+  return apiRequest(`/integrations/webhooks/${encodeURIComponent(webhookId)}/deliveries`);
+}
+
+export async function testWebhookApi(webhookId: string): Promise<{
+  delivery: import('../types/api.js').WebhookDeliveryItem;
+}> {
+  return apiRequest(`/integrations/webhooks/${encodeURIComponent(webhookId)}/test`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function fetchSmtpSettingsApi(): Promise<{
+  settings: import('../types/api.js').LabSmtpSettingsItem;
+}> {
+  return apiRequest('/integrations/smtp');
+}
+
+export async function updateSmtpSettingsApi(payload: {
+  enabled?: boolean;
+  host?: string | null;
+  port?: number;
+  secure?: boolean;
+  username?: string | null;
+  password?: string | null;
+  clearPassword?: boolean;
+  fromEmail?: string | null;
+  fromName?: string | null;
+  recipientEmails?: string[];
+}): Promise<{ settings: import('../types/api.js').LabSmtpSettingsItem }> {
+  return apiRequest('/integrations/smtp', { method: 'PATCH', body: payload });
+}
+
+export async function testSmtpSettingsApi(payload?: {
+  recipientEmail?: string | null;
+}): Promise<{ sent: boolean; result: { accepted: string[]; messageId: string; serverResponse: string } }> {
+  return apiRequest('/integrations/smtp/test', { method: 'POST', body: payload ?? {} });
+}
+
+export async function fetchScheduledJobsApi(): Promise<{
+  items: import('../types/api.js').ScheduledJobItem[];
+  jobTypes: import('../types/api.js').ScheduledJobTypeOption[];
+}> {
+  return apiRequest('/scheduler/jobs');
+}
+
+export async function createScheduledJobApi(payload: {
+  code: string;
+  name: string;
+  jobType: import('../types/api.js').ScheduledJobType;
+  intervalUnit: import('../types/api.js').ScheduleIntervalUnit;
+  intervalValue?: number;
+  runHourUtc?: number;
+  runDayOfWeek?: number | null;
+  isActive?: boolean;
+}): Promise<{ job: import('../types/api.js').ScheduledJobItem }> {
+  return apiRequest('/scheduler/jobs', { method: 'POST', body: payload });
+}
+
+export async function updateScheduledJobApi(
+  jobId: string,
+  payload: {
+    name?: string;
+    intervalUnit?: import('../types/api.js').ScheduleIntervalUnit;
+    intervalValue?: number;
+    runHourUtc?: number;
+    runDayOfWeek?: number | null;
+    isActive?: boolean;
+  }
+): Promise<{ job: import('../types/api.js').ScheduledJobItem }> {
+  return apiRequest(`/scheduler/jobs/${encodeURIComponent(jobId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function fetchScheduledJobRunsApi(jobId: string): Promise<{
+  items: import('../types/api.js').ScheduledJobRunItem[];
+}> {
+  return apiRequest(`/scheduler/jobs/${encodeURIComponent(jobId)}/runs`);
+}
+
+export async function runScheduledJobNowApi(jobId: string): Promise<{
+  job: import('../types/api.js').ScheduledJobItem;
+  run: import('../types/api.js').ScheduledJobRunItem;
+}> {
+  return apiRequest(`/scheduler/jobs/${encodeURIComponent(jobId)}/run-now`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+// ============================================================================
+// Phase 4B – Bookable Resources, Recurring Schedules & .ics Export
+// ============================================================================
+
+export async function listBookableResourcesApi(params?: {
+  resourceType?: import('../types/api.js').BookableResourceType;
+  status?: import('../types/api.js').BookableResourceStatus;
+  includeInactive?: boolean;
+  search?: string;
+}): Promise<{ items: import('../types/api.js').BookableResourceItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.resourceType) qs.set('resourceType', params.resourceType);
+  if (params?.status) qs.set('status', params.status);
+  if (params?.includeInactive) qs.set('includeInactive', 'true');
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/resources${suffix}`);
+}
+
+export async function createBookableResourceApi(payload: {
+  code: string;
+  name: string;
+  resourceType: import('../types/api.js').BookableResourceType;
+  locationId?: string | null;
+  equipmentId?: string | null;
+  capacity?: number | null;
+  status?: import('../types/api.js').BookableResourceStatus;
+  bookingNotes?: string | null;
+}): Promise<{ resource: import('../types/api.js').BookableResourceItem }> {
+  return apiRequest('/resources', { method: 'POST', body: payload });
+}
+
+export async function updateBookableResourceApi(
+  resourceId: string,
+  payload: {
+    name?: string;
+    resourceType?: import('../types/api.js').BookableResourceType;
+    locationId?: string | null;
+    equipmentId?: string | null;
+    capacity?: number | null;
+    status?: import('../types/api.js').BookableResourceStatus;
+    bookingNotes?: string | null;
+    isActive?: boolean;
+  }
+): Promise<{ resource: import('../types/api.js').BookableResourceItem }> {
+  return apiRequest(`/resources/${encodeURIComponent(resourceId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function listResourceReservationsApi(
+  resourceId: string,
+  params?: {
+    from?: string;
+    to?: string;
+    status?: import('../types/api.js').ResourceReservationStatus;
+  }
+): Promise<{ items: import('../types/api.js').ResourceReservationItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  if (params?.status) qs.set('status', params.status);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/resources/${encodeURIComponent(resourceId)}/reservations${suffix}`);
+}
+
+export async function createResourceReservationApi(
+  resourceId: string,
+  payload: {
+    title: string;
+    purpose: string;
+    startsAt: string;
+    endsAt: string;
+    projectId?: string | null;
+    notes?: string | null;
+  }
+): Promise<{ reservation: import('../types/api.js').ResourceReservationItem }> {
+  return apiRequest(`/resources/${encodeURIComponent(resourceId)}/reservations`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function cancelResourceReservationApi(
+  reservationId: string
+): Promise<{ reservation: import('../types/api.js').ResourceReservationItem }> {
+  return apiRequest(`/resources/reservations/${encodeURIComponent(reservationId)}/cancel`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function createRecurringResourceReservationApi(payload: {
+  resourceId: string;
+  title: string;
+  purpose: string;
+  projectId?: string | null;
+  recurrenceRule: import('../types/api.js').RecurrenceRule;
+  intervalValue?: number;
+  daysOfWeek?: number[] | null;
+  seriesStartDate: string;
+  seriesEndDate?: string | null;
+  occurrenceCount?: number | null;
+  startTimeLocal: string;
+  endTimeLocal: string;
+  timezoneOffsetMinutes?: number;
+  notes?: string | null;
+  skipConflicts?: boolean;
+}): Promise<
+  import('../types/api.js').RecurringReservationResponse<
+    import('../types/api.js').ResourceReservationItem
+  >
+> {
+  return apiRequest('/resources/reservations/recurring', { method: 'POST', body: payload });
+}
+
+export async function createRecurringEquipmentReservationApi(
+  equipmentId: string,
+  payload: {
+    title: string;
+    purpose: string;
+    projectId?: string | null;
+    recurrenceRule: import('../types/api.js').RecurrenceRule;
+    intervalValue?: number;
+    daysOfWeek?: number[] | null;
+    seriesStartDate: string;
+    seriesEndDate?: string | null;
+    occurrenceCount?: number | null;
+    startTimeLocal: string;
+    endTimeLocal: string;
+    timezoneOffsetMinutes?: number;
+    notes?: string | null;
+    skipConflicts?: boolean;
+  }
+): Promise<
+  import('../types/api.js').RecurringReservationResponse<EquipmentReservationItem>
+> {
+  return apiRequest(`/equipment/${encodeURIComponent(equipmentId)}/reservations/recurring`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function downloadReservationsCalendarIcsApi(params?: {
+  scope?: 'mine' | 'lab';
+  resourceId?: string;
+  equipmentId?: string;
+  from?: string;
+  to?: string;
+}): Promise<{ blob: Blob; fileName: string }> {
+  const qs = new URLSearchParams();
+  if (params?.scope) qs.set('scope', params.scope);
+  if (params?.resourceId) qs.set('resourceId', params.resourceId);
+  if (params?.equipmentId) qs.set('equipmentId', params.equipmentId);
+  if (params?.from) qs.set('from', params.from);
+  if (params?.to) qs.set('to', params.to);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return downloadBinaryFile(`/reservations/calendar.ics${suffix}`, 'lims-reservations.ics');
+}
+
+// ============================================================================
+// Phase 4B – Optional Molecular Biology Module
+// ============================================================================
+
+export async function listMolecularPrimersApi(params?: {
+  search?: string;
+  orientation?: import('../types/api.js').PrimerOrientation;
+  projectId?: string;
+}): Promise<{ items: import('../types/api.js').MolecularPrimerItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  if (params?.orientation) qs.set('orientation', params.orientation);
+  if (params?.projectId) qs.set('projectId', params.projectId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/molecular/primers${suffix}`);
+}
+
+export async function createMolecularPrimerApi(payload: {
+  code: string;
+  name: string;
+  sequence5To3: string;
+  orientation?: import('../types/api.js').PrimerOrientation;
+  targetGene?: string | null;
+  modification5?: string | null;
+  modification3?: string | null;
+  concentrationUm?: number | null;
+  storageLocationId?: string | null;
+  inventoryLotId?: string | null;
+  projectId?: string | null;
+  notes?: string | null;
+}): Promise<{ primer: import('../types/api.js').MolecularPrimerItem }> {
+  return apiRequest('/molecular/primers', { method: 'POST', body: payload });
+}
+
+export async function updateMolecularPrimerApi(
+  primerId: string,
+  payload: Partial<{
+    name: string;
+    sequence5To3: string;
+    orientation: import('../types/api.js').PrimerOrientation;
+    targetGene: string | null;
+    modification5: string | null;
+    modification3: string | null;
+    concentrationUm: number | null;
+    storageLocationId: string | null;
+    inventoryLotId: string | null;
+    projectId: string | null;
+    notes: string | null;
+  }>
+): Promise<{ primer: import('../types/api.js').MolecularPrimerItem }> {
+  return apiRequest(`/molecular/primers/${encodeURIComponent(primerId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function listMolecularPlasmidsApi(params?: {
+  search?: string;
+  vectorType?: import('../types/api.js').PlasmidVectorType;
+  projectId?: string;
+}): Promise<{ items: import('../types/api.js').MolecularPlasmidItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  if (params?.vectorType) qs.set('vectorType', params.vectorType);
+  if (params?.projectId) qs.set('projectId', params.projectId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/molecular/plasmids${suffix}`);
+}
+
+export async function parseMolecularPlasmidSequenceApi(payload: {
+  content: string;
+  filename?: string | null;
+  formatHint?: import('../types/api.js').SequenceFormat | null;
+  saveFile?: boolean;
+  plasmidId?: string | null;
+}): Promise<{ parsed: import('../types/api.js').ParsedSequencePreview }> {
+  return apiRequest('/molecular/plasmids/parse-sequence', { method: 'POST', body: payload });
+}
+
+export async function createMolecularPlasmidApi(payload: {
+  code: string;
+  name: string;
+  backbone?: string | null;
+  vectorType?: import('../types/api.js').PlasmidVectorType;
+  sizeBp?: number | null;
+  resistanceMarkers?: string[];
+  promoter?: string | null;
+  insertName?: string | null;
+  hostStrain?: string | null;
+  sequenceText?: string | null;
+  sequenceFormat?: import('../types/api.js').SequenceFormat | null;
+  sequenceFileId?: string | null;
+  isCircular?: boolean;
+  projectId?: string | null;
+  notes?: string | null;
+}): Promise<{ plasmid: import('../types/api.js').MolecularPlasmidItem }> {
+  return apiRequest('/molecular/plasmids', { method: 'POST', body: payload });
+}
+
+export async function updateMolecularPlasmidApi(
+  plasmidId: string,
+  payload: Partial<{
+    name: string;
+    backbone: string | null;
+    vectorType: import('../types/api.js').PlasmidVectorType;
+    sizeBp: number | null;
+    resistanceMarkers: string[];
+    promoter: string | null;
+    insertName: string | null;
+    hostStrain: string | null;
+    sequenceText: string | null;
+    sequenceFormat: import('../types/api.js').SequenceFormat | null;
+    sequenceFileId: string | null;
+    isCircular: boolean;
+    projectId: string | null;
+    notes: string | null;
+  }>
+): Promise<{ plasmid: import('../types/api.js').MolecularPlasmidItem }> {
+  return apiRequest(`/molecular/plasmids/${encodeURIComponent(plasmidId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function downloadPlasmidFastaApi(
+  plasmidId: string,
+  fallbackCode?: string
+): Promise<{ blob: Blob; fileName: string }> {
+  return downloadBinaryFile(
+    `/molecular/plasmids/${encodeURIComponent(plasmidId)}/export.fasta`,
+    `${fallbackCode || plasmidId}.fasta`
+  );
+}
+
+export async function listMolecularConstructsApi(params?: {
+  search?: string;
+  constructType?: import('../types/api.js').ConstructType;
+  verificationStatus?: import('../types/api.js').ConstructVerificationStatus;
+  projectId?: string;
+}): Promise<{ items: import('../types/api.js').MolecularConstructItem[] }> {
+  const qs = new URLSearchParams();
+  if (params?.search?.trim()) qs.set('search', params.search.trim());
+  if (params?.constructType) qs.set('constructType', params.constructType);
+  if (params?.verificationStatus) qs.set('verificationStatus', params.verificationStatus);
+  if (params?.projectId) qs.set('projectId', params.projectId);
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return apiRequest(`/molecular/constructs${suffix}`);
+}
+
+export async function createMolecularConstructApi(payload: {
+  code: string;
+  name: string;
+  constructType?: import('../types/api.js').ConstructType;
+  plasmidId?: string | null;
+  forwardPrimerId?: string | null;
+  reversePrimerId?: string | null;
+  targetSpecies?: string | null;
+  targetLocus?: string | null;
+  expectedAmpliconBp?: number | null;
+  verificationStatus?: import('../types/api.js').ConstructVerificationStatus;
+  sequenceFileId?: string | null;
+  projectId?: string | null;
+  notes?: string | null;
+}): Promise<{ construct: import('../types/api.js').MolecularConstructItem }> {
+  return apiRequest('/molecular/constructs', { method: 'POST', body: payload });
+}
+
+export async function updateMolecularConstructApi(
+  constructId: string,
+  payload: Partial<{
+    name: string;
+    constructType: import('../types/api.js').ConstructType;
+    plasmidId: string | null;
+    forwardPrimerId: string | null;
+    reversePrimerId: string | null;
+    targetSpecies: string | null;
+    targetLocus: string | null;
+    expectedAmpliconBp: number | null;
+    verificationStatus: import('../types/api.js').ConstructVerificationStatus;
+    sequenceFileId: string | null;
+    projectId: string | null;
+    notes: string | null;
+  }>
+): Promise<{ construct: import('../types/api.js').MolecularConstructItem }> {
+  return apiRequest(`/molecular/constructs/${encodeURIComponent(constructId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function listMolecularConstructLinksApi(
+  constructId: string
+): Promise<{ items: import('../types/api.js').MolecularEntityLinkItem[] }> {
+  return apiRequest(`/molecular/constructs/${encodeURIComponent(constructId)}/links`);
+}
+
+export async function createMolecularConstructLinkApi(
+  constructId: string,
+  payload: {
+    targetType: import('../types/api.js').MolecularLinkTargetType;
+    targetId: string;
+    linkRole: import('../types/api.js').MolecularLinkRole;
+    notes?: string | null;
+  }
+): Promise<{ link: import('../types/api.js').MolecularEntityLinkItem }> {
+  return apiRequest(`/molecular/constructs/${encodeURIComponent(constructId)}/links`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function deleteMolecularConstructLinkApi(
+  constructId: string,
+  linkId: string
+): Promise<{ deleted: true; id: string }> {
+  return apiRequest(
+    `/molecular/constructs/${encodeURIComponent(constructId)}/links/${encodeURIComponent(linkId)}`,
+    { method: 'DELETE' }
+  );
 }

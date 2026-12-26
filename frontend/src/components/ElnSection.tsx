@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatScientificText } from '../utils/formatScientificText.js';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { Drawer } from './ui/Drawer.js';
+import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
 import {
+  ApiClientError,
   archiveElnEntryApi,
   createElnCorrectionApi,
   createElnEntryApi,
   createProtocolApi,
   createProtocolVersionApi,
+  downloadElnEntryPdfApi,
   fetchElnEntries,
   fetchElnEntryById,
   fetchExperiments,
@@ -18,6 +22,7 @@ import {
   listDatasetsApi,
   listEquipmentUsageLogsApi,
   listStockMovementsApi,
+  triggerBrowserDownload,
   updateElnEntryApi,
   updateProtocolApi,
 } from '../api/client.js';
@@ -55,47 +60,39 @@ interface ElnSectionProps {
   onNavigateToAnalysis?: (analysisId: string) => void;
 }
 
-const ENTRY_TYPE_LABELS: Record<ElnEntryType, string> = {
-  experiment_prep: 'Deney Hazırlığı',
-  materials_methods: 'Materyal ve Yöntem',
-  procedure_log: 'Uygulama / İşlem Kaydı',
-  observation: 'Gözlem',
-  measurement: 'Ölçüm',
-  result: 'Sonuç',
-  protocol_deviation: 'Protokol Sapması',
-  general_note: 'Genel Laboratuvar Notu',
+const ENTRY_TYPE_KEYS: Record<ElnEntryType, TranslationKey> = {
+  experiment_prep: 'eln.entryType.experiment_prep',
+  materials_methods: 'eln.entryType.materials_methods',
+  procedure_log: 'eln.entryType.procedure_log',
+  observation: 'eln.entryType.observation',
+  measurement: 'eln.entryType.measurement',
+  result: 'eln.entryType.result',
+  protocol_deviation: 'eln.entryType.protocol_deviation',
+  general_note: 'eln.entryType.general_note',
 };
 
-const ENTRY_STATUS_LABELS: Record<ElnEntryStatus, string> = {
-  draft: 'Taslak',
-  finalized: 'Kesinleştirilmiş',
-  archived: 'Arşivlenmiş',
+const ENTRY_STATUS_KEYS: Record<ElnEntryStatus, TranslationKey> = {
+  draft: 'eln.entryStatus.draft',
+  finalized: 'eln.entryStatus.finalized',
+  archived: 'eln.entryStatus.archived',
 };
 
-const PROTOCOL_CATEGORY_LABELS: Record<string, string> = {
-  tissue_culture: 'Doku Kültürü',
-  molecular_biology: 'Moleküler Biyoloji',
-  microbiology: 'Mikrobiyoloji',
-  biochemistry: 'Biyokimya',
-  stress_tolerance: 'Stres Toleransı',
-  phenotyping: 'Fenotipleme',
-  sample_prep: 'Numune Hazırlığı',
-  other: 'Diğer',
+const PROTOCOL_CATEGORY_KEYS: Record<string, TranslationKey> = {
+  tissue_culture: 'eln.protocolCategory.tissue_culture',
+  molecular_biology: 'eln.protocolCategory.molecular_biology',
+  microbiology: 'eln.protocolCategory.microbiology',
+  biochemistry: 'eln.protocolCategory.biochemistry',
+  stress_tolerance: 'eln.protocolCategory.stress_tolerance',
+  phenotyping: 'eln.protocolCategory.phenotyping',
+  sample_prep: 'eln.protocolCategory.sample_prep',
+  other: 'eln.protocolCategory.other',
 };
 
-const PROTOCOL_STATUS_LABELS: Record<ProtocolStatus, string> = {
-  draft: 'Taslak',
-  active: 'Aktif',
-  archived: 'Arşivlenmiş',
+const PROTOCOL_STATUS_KEYS: Record<ProtocolStatus, TranslationKey> = {
+  draft: 'eln.protocolStatus.draft',
+  active: 'eln.protocolStatus.active',
+  archived: 'eln.protocolStatus.archived',
 };
-
-function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('tr-TR', {
-    dateStyle: 'short',
-    timeStyle: 'short',
-  });
-}
 
 function toDatetimeLocalValue(iso?: string | null): string {
   const date = iso ? new Date(iso) : new Date();
@@ -118,6 +115,11 @@ export function ElnSection({
   onCreateDatasetFromEln,
   onNavigateToAnalysis,
 }: ElnSectionProps) {
+  const { t, formatDate } = useI18n();
+  const formatDateTime = (iso: string | null | undefined): string =>
+    formatDate(iso, { dateStyle: 'short', timeStyle: 'short' });
+  const getProtocolCategoryLabel = (category: string): string =>
+    category in PROTOCOL_CATEGORY_KEYS ? t(PROTOCOL_CATEGORY_KEYS[category]!) : category;
   const canWrite = activeLab.role !== 'viewer';
 
   const [subView, setSubView] = useState<'entries' | 'protocols'>('entries');
@@ -180,6 +182,11 @@ export function ElnSection({
   // Archive Modal
   const [archiveTarget, setArchiveTarget] = useState<ElnEntryDetailItem | null>(null);
   const [archiveReason, setArchiveReason] = useState('');
+  const [esignTarget, setEsignTarget] = useState<{
+    entryId: string;
+    label: string;
+    forFinalize: boolean;
+  } | null>(null);
 
   // Protocols state
   const [protoSearch, setProtoSearch] = useState('');
@@ -258,7 +265,7 @@ export function ElnSection({
       setEntriesTotalPages(res.pagination.totalPages);
       setLabMembers(res.labMembers);
     } catch (err) {
-      setEntriesError(err instanceof Error ? err.message : 'Defter kayıtları yüklenemedi.');
+      setEntriesError(err instanceof Error ? err.message : t('eln.error.loadEntriesFailed'));
     } finally {
       setEntriesLoading(false);
     }
@@ -271,6 +278,7 @@ export function ElnSection({
     dateFrom,
     dateTo,
     page,
+    t,
   ]);
 
   const loadProtocolsList = useCallback(async () => {
@@ -285,11 +293,11 @@ export function ElnSection({
       });
       setProtocols(res.items);
     } catch (err) {
-      setProtoError(err instanceof Error ? err.message : 'Protokoller yüklenemedi.');
+      setProtoError(err instanceof Error ? err.message : t('eln.error.loadProtocolsFailed'));
     } finally {
       setProtoLoading(false);
     }
-  }, [protoSearch, protoCategoryFilter, protoStatusFilter]);
+  }, [protoSearch, protoCategoryFilter, protoStatusFilter, t]);
 
   useEffect(() => {
     void loadReferenceData();
@@ -344,7 +352,7 @@ export function ElnSection({
       const res = await fetchProtocolById(protoId);
       setDetailProtocol(res.protocol);
     } catch (err) {
-      setProtoError(err instanceof Error ? err.message : 'Protokol detayı yüklenemedi.');
+      setProtoError(err instanceof Error ? err.message : t('eln.error.loadProtocolDetailFailed'));
     } finally {
       setProtoDetailLoading(false);
     }
@@ -429,7 +437,7 @@ export function ElnSection({
       const res = await fetchElnEntryById(entryId);
       setDetailEntry(res.entry);
     } catch (err) {
-      setEntriesError(err instanceof Error ? err.message : 'Kayıt detayı yüklenemedi.');
+      setEntriesError(err instanceof Error ? err.message : t('eln.error.loadEntryDetailFailed'));
     } finally {
       setDetailLoading(false);
     }
@@ -483,7 +491,7 @@ export function ElnSection({
     setFormError(null);
     setFExperimentId(entry.experimentId);
     setFEntryCode(`${entry.entryCode}-COR1`);
-    setFTitle(`Düzeltme: ${entry.title}`);
+    setFTitle(t('eln.correction.titlePrefix', { title: entry.title }));
     setFEntryType(entry.entryType);
     setFRecordedAt(toDatetimeLocalValue());
     setFProtocolId(entry.protocolId ?? '');
@@ -570,19 +578,43 @@ export function ElnSection({
       setDetailEntry(savedEntry);
       await loadEntries();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Defter kaydı kaydedilemedi.');
+      setFormError(err instanceof Error ? err.message : t('eln.error.saveEntryFailed'));
     } finally {
       setFormSaving(false);
     }
   }
 
-  async function handleFinalizeDetail(entryId: string) {
+  async function handleFinalizeDetail(
+    entryId: string,
+    signature?: import('../types/api.js').InlineSignaturePayload
+  ) {
     try {
-      const res = await finalizeElnEntryApi(entryId);
+      const res = await finalizeElnEntryApi(entryId, signature);
       setDetailEntry(res.entry);
       await loadEntries();
     } catch (err) {
-      setEntriesError(err instanceof Error ? err.message : 'Kayıt kesinleştirilemedi.');
+      if (
+        err instanceof ApiClientError &&
+        (err.statusCode === 428 || err.code === 'ELECTRONIC_SIGNATURE_REQUIRED')
+      ) {
+        setEsignTarget({
+          entryId,
+          label: detailEntry ? `${detailEntry.entryCode} — ${detailEntry.title}` : entryId,
+          forFinalize: true,
+        });
+        return;
+      }
+      if (signature) throw err;
+      setEntriesError(err instanceof Error ? err.message : t('eln.error.finalizeFailed'));
+    }
+  }
+
+  async function handleExportElnPdf(entryId: string) {
+    try {
+      const { blob, fileName } = await downloadElnEntryPdfApi(entryId);
+      triggerBrowserDownload(blob, fileName);
+    } catch (err) {
+      setEntriesError(err instanceof Error ? err.message : t('eln.error.exportPdfFailed'));
     }
   }
 
@@ -595,7 +627,7 @@ export function ElnSection({
       setDetailEntry(res.entry);
       await loadEntries();
     } catch (err) {
-      setEntriesError(err instanceof Error ? err.message : 'Kayıt arşivlenemedi.');
+      setEntriesError(err instanceof Error ? err.message : t('eln.error.archiveFailed'));
     }
   }
 
@@ -625,7 +657,7 @@ export function ElnSection({
         status: pStatus,
         initialVersion: hasStep
           ? {
-              changeSummary: 'İlk sürüm (v1)',
+              changeSummary: t('eln.protocols.initialVersionSummary'),
               steps: [
                 {
                   stepNumber: 1,
@@ -643,7 +675,7 @@ export function ElnSection({
       setDetailProtocol(res.protocol);
       await loadProtocolsList();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Protokol oluşturulamadı.');
+      setFormError(err instanceof Error ? err.message : t('eln.error.createProtocolFailed'));
     } finally {
       setFormSaving(false);
     }
@@ -680,7 +712,7 @@ export function ElnSection({
       setShowNewVersionModal(false);
       await loadProtocolsList();
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Yeni sürüm oluşturulamadı.');
+      setFormError(err instanceof Error ? err.message : t('eln.error.createVersionFailed'));
     } finally {
       setFormSaving(false);
     }
@@ -692,7 +724,7 @@ export function ElnSection({
       setDetailProtocol(res.protocol);
       await loadProtocolsList();
     } catch (err) {
-      setProtoError(err instanceof Error ? err.message : 'Protokol durumu güncellenemedi.');
+      setProtoError(err instanceof Error ? err.message : t('eln.error.updateProtocolStatusFailed'));
     }
   }
 
@@ -700,10 +732,9 @@ export function ElnSection({
     <section className="card eln-section">
       <div className="section-header-row eln-header-row">
         <div>
-          <h2>Elektronik Laboratuvar Defteri (ELN)</h2>
+          <h2>{t('eln.heading')}</h2>
           <p className="muted-text">
-            Deney işlem basamakları, protokol sürümleri, gözlemler, ölçümler ve değişmez bilimsel
-            kayıtlar
+            {t('eln.subtitle')}
           </p>
         </div>
         <div className="eln-header-actions">
@@ -713,7 +744,7 @@ export function ElnSection({
               className="btn btn-primary"
               onClick={() => openCreateEntryModal()}
             >
-              + Yeni Defter Kaydı
+              {t('eln.actions.newEntry')}
             </button>
           )}
           {subView === 'protocols' && canWrite && (
@@ -734,26 +765,26 @@ export function ElnSection({
                 setShowCreateProtoModal(true);
               }}
             >
-              + Yeni Protokol
+              {t('eln.actions.newProtocol')}
             </button>
           )}
         </div>
       </div>
 
-      <div className="eln-subnav" role="tablist" aria-label="ELN Görünümü">
+      <div className="eln-subnav" role="tablist" aria-label={t('eln.subnav.ariaLabel')}>
         <button
           type="button"
           className={`detail-subtab-btn ${subView === 'entries' ? 'active' : ''}`}
           onClick={() => setSubView('entries')}
         >
-          Defter Kayıtları ({entriesTotal})
+          {t('eln.subnav.entries', { count: entriesTotal })}
         </button>
         <button
           type="button"
           className={`detail-subtab-btn ${subView === 'protocols' ? 'active' : ''}`}
           onClick={() => setSubView('protocols')}
         >
-          Protokol Yönetimi ({protocols.length})
+          {t('eln.subnav.protocols', { count: protocols.length })}
         </button>
       </div>
 
@@ -763,7 +794,7 @@ export function ElnSection({
             <input
               type="search"
               className="ui-input"
-              placeholder="Kod, başlık, içerik veya etiket ara..."
+              placeholder={t('eln.entries.searchPlaceholder')}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -778,7 +809,7 @@ export function ElnSection({
                 setPage(1);
               }}
             >
-              <option value="">Tüm Deneyler</option>
+              <option value="">{t('eln.entries.filter.allExperiments')}</option>
               {experiments.map((exp) => (
                 <option key={exp.id} value={exp.id}>
                   {exp.experimentCode} — {exp.title}
@@ -793,10 +824,10 @@ export function ElnSection({
                 setPage(1);
               }}
             >
-              <option value="">Tüm Kayıt Türleri</option>
-              {Object.entries(ENTRY_TYPE_LABELS).map(([k, label]) => (
+              <option value="">{t('eln.entries.filter.allTypes')}</option>
+              {(Object.entries(ENTRY_TYPE_KEYS) as Array<[ElnEntryType, TranslationKey]>).map(([k, key]) => (
                 <option key={k} value={k}>
-                  {label}
+                  {t(key)}
                 </option>
               ))}
             </select>
@@ -808,10 +839,10 @@ export function ElnSection({
                 setPage(1);
               }}
             >
-              <option value="">Tüm Durumlar</option>
-              <option value="draft">Taslak</option>
-              <option value="finalized">Kesinleştirilmiş</option>
-              <option value="archived">Arşivlenmiş</option>
+              <option value="">{t('eln.entries.filter.allStatuses')}</option>
+              <option value="draft">{t('eln.entryStatus.draft')}</option>
+              <option value="finalized">{t('eln.entryStatus.finalized')}</option>
+              <option value="archived">{t('eln.entryStatus.archived')}</option>
             </select>
             <select
               className="ui-select"
@@ -821,7 +852,7 @@ export function ElnSection({
                 setPage(1);
               }}
             >
-              <option value="">Tüm Kullanıcılar</option>
+              <option value="">{t('eln.entries.filter.allUsers')}</option>
               {labMembers.map((m) => (
                 <option key={m.id} value={m.id}>
                   {m.fullName}
@@ -831,7 +862,7 @@ export function ElnSection({
             <input
               type="date"
               className="ui-input"
-              title="Başlangıç Tarihi"
+              title={t('eln.entries.filter.dateFromTitle')}
               value={dateFrom}
               onChange={(e) => {
                 setDateFrom(e.target.value);
@@ -841,7 +872,7 @@ export function ElnSection({
             <input
               type="date"
               className="ui-input"
-              title="Bitiş Tarihi"
+              title={t('eln.entries.filter.dateToTitle')}
               value={dateTo}
               onChange={(e) => {
                 setDateTo(e.target.value);
@@ -853,10 +884,10 @@ export function ElnSection({
           {entriesError && <div className="alert alert-error">{entriesError}</div>}
 
           {entriesLoading ? (
-            <p className="muted-text">Defter kayıtları yükleniyor...</p>
+            <p className="muted-text">{t('eln.entries.loading')}</p>
           ) : entries.length === 0 ? (
             <div className="empty-state">
-              <p>Seçilen filtrelere uygun laboratuvar defteri kaydı bulunamadı.</p>
+              <p>{t('eln.entries.empty')}</p>
             </div>
           ) : (
             <div className="eln-split-layout" data-testid="eln-split-view">
@@ -876,16 +907,16 @@ export function ElnSection({
                           <code className="mono-code">{entry.entryCode}</code>
                           <div className="eln-list-item-badges">
                             {entry.isCorrection && (
-                              <span className="badge badge-warning">Düzeltme</span>
+                              <span className="badge badge-warning">{t('eln.entries.correctionBadge')}</span>
                             )}
                             <span className={`badge badge-eln-${entry.status}`}>
-                              {ENTRY_STATUS_LABELS[entry.status]}
+                              {t(ENTRY_STATUS_KEYS[entry.status])}
                             </span>
                           </div>
                         </div>
                         <div className="eln-list-item-title">{entry.title}</div>
                         <div className="eln-list-item-meta">
-                          <span>{ENTRY_TYPE_LABELS[entry.entryType]}</span>
+                          <span>{t(ENTRY_TYPE_KEYS[entry.entryType])}</span>
                           <span>·</span>
                           <span className="mono-code">{entry.experimentCode}</span>
                           {entry.protocolCode && (
@@ -904,7 +935,7 @@ export function ElnSection({
                         {entry.linkedSamples.length > 0 && (
                           <div className="eln-list-item-samples">
                             <span className="badge badge-neutral tabular-nums">
-                              {entry.linkedSamples.length} numune bağlı
+                              {t('eln.entries.linkedSamplesCount', { count: entry.linkedSamples.length })}
                             </span>
                           </div>
                         )}
@@ -921,10 +952,10 @@ export function ElnSection({
                       disabled={page <= 1}
                       onClick={() => setPage((p) => Math.max(1, p - 1))}
                     >
-                      Önceki
+                      {t('eln.pagination.prev')}
                     </button>
                     <span className="muted-text tabular-nums">
-                      Sayfa {page} / {entriesTotalPages}
+                      {t('eln.pagination.pageInfo', { page, totalPages: entriesTotalPages })}
                     </span>
                     <button
                       type="button"
@@ -932,7 +963,7 @@ export function ElnSection({
                       disabled={page >= entriesTotalPages}
                       onClick={() => setPage((p) => p + 1)}
                     >
-                      Sonraki
+                      {t('eln.pagination.next')}
                     </button>
                   </div>
                 )}
@@ -942,12 +973,12 @@ export function ElnSection({
               <div className="eln-split-detail">
                 {detailLoading && !detailEntry ? (
                   <div className="eln-doc-placeholder">
-                    <p className="muted-text">Kayıt yükleniyor...</p>
+                    <p className="muted-text">{t('eln.detail.loading')}</p>
                   </div>
                 ) : !detailEntry ? (
                   <div className="eln-doc-placeholder">
                     <p className="muted-text">
-                      İncelemek için sol listeden bir laboratuvar defteri kaydı seçin.
+                      {t('eln.detail.selectPrompt')}
                     </p>
                   </div>
                 ) : (
@@ -957,19 +988,41 @@ export function ElnSection({
                         <div className="eln-badges-row">
                           <code className="mono-code">{detailEntry.entryCode}</code>
                           <span className={`badge badge-eln-${detailEntry.status}`}>
-                            {ENTRY_STATUS_LABELS[detailEntry.status]}
+                            {t(ENTRY_STATUS_KEYS[detailEntry.status])}
                           </span>
                           <span className="badge badge-neutral">
-                            {ENTRY_TYPE_LABELS[detailEntry.entryType]}
+                            {t(ENTRY_TYPE_KEYS[detailEntry.entryType])}
                           </span>
                           {detailEntry.isCorrection && (
-                            <span className="badge badge-warning">Düzeltme Kaydı</span>
+                            <span className="badge badge-warning">{t('eln.detail.correctionBadge')}</span>
                           )}
                         </div>
                         <h3 className="eln-doc-title">{detailEntry.title}</h3>
                       </div>
 
                       <div className="ui-action-row">
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          data-testid="eln-export-pdf-btn"
+                          onClick={() => void handleExportElnPdf(detailEntry.id)}
+                        >
+                          {t('eln.detail.exportPdfBtn')}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          data-testid="eln-esign-btn"
+                          onClick={() =>
+                            setEsignTarget({
+                              entryId: detailEntry.id,
+                              label: `${detailEntry.entryCode} — ${detailEntry.title}`,
+                              forFinalize: false,
+                            })
+                          }
+                        >
+                          {t('eln.detail.esignBtn')}
+                        </button>
                         {canWrite && detailEntry.status === 'draft' && (
                           <>
                             <button
@@ -977,14 +1030,14 @@ export function ElnSection({
                               className="btn btn-secondary btn-sm"
                               onClick={() => openEditDraftModal(detailEntry)}
                             >
-                              Taslağı Düzenle
+                              {t('eln.detail.editDraftBtn')}
                             </button>
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
                               onClick={() => void handleFinalizeDetail(detailEntry.id)}
                             >
-                              Kaydı Kesinleştir
+                              {t('eln.detail.finalizeBtn')}
                             </button>
                           </>
                         )}
@@ -994,7 +1047,7 @@ export function ElnSection({
                             className="btn btn-primary btn-sm"
                             onClick={() => openCorrectionModal(detailEntry)}
                           >
-                            Düzeltme / Ek Açıklama
+                            {t('eln.detail.createCorrectionBtn')}
                           </button>
                         )}
                         {canWrite && detailEntry.status !== 'archived' && (
@@ -1006,7 +1059,7 @@ export function ElnSection({
                               setArchiveReason('');
                             }}
                           >
-                            Arşivle
+                            {t('eln.detail.archiveBtn')}
                           </button>
                         )}
                       </div>
@@ -1014,16 +1067,16 @@ export function ElnSection({
 
                     {detailEntry.status === 'finalized' && (
                       <div className="alert alert-info">
-                        Bu kayıt <strong>{formatDateTime(detailEntry.finalizedAt)}</strong> tarihinde{' '}
-                        <strong>{detailEntry.finalizedByName}</strong> tarafından kesinleştirilmiştir.
-                        Bilimsel bütünlük gereği içeriği değiştirilemez; değişiklik için düzeltme kaydı
-                        oluşturabilirsiniz.
+                        {t('eln.detail.finalizedBanner', {
+                          date: formatDateTime(detailEntry.finalizedAt),
+                          user: detailEntry.finalizedByName ?? '—',
+                        })}
                       </div>
                     )}
 
                     {detailEntry.isCorrection && detailEntry.correctsEntryCode && (
                       <div className="alert alert-warning">
-                        <strong>Düzeltilen Kayıt:</strong>{' '}
+                        <strong>{t('eln.detail.correctedEntryLabel')}</strong>{' '}
                         <button
                           type="button"
                           className="link-button"
@@ -1035,13 +1088,13 @@ export function ElnSection({
                           {detailEntry.correctsEntryCode} — {detailEntry.correctsEntryTitle}
                         </button>
                         <br />
-                        <strong>Gerekçe:</strong> {detailEntry.correctionReason}
+                        <strong>{t('eln.detail.correctionReasonLabel')}</strong> {detailEntry.correctionReason}
                       </div>
                     )}
 
                     <div className="detail-grid">
                       <div>
-                        <span className="detail-label">Deney:</span>{' '}
+                        <span className="detail-label">{t('eln.detail.experimentLabel')}</span>{' '}
                         {onNavigateToExperiment ? (
                           <button
                             type="button"
@@ -1056,17 +1109,17 @@ export function ElnSection({
                         )}
                       </div>
                       <div>
-                        <span className="detail-label">İşlem Tarihi:</span>{' '}
+                        <span className="detail-label">{t('eln.detail.recordedAtLabel')}</span>{' '}
                         <span className="tabular-nums">{formatDateTime(detailEntry.recordedAt)}</span>
                       </div>
                       <div>
-                        <span className="detail-label">Protokol:</span>{' '}
+                        <span className="detail-label">{t('eln.detail.protocolLabel')}</span>{' '}
                         {detailEntry.protocolCode
                           ? `${detailEntry.protocolCode} — ${detailEntry.protocolTitle} (v${detailEntry.protocolVersionNumber})`
-                          : 'Belirtilmedi'}
+                          : t('eln.detail.notSpecified')}
                       </div>
                       <div>
-                        <span className="detail-label">Oluşturan:</span> {detailEntry.createdByName} (
+                        <span className="detail-label">{t('eln.detail.createdByLabel')}</span> {detailEntry.createdByName} (
                         <span className="tabular-nums">{formatDateTime(detailEntry.createdAt)}</span>)
                       </div>
                     </div>
@@ -1074,7 +1127,7 @@ export function ElnSection({
                     {/* Linked Sample & Equipment Chips Summary Strip */}
                     {(detailEntry.linkedSamples.length > 0 || entryEquipmentLogs.length > 0) && (
                       <div className="eln-detail-block">
-                        <h4>Bağlı Numune ve Cihazlar</h4>
+                        <h4>{t('eln.detail.linkedSamplesAndEquipment')}</h4>
                         <div className="eln-sample-chips">
                           {detailEntry.linkedSamples.map((s) => (
                             <button
@@ -1109,35 +1162,35 @@ export function ElnSection({
                     )}
 
                     <div className="eln-detail-block">
-                      <h4>Kayıt İçeriği</h4>
+                      <h4>{t('eln.detail.contentHeading')}</h4>
                       <pre className="eln-content-pre">{detailEntry.content || '—'}</pre>
                     </div>
 
                     {detailEntry.materialsAndEquipment && (
                       <div className="eln-detail-block">
-                        <h4>Kullanılan Materyaller ve Cihazlar</h4>
+                        <h4>{t('eln.detail.materialsHeading')}</h4>
                         <p>{detailEntry.materialsAndEquipment}</p>
                       </div>
                     )}
 
                     {detailEntry.observationsAndResults && (
                       <div className="eln-detail-block">
-                        <h4>Gözlem ve Sonuçlar</h4>
+                        <h4>{t('eln.detail.observationsHeading')}</h4>
                         <p>{detailEntry.observationsAndResults}</p>
                       </div>
                     )}
 
                     {detailEntry.measurements.length > 0 && (
                       <div className="eln-detail-block">
-                        <h4>Ölçümler</h4>
+                        <h4>{t('eln.detail.measurementsHeading')}</h4>
                         <div className="table-responsive">
                           <table className="data-table data-table-dense">
                             <thead>
                               <tr>
-                                <th>Parametre</th>
-                                <th className="text-right">Değer</th>
-                                <th>Birim</th>
-                                <th>Not</th>
+                                <th>{t('eln.detail.measurements.parameter')}</th>
+                                <th className="text-right">{t('eln.detail.measurements.value')}</th>
+                                <th>{t('eln.detail.measurements.unit')}</th>
+                                <th>{t('eln.detail.measurements.notes')}</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1159,7 +1212,7 @@ export function ElnSection({
 
                     {detailEntry.tags.length > 0 && (
                       <div className="eln-detail-block">
-                        <h4>Etiketler</h4>
+                        <h4>{t('eln.detail.tagsHeading')}</h4>
                         <div className="eln-sample-chips">
                           {detailEntry.tags.map((tag) => (
                             <span key={tag} className="badge badge-neutral">
@@ -1173,7 +1226,7 @@ export function ElnSection({
                     {detailEntry.corrections.length > 0 && (
                       <div className="eln-detail-block">
                         <h4>
-                          Bu Kayda Ait Düzeltme / Ek Açıklamalar ({detailEntry.corrections.length})
+                          {t('eln.detail.correctionsHeading', { count: detailEntry.corrections.length })}
                         </h4>
                         <ul className="eln-correction-list">
                           {detailEntry.corrections.map((c) => (
@@ -1186,7 +1239,7 @@ export function ElnSection({
                                 <span className="mono-code">{c.entryCode}</span> — {c.title}
                               </button>{' '}
                               <span className={`badge badge-eln-${c.status}`}>
-                                {ENTRY_STATUS_LABELS[c.status]}
+                                {t(ENTRY_STATUS_KEYS[c.status])}
                               </span>{' '}
                               <span className="muted-text">
                                 ({c.createdByName}: {c.correctionReason})
@@ -1199,7 +1252,7 @@ export function ElnSection({
 
                     {entryMovements.length > 0 && (
                       <div className="eln-detail-block">
-                        <h4>Kullanılan Stok / Reaktif Hareketleri ({entryMovements.length})</h4>
+                        <h4>{t('eln.detail.stockMovementsHeading', { count: entryMovements.length })}</h4>
                         <ul className="eln-correction-list">
                           {entryMovements.map((m) => (
                             <li key={m.id}>
@@ -1214,7 +1267,7 @@ export function ElnSection({
                               ) : (
                                 `${m.itemCode} — ${m.itemName}`
                               )}{' '}
-                              · Lot: <code className="mono-code">{m.lotNumber}</code> ·{' '}
+                              · {t('eln.detail.lotLabel')} <code className="mono-code">{m.lotNumber}</code> ·{' '}
                               <strong className="tabular-nums">
                                 {m.direction === 1 ? '+' : '-'}
                                 {m.quantity} {m.unit}
@@ -1228,7 +1281,7 @@ export function ElnSection({
 
                     {entryEquipmentLogs.length > 0 && (
                       <div className="eln-detail-block">
-                        <h4>Cihaz Kullanım Kayıtları ({entryEquipmentLogs.length})</h4>
+                        <h4>{t('eln.detail.equipmentLogsHeading', { count: entryEquipmentLogs.length })}</h4>
                         <ul className="eln-correction-list">
                           {entryEquipmentLogs.map((u) => (
                             <li key={u.id}>
@@ -1245,7 +1298,9 @@ export function ElnSection({
                               )}{' '}
                               · {u.purpose} ·{' '}
                               <strong>
-                                {u.status === 'completed' ? 'Tamamlandı' : 'Kullanımda'}
+                                {u.status === 'completed'
+                                  ? t('eln.detail.equipmentStatus.completed')
+                                  : t('eln.detail.equipmentStatus.inUse')}
                               </strong>{' '}
                               <span className="muted-text">({u.userName})</span>
                             </li>
@@ -1256,7 +1311,7 @@ export function ElnSection({
 
                     <div className="eln-detail-block">
                       <div className="section-header-inline">
-                        <h4>İlişkili Bilimsel Veri Setleri ({entryDatasets.length})</h4>
+                        <h4>{t('eln.detail.datasetsHeading', { count: entryDatasets.length })}</h4>
                         {onCreateDatasetFromEln && activeLab.role !== 'viewer' && (
                           <button
                             type="button"
@@ -1267,12 +1322,12 @@ export function ElnSection({
                               onCreateDatasetFromEln(entryId, expId);
                             }}
                           >
-                            + Veri Seti Oluştur
+                            {t('eln.detail.createDatasetBtn')}
                           </button>
                         )}
                       </div>
                       {entryDatasets.length === 0 ? (
-                        <p className="muted-text">Bu ELN kaydına bağlı veri seti yok.</p>
+                        <p className="muted-text">{t('eln.detail.noDatasets')}</p>
                       ) : (
                         <ul className="eln-correction-list">
                           {entryDatasets.map((ds) => (
@@ -1290,7 +1345,7 @@ export function ElnSection({
                               )}{' '}
                               · {ds.status} · v{ds.revisionNumber}{' '}
                               <span className="muted-text tabular-nums">
-                                ({ds.observationCount} gözlem)
+                                {t('eln.detail.observationCount', { count: ds.observationCount })}
                               </span>
                             </li>
                           ))}
@@ -1300,7 +1355,7 @@ export function ElnSection({
 
                     {entryAnalyses.length > 0 && (
                       <div className="eln-detail-block">
-                        <h4>Geçmiş Arşiv Analizleri ({entryAnalyses.length})</h4>
+                        <h4>{t('eln.detail.analysesHeading', { count: entryAnalyses.length })}</h4>
                         <ul className="eln-correction-list">
                           {entryAnalyses.map((an) => (
                             <li key={an.id}>
@@ -1333,7 +1388,7 @@ export function ElnSection({
             <input
               type="search"
               className="ui-input"
-              placeholder="Protokol kodu, başlık veya materyal ara..."
+              placeholder={t('eln.protocols.searchPlaceholder')}
               value={protoSearch}
               onChange={(e) => setProtoSearch(e.target.value)}
             />
@@ -1342,10 +1397,10 @@ export function ElnSection({
               value={protoCategoryFilter}
               onChange={(e) => setProtoCategoryFilter(e.target.value)}
             >
-              <option value="">Tüm Kategoriler</option>
-              {Object.entries(PROTOCOL_CATEGORY_LABELS).map(([k, label]) => (
+              <option value="">{t('eln.protocols.filter.allCategories')}</option>
+              {Object.entries(PROTOCOL_CATEGORY_KEYS).map(([k, key]) => (
                 <option key={k} value={k}>
-                  {label}
+                  {t(key)}
                 </option>
               ))}
             </select>
@@ -1354,20 +1409,20 @@ export function ElnSection({
               value={protoStatusFilter}
               onChange={(e) => setProtoStatusFilter(e.target.value)}
             >
-              <option value="">Tüm Durumlar</option>
-              <option value="draft">Taslak</option>
-              <option value="active">Aktif</option>
-              <option value="archived">Arşivlenmiş</option>
+              <option value="">{t('eln.entries.filter.allStatuses')}</option>
+              <option value="draft">{t('eln.protocolStatus.draft')}</option>
+              <option value="active">{t('eln.protocolStatus.active')}</option>
+              <option value="archived">{t('eln.protocolStatus.archived')}</option>
             </select>
           </div>
 
           {protoError && <div className="alert alert-error">{protoError}</div>}
 
           {protoLoading ? (
-            <p className="muted-text">Protokoller yükleniyor...</p>
+            <p className="muted-text">{t('eln.protocols.loading')}</p>
           ) : protocols.length === 0 ? (
             <div className="empty-state">
-              <p>Bu laboratuvarda kayıtlı protokol bulunamadı.</p>
+              <p>{t('eln.protocols.empty')}</p>
             </div>
           ) : (
             <div className="eln-split-layout" data-testid="eln-protocols-split-view">
@@ -1390,13 +1445,13 @@ export function ElnSection({
                               v{proto.currentVersionNumber}
                             </span>
                             <span className={`badge badge-proto-${proto.status}`}>
-                              {PROTOCOL_STATUS_LABELS[proto.status]}
+                              {t(PROTOCOL_STATUS_KEYS[proto.status])}
                             </span>
                           </div>
                         </div>
                         <div className="eln-list-item-title">{proto.title}</div>
                         <div className="eln-list-item-meta">
-                          <span>{PROTOCOL_CATEGORY_LABELS[proto.category] ?? proto.category}</span>
+                          <span>{getProtocolCategoryLabel(proto.category)}</span>
                           {proto.organismOrMaterial && (
                             <>
                               <span>·</span>
@@ -1414,12 +1469,12 @@ export function ElnSection({
               <div className="eln-split-detail">
                 {protoDetailLoading && !detailProtocol ? (
                   <div className="eln-doc-placeholder">
-                    <p className="muted-text">Protokol yükleniyor...</p>
+                    <p className="muted-text">{t('eln.protocols.detail.loading')}</p>
                   </div>
                 ) : !detailProtocol ? (
                   <div className="eln-doc-placeholder">
                     <p className="muted-text">
-                      Sürüm geçmişini incelemek için sol listeden bir protokol seçin.
+                      {t('eln.protocols.detail.selectPrompt')}
                     </p>
                   </div>
                 ) : (
@@ -1429,7 +1484,7 @@ export function ElnSection({
                         <div className="eln-badges-row">
                           <code className="mono-code">{detailProtocol.protocolCode}</code>
                           <span className={`badge badge-proto-${detailProtocol.status}`}>
-                            {PROTOCOL_STATUS_LABELS[detailProtocol.status]}
+                            {t(PROTOCOL_STATUS_KEYS[detailProtocol.status])}
                           </span>
                           <span className="badge badge-neutral tabular-nums">
                             v{detailProtocol.currentVersionNumber}
@@ -1449,7 +1504,7 @@ export function ElnSection({
                                   void handleUpdateProtocolStatus(detailProtocol.id, 'active')
                                 }
                               >
-                                Aktif Yap
+                                {t('eln.protocols.actions.activate')}
                               </button>
                             )}
                           {detailProtocol.status !== 'archived' && (
@@ -1475,7 +1530,7 @@ export function ElnSection({
                                   setShowNewVersionModal(true);
                                 }}
                               >
-                                + Yeni Sürüm Oluştur
+                                {t('eln.protocols.actions.newVersion')}
                               </button>
                               <button
                                 type="button"
@@ -1484,7 +1539,7 @@ export function ElnSection({
                                   void handleUpdateProtocolStatus(detailProtocol.id, 'archived')
                                 }
                               >
-                                Arşivle
+                                {t('eln.detail.archiveBtn')}
                               </button>
                             </>
                           )}
@@ -1494,36 +1549,38 @@ export function ElnSection({
 
                     <div className="detail-grid">
                       <div>
-                        <span className="detail-label">Kategori:</span>{' '}
-                        {PROTOCOL_CATEGORY_LABELS[detailProtocol.category] ??
-                          detailProtocol.category}
+                        <span className="detail-label">{t('eln.protocols.detail.categoryLabel')}</span>{' '}
+                        {getProtocolCategoryLabel(detailProtocol.category)}
                       </div>
                       <div>
-                        <span className="detail-label">Organizma / Materyal:</span>{' '}
+                        <span className="detail-label">{t('eln.protocols.detail.organismLabel')}</span>{' '}
                         {detailProtocol.organismOrMaterial
                           ? formatScientificText(detailProtocol.organismOrMaterial)
                           : '—'}
                       </div>
                       <div className="full-width">
-                        <span className="detail-label">Amaç:</span> {detailProtocol.purpose ?? '—'}
+                        <span className="detail-label">{t('eln.protocols.detail.purposeLabel')}</span> {detailProtocol.purpose ?? '—'}
                       </div>
                       <div className="full-width">
-                        <span className="detail-label">Açıklama:</span>{' '}
+                        <span className="detail-label">{t('eln.protocols.detail.descriptionLabel')}</span>{' '}
                         {detailProtocol.description ?? '—'}
                       </div>
                     </div>
 
                     <div className="eln-detail-block">
-                      <h4>Sürüm Geçmişi ({detailProtocol.versions.length})</h4>
+                      <h4>{t('eln.protocols.detail.versionsHeading', { count: detailProtocol.versions.length })}</h4>
                       {detailProtocol.versions.length === 0 ? (
-                        <p className="muted-text">Henüz sürüm yayımlanmamış.</p>
+                        <p className="muted-text">{t('eln.protocols.detail.noVersions')}</p>
                       ) : (
                         <div className="eln-versions-list">
                           {detailProtocol.versions.map((v) => (
                             <div key={v.id} className="eln-version-card">
                               <div className="eln-version-header">
                                 <strong>
-                                  Sürüm v{v.versionNumber} — {v.titleSnapshot}
+                                  {t('eln.protocols.detail.versionTitle', {
+                                    version: v.versionNumber,
+                                    title: v.titleSnapshot,
+                                  })}
                                 </strong>
                                 <span className="muted-text small-text tabular-nums">
                                   {v.createdByName} · {formatDateTime(v.createdAt)}
@@ -1531,7 +1588,7 @@ export function ElnSection({
                               </div>
                               {v.changeSummary && (
                                 <p className="small-text">
-                                  <strong>Değişiklik Özeti:</strong> {v.changeSummary}
+                                  <strong>{t('eln.protocols.detail.changeSummaryLabel')}</strong> {v.changeSummary}
                                 </p>
                               )}
                               {v.steps.length > 0 && (
@@ -1542,7 +1599,7 @@ export function ElnSection({
                                       {(s.durationMinutes || s.temperatureC !== null) && (
                                         <span className="muted-text tabular-nums">
                                           {' '}
-                                          ({s.durationMinutes ? `${s.durationMinutes} dk` : ''}
+                                          ({s.durationMinutes ? t('eln.protocols.detail.durationMinutes', { minutes: s.durationMinutes }) : ''}
                                           {s.durationMinutes && s.temperatureC !== null ? ', ' : ''}
                                           {s.temperatureC !== null && s.temperatureC !== undefined
                                             ? `${s.temperatureC}°C`
@@ -1556,7 +1613,7 @@ export function ElnSection({
                               )}
                               {v.chemicals.length > 0 && (
                                 <p className="small-text">
-                                  <strong>Kimyasallar:</strong>{' '}
+                                  <strong>{t('eln.protocols.detail.chemicalsLabel')}</strong>{' '}
                                   {v.chemicals
                                     .map(
                                       (c) =>
@@ -1567,7 +1624,7 @@ export function ElnSection({
                               )}
                               {v.equipment.length > 0 && (
                                 <p className="small-text">
-                                  <strong>Cihazlar:</strong>{' '}
+                                  <strong>{t('eln.protocols.detail.equipmentLabel')}</strong>{' '}
                                   {v.equipment
                                     .map((eq) => `${eq.name}${eq.settings ? ` [${eq.settings}]` : ''}`)
                                     .join(', ')}
@@ -1594,10 +1651,10 @@ export function ElnSection({
           size="lg"
           title={
             correctionTarget
-              ? `Düzeltme Kaydı (${correctionTarget.entryCode})`
+              ? t('eln.entryDrawer.titleCorrection', { code: correctionTarget.entryCode })
               : editingEntryId
-              ? 'Taslak Kaydı Düzenle'
-              : 'Yeni Elektronik Defter Kaydı'
+              ? t('eln.entryDrawer.titleEdit')
+              : t('eln.entryDrawer.titleCreate')
           }
           footer={
             <>
@@ -1607,7 +1664,7 @@ export function ElnSection({
                 disabled={formSaving}
                 onClick={() => setShowEntryModal(false)}
               >
-                İptal
+                {t('eln.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -1615,7 +1672,7 @@ export function ElnSection({
                 disabled={formSaving}
                 onClick={() => void handleSubmitEntry(false)}
               >
-                Taslak Olarak Kaydet
+                {t('eln.entryDrawer.saveDraftBtn')}
               </button>
               <button
                 type="button"
@@ -1623,7 +1680,7 @@ export function ElnSection({
                 disabled={formSaving}
                 onClick={() => void handleSubmitEntry(true)}
               >
-                Kaydet ve Kesinleştir
+                {t('eln.entryDrawer.saveFinalizeBtn')}
               </button>
             </>
           }
@@ -1635,13 +1692,13 @@ export function ElnSection({
             <div className="form-grid">
               {!editingEntryId && !correctionTarget && (
                 <label>
-                  İlişkili Deney *
+                  {t('eln.entryDrawer.experimentLabel')}
                   <select
                     value={fExperimentId}
                     onChange={(e) => setFExperimentId(e.target.value)}
                     required
                   >
-                    <option value="">Deney seçiniz</option>
+                    <option value="">{t('eln.entryDrawer.experimentPlaceholder')}</option>
                     {experiments.map((exp) => (
                       <option key={exp.id} value={exp.id}>
                         {exp.experimentCode} — {exp.title}
@@ -1653,7 +1710,7 @@ export function ElnSection({
 
               {!editingEntryId && (
                 <label>
-                  Kayıt Kodu *
+                  {t('eln.entryDrawer.entryCodeLabel')}
                   <input
                     type="text"
                     value={fEntryCode}
@@ -1664,21 +1721,21 @@ export function ElnSection({
               )}
 
               <label>
-                Kayıt Türü *
+                {t('eln.entryDrawer.entryTypeLabel')}
                 <select
                   value={fEntryType}
                   onChange={(e) => setFEntryType(e.target.value as ElnEntryType)}
                 >
-                  {Object.entries(ENTRY_TYPE_LABELS).map(([k, label]) => (
+                  {(Object.entries(ENTRY_TYPE_KEYS) as Array<[ElnEntryType, TranslationKey]>).map(([k, key]) => (
                     <option key={k} value={k}>
-                      {label}
+                      {t(key)}
                     </option>
                   ))}
                 </select>
               </label>
 
               <label>
-                İşlem Tarih ve Saati *
+                {t('eln.entryDrawer.recordedAtLabel')}
                 <input
                   type="datetime-local"
                   value={fRecordedAt}
@@ -1687,7 +1744,7 @@ export function ElnSection({
               </label>
 
               <label className="full-width">
-                Kayıt Başlığı *
+                {t('eln.entryDrawer.titleLabel')}
                 <input
                   type="text"
                   value={fTitle}
@@ -1698,10 +1755,10 @@ export function ElnSection({
 
               {correctionTarget && (
                 <label className="full-width">
-                  Düzeltme Gerekçesi *
+                  {t('eln.entryDrawer.correctionReasonLabel')}
                   <input
                     type="text"
-                    placeholder="Kesinleştirilmiş kayıtta neden düzeltme/ek açıklama yapıldığını belirtin..."
+                    placeholder={t('eln.entryDrawer.correctionReasonPlaceholder')}
                     value={fCorrectionReason}
                     onChange={(e) => setFCorrectionReason(e.target.value)}
                     required
@@ -1712,12 +1769,12 @@ export function ElnSection({
               {!correctionTarget && (
                 <>
                   <label>
-                    Protokol (Opsiyonel)
+                    {t('eln.entryDrawer.protocolLabel')}
                     <select
                       value={fProtocolId}
                       onChange={(e) => setFProtocolId(e.target.value)}
                     >
-                      <option value="">Protokol seçilmedi</option>
+                      <option value="">{t('eln.entryDrawer.protocolPlaceholder')}</option>
                       {protocols
                         .filter((p) => p.currentVersionNumber > 0)
                         .map((p) => (
@@ -1728,13 +1785,13 @@ export function ElnSection({
                     </select>
                   </label>
                   <label>
-                    Protokol Sürümü
+                    {t('eln.entryDrawer.protocolVersionLabel')}
                     <select
                       value={fProtocolVersionId}
                       onChange={(e) => setFProtocolVersionId(e.target.value)}
                       disabled={!fProtocolId || fProtocolVersions.length === 0}
                     >
-                      <option value="">Sürüm seçin</option>
+                      <option value="">{t('eln.entryDrawer.protocolVersionPlaceholder')}</option>
                       {fProtocolVersions.map((v) => (
                         <option key={v.id} value={v.id}>
                           v{v.versionNumber} {v.changeSummary ? `— ${v.changeSummary}` : ''}
@@ -1746,17 +1803,17 @@ export function ElnSection({
               )}
 
               <label className="full-width">
-                Kayıt İçeriği / İşlem Basamakları *
+                {t('eln.entryDrawer.contentLabel')}
                 <textarea
                   rows={5}
                   value={fContent}
                   onChange={(e) => setFContent(e.target.value)}
-                  placeholder="Yürütülen işlem adımlarını ve detayları yazın..."
+                  placeholder={t('eln.entryDrawer.contentPlaceholder')}
                 />
               </label>
 
               <label className="full-width">
-                Kullanılan Materyaller ve Cihazlar
+                {t('eln.entryDrawer.materialsLabel')}
                 <textarea
                   rows={2}
                   value={fMaterialsAndEquipment}
@@ -1765,7 +1822,7 @@ export function ElnSection({
               </label>
 
               <label className="full-width">
-                Gözlem ve Sonuçlar
+                {t('eln.entryDrawer.observationsLabel')}
                 <textarea
                   rows={3}
                   value={fObservationsAndResults}
@@ -1776,7 +1833,7 @@ export function ElnSection({
 
             <div className="eln-measurements-editor">
               <div className="section-header-row">
-                <h4>Ölçümler</h4>
+                <h4>{t('eln.detail.measurementsHeading')}</h4>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -1787,14 +1844,14 @@ export function ElnSection({
                     ])
                   }
                 >
-                  + Ölçüm Satırı Ekle
+                  {t('eln.entryDrawer.addMeasurementBtn')}
                 </button>
               </div>
               {fMeasurements.map((m, idx) => (
                 <div key={idx} className="eln-measurement-row">
                   <input
                     type="text"
-                    placeholder="Parametre (örn. pH, Ct)"
+                    placeholder={t('eln.entryDrawer.measurementParamPlaceholder')}
                     value={m.parameterName}
                     onChange={(e) =>
                       setFMeasurements((prev) =>
@@ -1806,7 +1863,7 @@ export function ElnSection({
                   />
                   <input
                     type="text"
-                    placeholder="Değer"
+                    placeholder={t('eln.entryDrawer.measurementValuePlaceholder')}
                     value={m.value}
                     onChange={(e) =>
                       setFMeasurements((prev) =>
@@ -1816,7 +1873,7 @@ export function ElnSection({
                   />
                   <input
                     type="text"
-                    placeholder="Birim"
+                    placeholder={t('eln.entryDrawer.measurementUnitPlaceholder')}
                     value={m.unit ?? ''}
                     onChange={(e) =>
                       setFMeasurements((prev) =>
@@ -1831,14 +1888,14 @@ export function ElnSection({
                       setFMeasurements((prev) => prev.filter((_, i) => i !== idx))
                     }
                   >
-                    Sil
+                    {t('eln.actions.delete')}
                   </button>
                 </div>
               ))}
             </div>
 
             <div className="eln-detail-block">
-              <h4>İlişkili Numuneler</h4>
+              <h4>{t('eln.entryDrawer.linkedSamplesHeading')}</h4>
               <div className="eln-sample-checkboxes">
                 {samples
                   .filter((s) => s.status !== 'archived')
@@ -1867,10 +1924,10 @@ export function ElnSection({
             </div>
 
             <label className="full-width">
-              Etiketler (virgülle ayırın)
+              {t('eln.entryDrawer.tagsLabel')}
               <input
                 type="text"
-                placeholder="örn. peg6000, qrt-pcr, 72h"
+                placeholder={t('eln.entryDrawer.tagsPlaceholder')}
                 value={fTagsText}
                 onChange={(e) => setFTagsText(e.target.value)}
               />
@@ -1888,12 +1945,12 @@ export function ElnSection({
           onClick={() => setArchiveTarget(null)}
         >
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h3>Defter Kaydını Arşivle ({archiveTarget.entryCode})</h3>
+            <h3>{t('eln.archiveModal.title', { code: archiveTarget.entryCode })}</h3>
             <p className="muted-text">
-              Bilimsel kayıtlar silinmez; arşivlenen kayıtlar salt okunur olarak saklanır.
+              {t('eln.archiveModal.description')}
             </p>
             <label>
-              Arşivleme Gerekçesi (Opsiyonel)
+              {t('eln.archiveModal.reasonLabel')}
               <textarea
                 rows={3}
                 value={archiveReason}
@@ -1906,14 +1963,14 @@ export function ElnSection({
                 className="btn btn-secondary"
                 onClick={() => setArchiveTarget(null)}
               >
-                Vazgeç
+                {t('eln.archiveModal.dismissBtn')}
               </button>
               <button
                 type="button"
                 className="btn btn-danger"
                 onClick={() => void handleConfirmArchive()}
               >
-                Arşivle
+                {t('eln.detail.archiveBtn')}
               </button>
             </div>
           </div>
@@ -1926,7 +1983,7 @@ export function ElnSection({
           open
           onClose={() => setShowCreateProtoModal(false)}
           size="lg"
-          title="Yeni Laboratuvar Protokolü"
+          title={t('eln.protocolDrawer.title')}
           footer={
             <>
               <button
@@ -1934,7 +1991,7 @@ export function ElnSection({
                 className="btn btn-secondary"
                 onClick={() => setShowCreateProtoModal(false)}
               >
-                İptal
+                {t('eln.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -1942,7 +1999,7 @@ export function ElnSection({
                 disabled={formSaving}
                 onClick={() => void handleCreateProtocol()}
               >
-                Protokolü Kaydet
+                {t('eln.protocolDrawer.saveBtn')}
               </button>
             </>
           }
@@ -1951,25 +2008,25 @@ export function ElnSection({
             {formError && <div className="alert alert-error">{formError}</div>}
             <div className="form-grid">
               <label>
-                Protokol Kodu *
+                {t('eln.protocolDrawer.codeLabel')}
                 <input type="text" value={pCode} onChange={(e) => setPCode(e.target.value)} />
               </label>
               <label>
-                Kategori *
+                {t('eln.protocolDrawer.categoryLabel')}
                 <select value={pCategory} onChange={(e) => setPCategory(e.target.value)}>
-                  {Object.entries(PROTOCOL_CATEGORY_LABELS).map(([k, label]) => (
+                  {Object.entries(PROTOCOL_CATEGORY_KEYS).map(([k, key]) => (
                     <option key={k} value={k}>
-                      {label}
+                      {t(key)}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="full-width">
-                Protokol Adı *
+                {t('eln.protocolDrawer.titleLabel')}
                 <input type="text" value={pTitle} onChange={(e) => setPTitle(e.target.value)} />
               </label>
               <label>
-                Organizma / Materyal
+                {t('eln.protocolDrawer.organismLabel')}
                 <input
                   type="text"
                   value={pOrganism}
@@ -1977,21 +2034,21 @@ export function ElnSection({
                 />
               </label>
               <label>
-                Başlangıç Durumu
+                {t('eln.protocolDrawer.initialStatusLabel')}
                 <select
                   value={pStatus}
                   onChange={(e) => setPStatus(e.target.value as 'draft' | 'active')}
                 >
-                  <option value="draft">Taslak</option>
-                  <option value="active">Aktif</option>
+                  <option value="draft">{t('eln.protocolStatus.draft')}</option>
+                  <option value="active">{t('eln.protocolStatus.active')}</option>
                 </select>
               </label>
               <label className="full-width">
-                Amaç
+                {t('eln.protocolDrawer.purposeLabel')}
                 <textarea rows={2} value={pPurpose} onChange={(e) => setPPurpose(e.target.value)} />
               </label>
               <label className="full-width">
-                Açıklama
+                {t('eln.protocolDrawer.descriptionLabel')}
                 <textarea
                   rows={2}
                   value={pDescription}
@@ -1999,7 +2056,7 @@ export function ElnSection({
                 />
               </label>
               <label>
-                İlk Sürüm (v1) Adım Başlığı
+                {t('eln.protocolDrawer.firstStepTitleLabel')}
                 <input
                   type="text"
                   value={pStepTitle}
@@ -2007,7 +2064,7 @@ export function ElnSection({
                 />
               </label>
               <label>
-                Adım Talimatı
+                {t('eln.protocolDrawer.stepInstructionLabel')}
                 <input
                   type="text"
                   value={pStepInstruction}
@@ -2015,7 +2072,7 @@ export function ElnSection({
                 />
               </label>
               <label>
-                Kimyasallar (her satıra bir tane)
+                {t('eln.protocolDrawer.chemicalsLabel')}
                 <textarea
                   rows={2}
                   value={pChemicalsText}
@@ -2023,7 +2080,7 @@ export function ElnSection({
                 />
               </label>
               <label>
-                Cihazlar (her satıra bir tane)
+                {t('eln.protocolDrawer.equipmentLabel')}
                 <textarea
                   rows={2}
                   value={pEquipmentText}
@@ -2041,7 +2098,10 @@ export function ElnSection({
           open
           onClose={() => setShowNewVersionModal(false)}
           size="lg"
-          title={`Yeni Sürüm Oluştur — ${detailProtocol.protocolCode} (v${detailProtocol.currentVersionNumber + 1})`}
+          title={t('eln.versionDrawer.title', {
+            code: detailProtocol.protocolCode,
+            version: detailProtocol.currentVersionNumber + 1,
+          })}
           footer={
             <>
               <button
@@ -2049,7 +2109,7 @@ export function ElnSection({
                 className="btn btn-secondary"
                 onClick={() => setShowNewVersionModal(false)}
               >
-                İptal
+                {t('eln.actions.cancel')}
               </button>
               <button
                 type="button"
@@ -2057,7 +2117,7 @@ export function ElnSection({
                 disabled={formSaving}
                 onClick={() => void handleCreateProtocolVersion()}
               >
-                Sürümü Yayımla
+                {t('eln.versionDrawer.publishBtn')}
               </button>
             </>
           }
@@ -2065,11 +2125,11 @@ export function ElnSection({
           <div className="drawer-section-stack">
             {formError && <div className="alert alert-error">{formError}</div>}
             <p className="muted-text small-text">
-              Önceki sürümler değiştirilmez; bu işlem yeni, değişmez bir protokol sürümü oluşturur.
+              {t('eln.versionDrawer.immutabilityNote')}
             </p>
             <div className="form-grid">
               <label className="full-width">
-                Değişiklik Özeti
+                {t('eln.versionDrawer.changeSummaryLabel')}
                 <input
                   type="text"
                   value={vChangeSummary}
@@ -2077,7 +2137,7 @@ export function ElnSection({
                 />
               </label>
               <label>
-                Kimyasallar (her satıra bir tane)
+                {t('eln.protocolDrawer.chemicalsLabel')}
                 <textarea
                   rows={2}
                   value={vChemicalsText}
@@ -2085,7 +2145,7 @@ export function ElnSection({
                 />
               </label>
               <label>
-                Cihazlar (her satıra bir tane)
+                {t('eln.protocolDrawer.equipmentLabel')}
                 <textarea
                   rows={2}
                   value={vEquipmentText}
@@ -2093,13 +2153,13 @@ export function ElnSection({
                 />
               </label>
               <label className="full-width">
-                Sürüm Notları
+                {t('eln.versionDrawer.notesLabel')}
                 <textarea rows={2} value={vNotes} onChange={(e) => setVNotes(e.target.value)} />
               </label>
             </div>
             <div className="eln-measurements-editor">
               <div className="section-header-row">
-                <h4>İşlem Basamakları</h4>
+                <h4>{t('eln.versionDrawer.stepsHeading')}</h4>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
@@ -2116,14 +2176,14 @@ export function ElnSection({
                     ])
                   }
                 >
-                  + Basamak Ekle
+                  {t('eln.versionDrawer.addStepBtn')}
                 </button>
               </div>
               {vSteps.map((s, idx) => (
                 <div key={idx} className="eln-measurement-row">
                   <input
                     type="text"
-                    placeholder="Basamak başlığı"
+                    placeholder={t('eln.versionDrawer.stepTitlePlaceholder')}
                     value={s.title}
                     onChange={(e) =>
                       setVSteps((prev) =>
@@ -2133,7 +2193,7 @@ export function ElnSection({
                   />
                   <input
                     type="text"
-                    placeholder="Talimat"
+                    placeholder={t('eln.versionDrawer.stepInstructionPlaceholder')}
                     value={s.instruction}
                     onChange={(e) =>
                       setVSteps((prev) =>
@@ -2145,7 +2205,7 @@ export function ElnSection({
                   />
                   <input
                     type="number"
-                    placeholder="Süre (dk)"
+                    placeholder={t('eln.versionDrawer.stepDurationPlaceholder')}
                     value={s.durationMinutes ?? ''}
                     onChange={(e) =>
                       setVSteps((prev) =>
@@ -2169,11 +2229,27 @@ export function ElnSection({
                 checked={vActivate}
                 onChange={(e) => setVActivate(e.target.checked)}
               />
-              <span>Protokolü aktif duruma geçir</span>
+              <span>{t('eln.versionDrawer.activateLabel')}</span>
             </label>
           </div>
         </Drawer>
       )}
+
+      <ElectronicSignatureModal
+        open={Boolean(esignTarget)}
+        onClose={() => setEsignTarget(null)}
+        entityType="eln_entry"
+        entityId={esignTarget?.entryId ?? ''}
+        entityLabel={esignTarget?.label ?? ''}
+        defaultMeaning="approved"
+        onSubmitInline={
+          esignTarget?.forFinalize
+            ? async (sig) => {
+                await handleFinalizeDetail(esignTarget.entryId, sig);
+              }
+            : undefined
+        }
+      />
     </section>
   );
 }

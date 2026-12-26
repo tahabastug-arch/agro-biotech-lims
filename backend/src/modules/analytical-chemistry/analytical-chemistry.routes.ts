@@ -5,6 +5,8 @@ import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
 import type { LabRole } from '../labs/labs.types.js';
+import { generateCoaPdfForRun } from '../pdf/report-exports.service.js';
+import { resolveRequestLocale } from '../shared/locale.js';
 import {
   approveAnalyticalResult,
   archiveAnalyticalMethod,
@@ -42,6 +44,10 @@ const CreateMethodSchema = z.object({
   defaultUnitId: z.string().uuid().nullable().optional(),
   lodValue: z.number().min(0).nullable().optional(),
   loqValue: z.number().min(0).nullable().optional(),
+  specMin: z.number().nullable().optional(),
+  specMax: z.number().nullable().optional(),
+  specUnit: z.string().trim().max(64).nullable().optional(),
+  measurementUncertainty: z.number().min(0).nullable().optional(),
   registryMethodKey: z.string().trim().max(64).nullable().optional(),
   equipmentId: z.string().uuid().nullable().optional(),
   parameters: z.record(z.string(), z.unknown()).optional(),
@@ -121,6 +127,11 @@ const RecordResultSchema = z.object({
   recoveryPercent: z.number().min(0).nullable().optional(),
   rsdPercent: z.number().min(0).nullable().optional(),
   expandedUncertainty: z.number().min(0).nullable().optional(),
+  specMin: z.number().nullable().optional(),
+  specMax: z.number().nullable().optional(),
+  specUnit: z.string().trim().max(64).nullable().optional(),
+  measurementUncertainty: z.number().min(0).nullable().optional(),
+  complianceVerdict: z.enum(['pass', 'fail', 'not_evaluated']).optional(),
   qcStatus: z.enum(['pending', 'passed', 'warning', 'failed']).optional(),
   qualityEventId: z.string().uuid().nullable().optional(),
 });
@@ -152,8 +163,8 @@ export async function registerAnalyticalChemistryRoutes(
   const actorFrom = (req: {
     sessionContext?: {
       tokenHash: string;
-      user: { id: string };
-      activeLab: { id: string; role: LabRole };
+      user: { id: string; email: string; fullName: string };
+      activeLab: { id: string; code: string; name: string; department: string; role: LabRole };
     };
     ip: string;
   }) => {
@@ -163,6 +174,8 @@ export async function registerAnalyticalChemistryRoutes(
     return {
       sessionTokenHash: req.sessionContext.tokenHash,
       userId: req.sessionContext.user.id,
+      userEmail: req.sessionContext.user.email,
+      userFullName: req.sessionContext.user.fullName,
       labId: req.sessionContext.activeLab.id,
       role: req.sessionContext.activeLab.role,
       ipAddress: req.ip ?? null,
@@ -227,6 +240,33 @@ export async function registerAnalyticalChemistryRoutes(
     return reply.code(201).send({ run });
   });
 
+  app.get('/analytical-chemistry/runs/:id/coa.pdf', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const auth = request.sessionContext!;
+    const locale = resolveRequestLocale(request);
+    const pdf = await generateCoaPdfForRun(
+      opts.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        userFullName: auth.user.fullName,
+        labId: auth.activeLab.id,
+        labCode: auth.activeLab.code,
+        labName: auth.activeLab.name,
+        labDepartment: auth.activeLab.department,
+        role: auth.activeLab.role,
+        ipAddress: request.ip ?? null,
+      },
+      id,
+      locale
+    );
+    return reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
+      .header('X-Content-SHA256', pdf.contentSha256)
+      .send(pdf.buffer);
+  });
+
   app.get('/analytical-chemistry/results', { preHandler: [requireAuth] }, async (request) => {
     const results = await listAnalyticalResults(opts.pool, actorFrom(request));
     return { results };
@@ -256,7 +296,21 @@ export async function registerAnalyticalChemistryRoutes(
 
   app.post('/analytical-chemistry/results/:id/approve', { preHandler: [requireAuth] }, async (request) => {
     const { id } = IdParamSchema.parse(request.params);
-    const result = await approveAnalyticalResult(opts.pool, actorFrom(request), id);
+    const body = z
+      .object({
+        signature: z
+          .object({
+            password: z.string().min(1).max(256),
+            reason: z.string().trim().max(1000).nullable().optional(),
+            meaning: z.enum(['authored', 'reviewed', 'approved', 'verified']).optional(),
+          })
+          .optional(),
+      })
+      .optional()
+      .parse(request.body ?? undefined);
+    const result = await approveAnalyticalResult(opts.pool, actorFrom(request), id, {
+      signature: body?.signature ?? null,
+    });
     return { result };
   });
 

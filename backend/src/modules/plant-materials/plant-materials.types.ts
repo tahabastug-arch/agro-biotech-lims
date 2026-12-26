@@ -250,6 +250,8 @@ export interface InVitroCultureItem {
   elnEntryCode: string | null;
   mediaName: string;
   mediaCode: string | null;
+  mediaBatchId: string | null;
+  mediaBatchCode: string | null;
   plantGrowthRegulators: string | null;
   pgrConcentrations: string | null;
   initiationDate: string;
@@ -261,6 +263,9 @@ export interface InVitroCultureItem {
   subcultureCount: number;
   status: InVitroCultureStatus;
   contaminationStatus: string;
+  contaminationAgent: 'none' | 'bacterial' | 'fungal' | 'endophytic' | 'yeast' | 'mixed' | 'unknown';
+  contaminationDetectedAt: string | null;
+  contaminationNotes: string | null;
   observationNotes: string | null;
   inventoryItemId: string | null;
   inventoryItemCode: string | null;

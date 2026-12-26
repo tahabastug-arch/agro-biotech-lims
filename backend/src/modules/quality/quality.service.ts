@@ -4,8 +4,14 @@ import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { assertEffectivePermission } from '../auth/permissions.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { enforceComplianceSignatureIfRequiredInTx } from '../compliance/compliance.service.js';
+import type { InlineSignatureInput } from '../compliance/compliance.types.js';
 import { sanitizeCsvCell } from '../datasets/datasets.csv.js';
 import type { LabRole } from '../labs/labs.types.js';
+import {
+  DEFAULT_LOCALE,
+  type SupportedLocale,
+} from '../shared/locale.js';
 import {
   collectQualitySuggestions,
   enrichQualityEventLabels,
@@ -1772,10 +1778,14 @@ export async function createAuthorizedDocumentNewVersion(
 
 export async function transitionAuthorizedDocumentVersionStatus(
   pool: DbPool,
-  actor: QualityActor,
+  actor: QualityActor & { userEmail?: string; userFullName?: string },
   documentId: string,
   versionNumber: number,
-  input: { toStatus: ControlledDocumentStatus; effectiveDate?: string | null }
+  input: {
+    toStatus: ControlledDocumentStatus;
+    effectiveDate?: string | null;
+    signature?: InlineSignatureInput | null;
+  }
 ): Promise<ControlledDocumentVersionItem> {
   assertCanWriteQuality(actor.role);
   if (['approved', 'effective', 'obsolete', 'archived'].includes(input.toStatus)) {
@@ -1786,6 +1796,24 @@ export async function transitionAuthorizedDocumentVersionStatus(
     { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
     async (client) => {
       try {
+        if (input.toStatus === 'approved') {
+          const verLookup = await client.query<{ id: string }>(
+            `SELECT id FROM public.controlled_document_versions
+             WHERE document_id = $1 AND version_number = $2 AND lab_id = $3
+             FOR UPDATE`,
+            [documentId, versionNumber, actor.labId]
+          );
+          if (!verLookup.rows[0]) {
+            throw new AppError(404, 'DOCUMENT_VERSION_NOT_FOUND', 'Doküman sürümü bulunamadı.');
+          }
+          await enforceComplianceSignatureIfRequiredInTx(client, actor, {
+            entityType: 'controlled_document_version',
+            entityId: verLookup.rows[0].id,
+            defaultMeaning: 'approved',
+            inlineSignature: input.signature ?? null,
+          });
+        }
+
         const upd = await client.query<{ id: string }>(
           `UPDATE public.controlled_document_versions
            SET status = $4::text,
@@ -1845,7 +1873,8 @@ export async function transitionAuthorizedDocumentVersionStatus(
 
 export async function listAuthorizedQualitySuggestions(
   pool: DbPool,
-  actor: QualityActor
+  actor: QualityActor,
+  locale: SupportedLocale = DEFAULT_LOCALE
 ): Promise<QualitySuggestionItem[]> {
   return withAuthenticatedDbContext(
     pool,
@@ -1915,8 +1944,14 @@ export async function listAuthorizedQualitySuggestions(
           sourceEventKey: `equipment_cal_overdue:${eq.id}`,
           suggestedEventType: 'equipment_failure',
           suggestedSeverity: 'high',
-          title: `Gecikmiş Kalibrasyon: ${eq.equipment_code} (${eq.name})`,
-          description: `Cihazın kalibrasyon tarihi (${eq.next_calibration_date}) geçmiştir.`,
+          title:
+            locale === 'en'
+              ? `Overdue Calibration: ${eq.equipment_code} (${eq.name})`
+              : `Gecikmiş Kalibrasyon: ${eq.equipment_code} (${eq.name})`,
+          description:
+            locale === 'en'
+              ? `Equipment calibration due date (${eq.next_calibration_date}) has passed.`
+              : `Cihazın kalibrasyon tarihi (${eq.next_calibration_date}) geçmiştir.`,
         });
       }
       for (const lot of lotRes.rows) {
@@ -1927,8 +1962,14 @@ export async function listAuthorizedQualitySuggestions(
           sourceEventKey: `inventory_lot_expired:${lot.id}`,
           suggestedEventType: 'nonconformity',
           suggestedSeverity: 'medium',
-          title: `Son Kullanma Tarihi Geçmiş Parti: ${lot.lot_number} (${lot.item_name})`,
-          description: `Envanter partisinin son kullanma tarihi (${lot.expiration_date}) geçmiştir.`,
+          title:
+            locale === 'en'
+              ? `Expired Lot: ${lot.lot_number} (${lot.item_name})`
+              : `Son Kullanma Tarihi Geçmiş Parti: ${lot.lot_number} (${lot.item_name})`,
+          description:
+            locale === 'en'
+              ? `Inventory lot expiration date (${lot.expiration_date}) has passed.`
+              : `Envanter partisinin son kullanma tarihi (${lot.expiration_date}) geçmiştir.`,
         });
       }
       for (const item of disciplineSuggestions) {

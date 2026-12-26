@@ -112,6 +112,7 @@ describe('Y21.3 — Frontend ModuleRegistry, Dynamic Navigation & Lifecycle UI',
     registerCoreModules();
     registerPlantMaterialsModule();
     unregisterFrontendModule('analytical_chemistry');
+    unregisterFrontendModule('molecular_biology');
   });
 
   it('1-3. shows core tabs in a new lab, hides uninitialized plant_materials, and shows it when enabled', () => {
@@ -122,6 +123,7 @@ describe('Y21.3 — Frontend ModuleRegistry, Dynamic Navigation & Lifecycle UI',
       'eln',
       'samples',
       'plant_materials',
+      'worklists',
       'inventory',
       'equipment',
       'datasets',
@@ -140,7 +142,7 @@ describe('Y21.3 — Frontend ModuleRegistry, Dynamic Navigation & Lifecycle UI',
       canAccessAdmin: true,
     });
     expect(visibleNewLab.some((m) => m.tabKey === 'plant_materials')).toBe(false);
-    expect(visibleNewLab).toHaveLength(12);
+    expect(visibleNewLab).toHaveLength(13);
     const analysesMod = visibleNewLab.find((m) => m.tabKey === 'analyses');
     expect(analysesMod?.displayName).toBe('Veri Özeti & Dışa Aktarım');
 

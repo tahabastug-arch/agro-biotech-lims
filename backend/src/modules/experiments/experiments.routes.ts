@@ -4,6 +4,17 @@ import type { AppConfig } from '../../config/env.js';
 import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
+import { generateExperimentSummaryPdf } from '../pdf/report-exports.service.js';
+import { resolveRequestLocale } from '../shared/locale.js';
+import {
+  createAuthorizedSpatialLayout,
+  getAuthorizedSpatialLayoutById,
+  listAuthorizedSpatialLayouts,
+  randomizeAuthorizedSpatialLayout,
+  recordAuthorizedSpatialCellObservation,
+  updateAuthorizedSpatialLayout,
+  upsertAuthorizedSpatialCells,
+} from './spatial-layouts.service.js';
 import {
   archiveAuthorizedExperiment,
   createAuthorizedExperiment,
@@ -339,6 +350,106 @@ const UnlinkSampleBodySchema = z
     reason: z.string().trim().max(500).nullable().optional(),
   })
   .optional();
+
+const SpatialLayoutParamsSchema = z.object({
+  id: z.string().uuid('Geçerli bir deney kimliği (UUID) belirtilmelidir.'),
+  layoutId: z.string().uuid('Geçerli bir harita kimliği (UUID) belirtilmelidir.'),
+});
+
+const SpatialCellParamsSchema = z.object({
+  id: z.string().uuid('Geçerli bir deney kimliği (UUID) belirtilmelidir.'),
+  layoutId: z.string().uuid('Geçerli bir harita kimliği (UUID) belirtilmelidir.'),
+  cellId: z.string().uuid('Geçerli bir hücre kimliği (UUID) belirtilmelidir.'),
+});
+
+const SpatialEnvironmentTypeSchema = z.enum([
+  'greenhouse_bench',
+  'growth_chamber',
+  'field_plot',
+  'tissue_culture_shelf',
+]);
+
+const SpatialDesignTypeSchema = z.enum([
+  'rcbd',
+  'crd',
+  'split_plot',
+  'latin_square',
+  'custom',
+]);
+
+const SpatialCellStatusSchema = z.enum([
+  'empty',
+  'planted',
+  'active',
+  'harvested',
+  'lost',
+]);
+
+const CreateSpatialLayoutBodySchema = z.object({
+  code: z.string().trim().min(2).max(64),
+  name: z.string().trim().min(2).max(240),
+  environmentType: SpatialEnvironmentTypeSchema.optional(),
+  designType: SpatialDesignTypeSchema.optional(),
+  rows: z.coerce.number().int().min(1).max(64),
+  cols: z.coerce.number().int().min(1).max(64),
+  blockCount: z.coerce.number().int().min(1).max(64).optional(),
+  locationId: z.string().uuid().nullable().optional(),
+  randomizationSeed: z.string().trim().max(120).nullable().optional(),
+  metadata: JsonRecordSchema.optional(),
+  initializeCells: z.boolean().optional(),
+});
+
+const UpdateSpatialLayoutBodySchema = CreateSpatialLayoutBodySchema.omit({
+  initializeCells: true,
+})
+  .partial()
+  .refine((body) => Object.values(body).some((val) => val !== undefined), {
+    message: 'Harita güncellemesi için en az bir alan gönderilmelidir.',
+  });
+
+const SingleSpatialCellSchema = z.object({
+  rowIndex: z.coerce.number().int().min(1).max(64),
+  colIndex: z.coerce.number().int().min(1).max(64),
+  cellLabel: z.string().trim().max(32).nullable().optional(),
+  blockNumber: z.coerce.number().int().min(1).max(64).nullable().optional(),
+  experimentGroupId: z.string().uuid().nullable().optional(),
+  experimentReplicateId: z.string().uuid().nullable().optional(),
+  sampleId: z.string().uuid().nullable().optional(),
+  plantMaterialId: z.string().uuid().nullable().optional(),
+  status: SpatialCellStatusSchema.optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
+
+const UpsertSpatialCellsBodySchema = z.union([
+  z.object({ cells: z.array(SingleSpatialCellSchema).min(1).max(1024) }),
+  SingleSpatialCellSchema.transform((cell) => ({ cells: [cell] })),
+]);
+
+const RandomizeSpatialLayoutBodySchema = z
+  .object({
+    designType: SpatialDesignTypeSchema.optional(),
+    seed: z.string().trim().min(1).max(120).optional(),
+    blockCount: z.coerce.number().int().min(1).max(64).optional(),
+    groupIds: z.array(z.string().uuid()).optional(),
+    preserveNonEmptyStatus: z.boolean().optional(),
+  })
+  .optional();
+
+const CreateSpatialCellObservationBodySchema = z.object({
+  variableKey: z.string().trim().min(1).max(80),
+  variableName: z.string().trim().min(1).max(150),
+  unit: z.string().trim().max(64).nullable().optional(),
+  dataType: z.enum(['numeric', 'integer', 'categorical', 'boolean', 'text']).default('numeric'),
+  isMissing: z.boolean().optional(),
+  valueNumeric: z.coerce.number().finite().nullable().optional(),
+  valueInteger: z.coerce.number().int().nullable().optional(),
+  valueText: z.string().trim().max(2000).nullable().optional(),
+  valueBoolean: z.boolean().nullable().optional(),
+  valueCategorical: z.string().trim().max(200).nullable().optional(),
+  validityStatus: z.enum(['valid', 'suspect', 'invalid']).optional(),
+  observedAt: z.string().trim().nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
 
 export async function registerExperimentRoutes(
   app: FastifyInstance,
@@ -847,5 +958,248 @@ export async function registerExperimentRoutes(
     '/experiments/:id/samples/:sampleId/unlink',
     { preHandler: [requireAuth] },
     handleUnlinkSample
+  );
+
+  app.get(
+    '/experiments/:id/summary.pdf',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+      const parsedParams = ExperimentIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedParams.error.issues[0]?.message ?? 'Geçersiz deney kimliği.'
+        );
+      }
+      const locale = resolveRequestLocale(request);
+      const pdf = await generateExperimentSummaryPdf(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          userFullName: sessionContext.user.fullName,
+          labId: sessionContext.activeLab.id,
+          labCode: sessionContext.activeLab.code,
+          labName: sessionContext.activeLab.name,
+          labDepartment: sessionContext.activeLab.department,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        locale
+      );
+      return reply
+        .header('Content-Type', 'application/pdf')
+        .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
+        .header('X-Content-SHA256', pdf.contentSha256)
+        .send(pdf.buffer);
+    }
+  );
+
+  // ==========================================================================
+  // Phase 3B: Greenhouse / Growth Chamber / Field Spatial Layouts
+  // ==========================================================================
+
+  app.get(
+    '/experiments/:id/spatial-layouts',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = ExperimentIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz deney kimliği.');
+      }
+      return listAuthorizedSpatialLayouts(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id
+      );
+    }
+  );
+
+  app.post(
+    '/experiments/:id/spatial-layouts',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = ExperimentIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz deney kimliği.');
+      }
+      const parsedBody = CreateSpatialLayoutBodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedBody.error.issues[0]?.message ?? 'Geçersiz harita verisi.');
+      }
+      const layout = await createAuthorizedSpatialLayout(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedBody.data
+      );
+      return reply.code(201).send({ layout });
+    }
+  );
+
+  app.get(
+    '/experiments/:id/spatial-layouts/:layoutId',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = SpatialLayoutParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz parametre.');
+      }
+      const layout = await getAuthorizedSpatialLayoutById(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedParams.data.layoutId
+      );
+      return { layout };
+    }
+  );
+
+  app.patch(
+    '/experiments/:id/spatial-layouts/:layoutId',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = SpatialLayoutParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz parametre.');
+      }
+      const parsedBody = UpdateSpatialLayoutBodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedBody.error.issues[0]?.message ?? 'Geçersiz harita güncelleme verisi.');
+      }
+      const layout = await updateAuthorizedSpatialLayout(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedParams.data.layoutId,
+        parsedBody.data
+      );
+      return { layout };
+    }
+  );
+
+  app.put(
+    '/experiments/:id/spatial-layouts/:layoutId/cells',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = SpatialLayoutParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz parametre.');
+      }
+      const parsedBody = UpsertSpatialCellsBodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedBody.error.issues[0]?.message ?? 'Geçersiz hücre güncelleme verisi.');
+      }
+      const layout = await upsertAuthorizedSpatialCells(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedParams.data.layoutId,
+        parsedBody.data.cells
+      );
+      return { layout };
+    }
+  );
+
+  app.post(
+    '/experiments/:id/spatial-layouts/:layoutId/randomize',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = SpatialLayoutParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz parametre.');
+      }
+      const parsedBody = RandomizeSpatialLayoutBodySchema.safeParse(request.body ?? {});
+      if (!parsedBody.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedBody.error.issues[0]?.message ?? 'Geçersiz rastgeleleştirme parametreleri.');
+      }
+      const layout = await randomizeAuthorizedSpatialLayout(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedParams.data.layoutId,
+        parsedBody.data
+      );
+      return { layout };
+    }
+  );
+
+  app.post(
+    '/experiments/:id/spatial-layouts/:layoutId/cells/:cellId/observations',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = SpatialCellParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz parametre.');
+      }
+      const parsedBody = CreateSpatialCellObservationBodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedBody.error.issues[0]?.message ?? 'Geçersiz gözlem verisi.');
+      }
+      const result = await recordAuthorizedSpatialCellObservation(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedParams.data.layoutId,
+        parsedParams.data.cellId,
+        parsedBody.data
+      );
+      return reply.code(201).send(result);
+    }
   );
 }

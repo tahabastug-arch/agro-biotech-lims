@@ -29,7 +29,7 @@ export function getPackageVersion(): string {
   } catch {
     // fallback below
   }
-  return '1.0.0-rc.7';
+  return '1.0.0';
 }
 
 export function getReleaseVersionInfo(nodeEnv = process.env.NODE_ENV): ReleaseVersionInfo {

@@ -62,16 +62,18 @@ function extractActor(request: FastifyRequest): AdminActor {
 }
 
 const EntityTypeEnum = z.enum([
-  'project', 'sample', 'experiment', 'eln_entry', 'protocol',
+  'project', 'laboratory_activity', 'sample', 'experiment', 'eln_entry', 'protocol',
   'plant_material', 'analysis', 'quality_event', 'controlled_document',
-  'system', 'other',
+  'worklist', 'dataset', 'analytical_run', 'instrument_import',
+  'scheduled_report', 'molecular_plasmid', 'molecular_construct', 'system', 'other',
 ]);
 
 const RetentionPolicyEnum = z.enum(['standard', 'regulatory_long_term', 'temporary']);
 
 const JobTypeEnum = z.enum([
   'csv_export', 'csv_import', 'report_generation',
-  'file_integrity_check', 'expired_invitations_cleanup', 'notification_dispatch', 'retention_policy_check',
+  'file_integrity_check', 'expired_invitations_cleanup', 'notification_dispatch',
+  'retention_policy_check', 'webhook_delivery', 'scheduled_job',
 ]);
 
 export async function registerOpsRoutes(

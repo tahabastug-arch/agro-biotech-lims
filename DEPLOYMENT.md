@@ -1,6 +1,6 @@
 # Agro-Biotech LIMS — Üretim Dağıtım ve İşletim Kılavuzu (`DEPLOYMENT.md`)
 
-**Sürüm:** `1.0.0-rc.7`  
+**Sürüm:** `1.0.0`  
 **Lisans:** GNU Affero General Public License v3.0 (`AGPL-3.0-only`) — sınırsız, açık kaynak, yerel-öncelikli LIMS  
 **Kaynak Kod & Sürümler:** https://github.com/tahabastug-arch/agro-biotech-lims · https://github.com/tahabastug-arch/agro-biotech-lims/releases  
 **Canlı Vitrin:** https://lims.tahabastug.com

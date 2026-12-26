@@ -7,6 +7,7 @@ import {
   revokeActivityMemberApi,
   updateActivityApi,
 } from '../api/client.js';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import type {
   ActivityMemberRole,
   ActivityMembersResponse,
@@ -24,19 +25,19 @@ export interface ActivitiesSectionProps {
   canCreate: boolean;
 }
 
-const ACTIVITY_STATUS_LABELS: Record<ActivityStatus, string> = {
-  planned: 'Planlandı',
-  active: 'Aktif',
-  on_hold: 'Askıda',
-  completed: 'Tamamlandı',
-  archived: 'Arşivlendi',
-  cancelled: 'İptal Edildi',
+const ACTIVITY_STATUS_KEYS: Record<ActivityStatus, TranslationKey> = {
+  planned: 'activities.status.planned',
+  active: 'activities.status.active',
+  on_hold: 'activities.status.on_hold',
+  completed: 'activities.status.completed',
+  archived: 'activities.status.archived',
+  cancelled: 'activities.status.cancelled',
 };
 
-const ACTIVITY_ROLE_LABELS: Record<ActivityMemberRole, string> = {
-  activity_lead: 'Aktivite Sorumlusu (Lead)',
-  contributor: 'Katkıcı',
-  viewer: 'Gözlemci',
+const ACTIVITY_ROLE_KEYS: Record<ActivityMemberRole, TranslationKey> = {
+  activity_lead: 'activities.role.activity_lead',
+  contributor: 'activities.role.contributor',
+  viewer: 'activities.role.viewer',
 };
 
 export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
@@ -44,6 +45,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
   activeLabDisciplines,
   canCreate,
 }) => {
+  const { t } = useI18n();
   const [activities, setActivities] = useState<LaboratoryActivityItem[]>([]);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,14 +121,14 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
         return;
       }
       setError(
-        err instanceof Error ? err.message : 'Laboratuvar aktiviteleri yüklenirken hata oluştu.'
+        err instanceof Error ? err.message : t('activities.error.loadFailed')
       );
     } finally {
       if (mountedRef.current && seq === loadSeqRef.current) {
         setLoading(false);
       }
     }
-  }, [scopeFilter]);
+  }, [scopeFilter, t]);
 
   useEffect(() => {
     void loadActivities();
@@ -157,7 +159,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
         if (!mountedRef.current || seq !== membersLoadSeqRef.current) return;
         setMembersData(null);
         setMembersError(
-          err instanceof Error ? err.message : 'Aktivite üyeleri yüklenirken hata oluştu.'
+          err instanceof Error ? err.message : t('activities.error.loadMembersFailed')
         );
       })
       .finally(() => {
@@ -203,7 +205,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
     } catch (err) {
       if (!mountedRef.current) return;
       setCreateError(
-        err instanceof Error ? err.message : 'Aktivite oluşturulurken hata oluştu.'
+        err instanceof Error ? err.message : t('activities.error.createFailed')
       );
     } finally {
       if (mountedRef.current) {
@@ -245,7 +247,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
     } catch (err) {
       if (!mountedRef.current || seq !== editSeqRef.current) return;
       setEditError(
-        err instanceof Error ? err.message : 'Aktivite güncellenirken hata oluştu.'
+        err instanceof Error ? err.message : t('activities.error.updateFailed')
       );
     } finally {
       if (mountedRef.current && seq === editSeqRef.current) {
@@ -270,7 +272,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
     } catch (err) {
       if (!mountedRef.current || seq !== membersMutateSeqRef.current) return;
       setMembersError(
-        err instanceof Error ? err.message : 'Üye eklenirken hata oluştu.'
+        err instanceof Error ? err.message : t('activities.error.grantMemberFailed')
       );
     } finally {
       if (mountedRef.current && seq === membersMutateSeqRef.current) {
@@ -291,7 +293,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
     } catch (err) {
       if (!mountedRef.current || seq !== membersMutateSeqRef.current) return;
       setMembersError(
-        err instanceof Error ? err.message : 'Üye çıkarılırken hata oluştu.'
+        err instanceof Error ? err.message : t('activities.error.revokeMemberFailed')
       );
     } finally {
       if (mountedRef.current && seq === membersMutateSeqRef.current) {
@@ -318,29 +320,33 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
     selectedActivity!.status !== 'archived' &&
     selectedActivity!.status !== 'cancelled';
 
+  const getStatusLabel = (status: string): string =>
+    status in ACTIVITY_STATUS_KEYS
+      ? t(ACTIVITY_STATUS_KEYS[status as ActivityStatus])
+      : status;
+
   return (
     <section className="projects-section" data-testid="activities-section">
       <div className="section-header">
         <div>
-          <h3>Laboratuvar Aktiviteleri ({activities.length})</h3>
+          <h3>{t('activities.heading', { count: activities.length })}</h3>
           <p className="section-subtitle">
-            Projeye bağlı veya projesiz (laboratuvara özel) aktiviteleri görüntüleyin, düzenleyin,
-            üyelik ve çoklu disiplin atamalarını yönetin.
+            {t('activities.subtitle')}
           </p>
         </div>
 
         <div className="ui-action-row">
           <select
             className="ui-select"
-            aria-label="Aktivite Kapsam Filtresi"
+            aria-label={t('activities.filter.scopeAria')}
             value={scopeFilter}
             onChange={(e) => setScopeFilter(e.target.value)}
           >
-            <option value="all">Tüm Aktiviteler</option>
-            <option value="standalone">Projesiz (Laboratuvara Özel)</option>
+            <option value="all">{t('activities.filter.all')}</option>
+            <option value="standalone">{t('activities.scope.standalone')}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                Proje: {p.code} — {p.title}
+                {t('activities.filter.projectOption', { code: p.code, title: p.title })}
               </option>
             ))}
           </select>
@@ -351,7 +357,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
               className="primary-btn"
               onClick={() => setShowCreateForm((prev) => !prev)}
             >
-              {showCreateForm ? 'Formu Kapat' : '+ Yeni Aktivite'}
+              {showCreateForm ? t('activities.actions.closeForm') : t('activities.actions.newActivity')}
             </button>
           )}
         </div>
@@ -363,7 +369,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           onSubmit={(e) => void handleCreateSubmit(e)}
           style={{ display: 'grid', gap: '0.75rem', marginBottom: '1rem' }}
         >
-          <h4>Yeni Laboratuvar Aktivitesi</h4>
+          <h4>{t('activities.createForm.title')}</h4>
           {createError && (
             <div className="error-banner" role="alert">
               {createError}
@@ -371,9 +377,9 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
             <label>
-              <span>Bağlı Proje (Opsiyonel)</span>
+              <span>{t('activities.form.linkedProject')}</span>
               <select value={formProjectId} onChange={(e) => setFormProjectId(e.target.value)}>
-                <option value="">Projesiz (Laboratuvara Özel)</option>
+                <option value="">{t('activities.scope.standalone')}</option>
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.code} — {p.title}
@@ -382,48 +388,48 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
               </select>
             </label>
             <label>
-              <span>Aktivite Kodu *</span>
+              <span>{t('activities.form.code')}</span>
               <input
                 type="text"
                 required
                 value={formCode}
                 onChange={(e) => setFormCode(e.target.value)}
-                placeholder="ACT-001"
+                placeholder={t('activities.form.codePlaceholder')}
               />
             </label>
             <label>
-              <span>Başlık *</span>
+              <span>{t('activities.form.title')}</span>
               <input
                 type="text"
                 required
                 value={formTitle}
                 onChange={(e) => setFormTitle(e.target.value)}
-                placeholder="Örn. Çoklu Disiplin LC-MS Analizi"
+                placeholder={t('activities.form.titlePlaceholder')}
               />
             </label>
             <label>
-              <span>Aktivite Türü *</span>
+              <span>{t('activities.form.type')}</span>
               <input
                 type="text"
                 required
                 value={formType}
                 onChange={(e) => setFormType(e.target.value)}
-                placeholder="laboratory_work"
+                placeholder={t('activities.form.typePlaceholder')}
               />
             </label>
             <label>
-              <span>Erişim Düzeyi</span>
+              <span>{t('activities.form.accessLevel')}</span>
               <select
                 value={formAccessLevel}
                 onChange={(e) => setFormAccessLevel(e.target.value as 'lab' | 'restricted')}
               >
-                <option value="lab">Laboratuvar Geneli (lab)</option>
-                <option value="restricted">Kısıtlı (restricted)</option>
+                <option value="lab">{t('activities.accessLevel.lab')}</option>
+                <option value="restricted">{t('activities.accessLevel.restricted')}</option>
               </select>
             </label>
           </div>
           <label>
-            <span>Açıklama</span>
+            <span>{t('activities.form.description')}</span>
             <textarea
               rows={2}
               value={formDescription}
@@ -432,10 +438,10 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           </label>
           <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
             <button type="button" className="secondary-btn" onClick={() => setShowCreateForm(false)}>
-              İptal
+              {t('activities.actions.cancel')}
             </button>
             <button type="submit" className="primary-btn" disabled={creating}>
-              {creating ? 'Oluşturuluyor...' : 'Aktiviteyi Oluştur'}
+              {creating ? t('activities.actions.creating') : t('activities.actions.createSubmit')}
             </button>
           </div>
         </form>
@@ -448,10 +454,10 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
       )}
 
       {loading ? (
-        <div className="empty-state">Laboratuvar aktiviteleri yükleniyor...</div>
+        <div className="empty-state">{t('activities.loading')}</div>
       ) : activities.length === 0 ? (
         <div className="empty-state">
-          Seçili filtre için laboratuvar aktivitesi bulunamadı.
+          {t('activities.empty')}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) minmax(320px, 1.4fr)', gap: '1rem', alignItems: 'start' }}>
@@ -468,21 +474,23 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 >
                   <div className="project-card-header">
                     <span className="project-code">{activity.activityCode}</span>
-                    <span className={`badge status-${activity.status}`}>{activity.status}</span>
+                    <span className={`badge status-${activity.status}`}>
+                      {getStatusLabel(activity.status)}
+                    </span>
                   </div>
                   <h4>{activity.title}</h4>
                   <dl className="project-meta">
                     <div>
-                      <dt>Kapsam</dt>
+                      <dt>{t('activities.card.scope')}</dt>
                       <dd>
                         {activity.projectTitle
                           ? `${activity.projectCode ?? ''} — ${activity.projectTitle}`
-                          : 'Projesiz (Laboratuvara Özel)'}
+                          : t('activities.scope.standalone')}
                       </dd>
                     </div>
                     <div>
-                      <dt>Ana Disiplin</dt>
-                      <dd>{activity.disciplineKey ?? 'Atanmadı'}</dd>
+                      <dt>{t('activities.card.primaryDiscipline')}</dt>
+                      <dd>{activity.disciplineKey ?? t('activities.unassigned')}</dd>
                     </div>
                   </dl>
                   <div className="project-card-footer">
@@ -491,7 +499,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                       className={isSelected ? 'primary-btn' : 'secondary-btn'}
                       onClick={() => setSelectedActivityId(activity.id)}
                     >
-                      {isSelected ? 'Seçili Aktivite' : 'Detay ve Disiplinler'}
+                      {isSelected ? t('activities.card.selected') : t('activities.card.viewDetails')}
                     </button>
                   </div>
                 </article>
@@ -508,11 +516,11 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                   <span className={`badge status-${selectedActivity.status}`}>
-                    {selectedActivity.status}
+                    {getStatusLabel(selectedActivity.status)}
                   </span>
                   {canEditSelected && !editing && (
                     <button type="button" className="secondary-btn" onClick={openEditForm}>
-                      Aktiviteyi Düzenle
+                      {t('activities.actions.edit')}
                     </button>
                   )}
                 </div>
@@ -524,14 +532,14 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                   onSubmit={(e) => void handleEditSubmit(e)}
                   className="ui-subcard"
                 >
-                  <strong>Aktivite Bilgilerini Düzenle</strong>
+                  <strong>{t('activities.editForm.title')}</strong>
                   {editError && (
                     <div className="error-banner" role="alert">
                       {editError}
                     </div>
                   )}
                   <label>
-                    <span>Başlık *</span>
+                    <span>{t('activities.form.title')}</span>
                     <input
                       type="text"
                       required
@@ -541,7 +549,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                   </label>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.5rem' }}>
                     <label>
-                      <span>Aktivite Türü *</span>
+                      <span>{t('activities.form.type')}</span>
                       <input
                         type="text"
                         required
@@ -550,20 +558,20 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                       />
                     </label>
                     <label>
-                      <span>Durum</span>
+                      <span>{t('activities.form.status')}</span>
                       <select
                         value={editStatus}
                         onChange={(e) => setEditStatus(e.target.value as ActivityStatus)}
                       >
-                        {(Object.keys(ACTIVITY_STATUS_LABELS) as ActivityStatus[]).map((st) => (
+                        {(Object.keys(ACTIVITY_STATUS_KEYS) as ActivityStatus[]).map((st) => (
                           <option key={st} value={st}>
-                            {ACTIVITY_STATUS_LABELS[st]} ({st})
+                            {t(ACTIVITY_STATUS_KEYS[st])} ({st})
                           </option>
                         ))}
                       </select>
                     </label>
                     <label>
-                      <span>Erişim Düzeyi</span>
+                      <span>{t('activities.form.accessLevel')}</span>
                       <select
                         value={editAccessLevel}
                         disabled={selectedActivity.canManageAccess === false}
@@ -571,14 +579,14 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                           setEditAccessLevel(e.target.value as 'lab' | 'restricted')
                         }
                       >
-                        <option value="lab">Laboratuvar Geneli (lab)</option>
-                        <option value="restricted">Kısıtlı (restricted)</option>
+                        <option value="lab">{t('activities.accessLevel.lab')}</option>
+                        <option value="restricted">{t('activities.accessLevel.restricted')}</option>
                       </select>
                     </label>
                   </div>
                   {membersData?.canManageMembers && membersData.availableLabMembers.length > 0 && (
                     <label>
-                      <span>Sorumlu Kullanıcı</span>
+                      <span>{t('activities.form.responsibleUser')}</span>
                       <select
                         value={editResponsibleUserId}
                         onChange={(e) => setEditResponsibleUserId(e.target.value)}
@@ -592,7 +600,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                     </label>
                   )}
                   <label>
-                    <span>Açıklama</span>
+                    <span>{t('activities.form.description')}</span>
                     <textarea
                       rows={2}
                       value={editDescription}
@@ -600,8 +608,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                     />
                   </label>
                   <small style={{ opacity: 0.75 }}>
-                    Not: Aktivite kodu ve proje bağlantısı çocuk kayıtların kapsam bütünlüğü için
-                    sonradan değiştirilemez.
+                    {t('activities.editForm.immutableNote')}
                   </small>
                   <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
                     <button
@@ -613,10 +620,10 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                         setEditError(null);
                       }}
                     >
-                      İptal
+                      {t('activities.actions.cancel')}
                     </button>
                     <button type="submit" className="primary-btn" disabled={savingEdit}>
-                      {savingEdit ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'}
+                      {savingEdit ? t('activities.actions.saving') : t('activities.actions.saveChanges')}
                     </button>
                   </div>
                 </form>
@@ -627,27 +634,27 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                   )}
                   <dl className="project-meta">
                     <div>
-                      <dt>Proje Bağlamı</dt>
+                      <dt>{t('activities.detail.projectContext')}</dt>
                       <dd>
                         {selectedActivity.projectTitle
                           ? `${selectedActivity.projectCode ?? ''} — ${selectedActivity.projectTitle}`
-                          : 'Projesiz (Laboratuvara Özel)'}
+                          : t('activities.scope.standalone')}
                       </dd>
                     </div>
                     <div>
-                      <dt>Tür / Erişim</dt>
+                      <dt>{t('activities.detail.typeAndAccess')}</dt>
                       <dd>
                         <code>{selectedActivity.activityType}</code> •{' '}
                         <code>{selectedActivity.accessLevel}</code>
                       </dd>
                     </div>
                     <div>
-                      <dt>Sorumlu Kullanıcı</dt>
+                      <dt>{t('activities.form.responsibleUser')}</dt>
                       <dd>{selectedActivity.responsibleUserName}</dd>
                     </div>
                     <div>
-                      <dt>Ana Disiplin</dt>
-                      <dd>{selectedActivity.disciplineKey ?? 'Atanmadı'}</dd>
+                      <dt>{t('activities.card.primaryDiscipline')}</dt>
+                      <dd>{selectedActivity.disciplineKey ?? t('activities.unassigned')}</dd>
                     </div>
                   </dl>
                 </>
@@ -670,10 +677,13 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 style={{ display: 'grid', gap: '0.6rem', padding: '0.75rem' }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-                  <strong>Aktivite Üyeleri</strong>
+                  <strong>{t('activities.members.title')}</strong>
                   {membersData && (
                     <small style={{ opacity: 0.75 }}>
-                      {membersData.members.length} üye ({membersData.activeLeadCount} aktif lead)
+                      {t('activities.members.summary', {
+                        memberCount: membersData.members.length,
+                        leadCount: membersData.activeLeadCount,
+                      })}
                     </small>
                   )}
                 </div>
@@ -685,9 +695,9 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 )}
 
                 {loadingMembers ? (
-                  <div className="empty-state">Aktivite üyeleri yükleniyor...</div>
+                  <div className="empty-state">{t('activities.members.loading')}</div>
                 ) : !membersData || membersData.members.length === 0 ? (
-                  <div className="empty-state">Aktif aktivite üyesi bulunamadı.</div>
+                  <div className="empty-state">{t('activities.members.empty')}</div>
                 ) : (
                   <div style={{ display: 'grid', gap: '0.45rem' }}>
                     {membersData.members.map((member) => {
@@ -712,10 +722,10 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                             <strong>{member.fullName}</strong>{' '}
                             <small style={{ opacity: 0.75 }}>({member.email})</small>
                             <div style={{ fontSize: '0.85em', opacity: 0.85 }}>
-                              <code>{ACTIVITY_ROLE_LABELS[member.role]}</code>
+                              <code>{t(ACTIVITY_ROLE_KEYS[member.role])}</code>
                               {!member.labMemberActive && (
                                 <span className="text-danger eln-inline-badge">
-                                  (Lab üyeliği pasif)
+                                  {t('activities.members.inactiveLabMembership')}
                                 </span>
                               )}
                             </div>
@@ -725,7 +735,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                               {isLastActiveLead && (
                                 <small style={{ opacity: 0.75 }}>
-                                  Son aktif activity_lead çıkarılamaz
+                                  {t('activities.members.lastLeadWarning')}
                                 </small>
                               )}
                               <button
@@ -734,12 +744,12 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                                 disabled={savingMember || isLastActiveLead}
                                 title={
                                   isLastActiveLead
-                                    ? 'Son aktif activity_lead çıkarılamaz'
-                                    : 'Üyeliği sonlandır'
+                                    ? t('activities.members.lastLeadWarning')
+                                    : t('activities.members.revokeTitle')
                                 }
                                 onClick={() => void handleRevokeMember(member.userId)}
                               >
-                                Çıkar
+                                {t('activities.members.removeBtn')}
                               </button>
                             </div>
                           )}
@@ -755,7 +765,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                     style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '0.25rem' }}
                   >
                     <select
-                      aria-label="Eklenecek Laboratuvar Üyesi"
+                      aria-label={t('activities.members.selectUserAria')}
                       value={newMemberUserId}
                       disabled={savingMember || membersData.availableLabMembers.length === 0}
                       onChange={(e) => setNewMemberUserId(e.target.value)}
@@ -767,21 +777,21 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                       ))}
                     </select>
                     <select
-                      aria-label="Aktivite Rolü"
+                      aria-label={t('activities.members.selectRoleAria')}
                       value={newMemberRole}
                       disabled={savingMember}
                       onChange={(e) => setNewMemberRole(e.target.value as ActivityMemberRole)}
                     >
-                      <option value="activity_lead">Aktivite Sorumlusu (activity_lead)</option>
-                      <option value="contributor">Katkıcı (contributor)</option>
-                      <option value="viewer">Gözlemci (viewer)</option>
+                      <option value="activity_lead">{t('activities.roleOption.activity_lead')}</option>
+                      <option value="contributor">{t('activities.roleOption.contributor')}</option>
+                      <option value="viewer">{t('activities.roleOption.viewer')}</option>
                     </select>
                     <button
                       type="submit"
                       className="primary-btn"
                       disabled={savingMember || !newMemberUserId}
                     >
-                      {savingMember ? 'Ekleniyor...' : 'Üye Ekle / Güncelle'}
+                      {savingMember ? t('activities.members.adding') : t('activities.members.addOrUpdateBtn')}
                     </button>
                   </form>
                 )}

@@ -7,6 +7,7 @@ import {
   listAnalysesApi,
   listDatasetsApi,
 } from '../api/client.js';
+import { useI18n } from '../i18n/index.js';
 import type {
   ActiveLabContext,
   AnalysisDetailItem,
@@ -48,16 +49,6 @@ function formatAxisTick(val: number): string {
   if (abs >= 1000) return val.toFixed(0);
   if (abs >= 10) return Number(val.toFixed(1)).toString();
   return Number(val.toFixed(2)).toString();
-}
-
-function formatShortDate(iso: string): string {
-  const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return iso.slice(0, 10);
-  return new Date(parsed).toLocaleDateString('tr-TR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-  });
 }
 
 function deterministicJitter(index: number, spread: number): number {
@@ -107,6 +98,7 @@ function BoxJitterSvgChart({
   variable: DatasetVariableSummary;
   hasManualBounds?: boolean;
 }) {
+  const { t } = useI18n();
   const [hovered, setHovered] = useState<BoxHoverReadout | null>(null);
   const [fitTolerance, setFitTolerance] = useState<boolean>(hasManualBounds);
 
@@ -182,16 +174,26 @@ function BoxJitterSvgChart({
       <div className="chart-header">
         <div className="chart-title-block">
           <h4 className="chart-title">
-            Kutu &amp; Dağılım Grafiği — {variable.name}
+            {t('dataSummary.chart.boxTitle', { name: variable.name })}
             {variable.unit ? <span className="chart-unit"> ({variable.unit})</span> : ''}
           </h4>
           <div className="chart-legend">
-            <span className="chart-legend-item chart-legend-primary">▬ Medyan</span>
-            <span className="chart-legend-item chart-legend-mean">◆ Ortalama</span>
-            <span className="chart-legend-item chart-legend-primary">● Normal</span>
-            <span className="chart-legend-item chart-legend-outlier">● Sınır Dışı</span>
+            <span className="chart-legend-item chart-legend-primary">
+              {t('dataSummary.chart.legend.median')}
+            </span>
+            <span className="chart-legend-item chart-legend-mean">
+              {t('dataSummary.chart.legend.mean')}
+            </span>
+            <span className="chart-legend-item chart-legend-primary">
+              {t('dataSummary.chart.legend.normal')}
+            </span>
+            <span className="chart-legend-item chart-legend-outlier">
+              {t('dataSummary.chart.legend.outOfRange')}
+            </span>
             {hasAnyTolerance && (
-              <span className="chart-legend-item chart-legend-tolerance">┄ Tolerans</span>
+              <span className="chart-legend-item chart-legend-tolerance">
+                {t('dataSummary.chart.legend.tolerance')}
+              </span>
             )}
           </div>
         </div>
@@ -204,7 +206,7 @@ function BoxJitterSvgChart({
                 checked={fitTolerance}
                 onChange={(e) => setFitTolerance(e.target.checked)}
               />
-              <span>Tolerans ölçeğine sığdır</span>
+              <span>{t('dataSummary.chart.fitTolerance')}</span>
             </label>
           )}
 
@@ -219,11 +221,17 @@ function BoxJitterSvgChart({
               <span className="chart-readout-sep">·</span>
               <span>n={hovered.n}</span>
               <span className="chart-readout-sep">·</span>
-              <span>Med: {formatStat(hovered.median)}</span>
+              <span>
+                {t('dataSummary.chart.readout.median', { value: formatStat(hovered.median) })}
+              </span>
               <span className="chart-readout-sep">·</span>
-              <span>Ort: {formatStat(hovered.mean)}</span>
+              <span>
+                {t('dataSummary.chart.readout.mean', { value: formatStat(hovered.mean) })}
+              </span>
               <span className="chart-readout-sep">·</span>
-              <span>IQR: {formatStat(hovered.iqr)}</span>
+              <span>
+                {t('dataSummary.chart.readout.iqr', { value: formatStat(hovered.iqr) })}
+              </span>
               {hovered.pointValue !== undefined && (
                 <>
                   <span className="chart-readout-sep">·</span>
@@ -234,24 +242,37 @@ function BoxJitterSvgChart({
                         : 'chart-readout-accent'
                     }
                   >
-                    Ölçüm: {formatStat(hovered.pointValue)}
-                    {unitSuffix}
-                    {hovered.pointOutOfRange ? ' (Sınır Dışı)' : ''}
+                    {t('dataSummary.chart.readout.measurement', {
+                      value: `${formatStat(hovered.pointValue)}${unitSuffix}`,
+                    })}
+                    {hovered.pointOutOfRange ? t('dataSummary.chart.outOfRangeSuffix') : ''}
                   </span>
                 </>
               )}
             </>
           ) : (
             <>
-              <span className="chart-readout-label">Genel</span>
+              <span className="chart-readout-label">{t('dataSummary.chart.overall')}</span>
               <span className="chart-readout-sep">·</span>
               <span>n={variable.overall.n}</span>
               <span className="chart-readout-sep">·</span>
-              <span>Med: {formatStat(variable.overall.median)}</span>
+              <span>
+                {t('dataSummary.chart.readout.median', {
+                  value: formatStat(variable.overall.median),
+                })}
+              </span>
               <span className="chart-readout-sep">·</span>
-              <span>Ort: {formatStat(variable.overall.mean)}</span>
+              <span>
+                {t('dataSummary.chart.readout.mean', {
+                  value: formatStat(variable.overall.mean),
+                })}
+              </span>
               <span className="chart-readout-sep">·</span>
-              <span>IQR: {formatStat(variable.overall.iqr)}</span>
+              <span>
+                {t('dataSummary.chart.readout.iqr', {
+                  value: formatStat(variable.overall.iqr),
+                })}
+              </span>
             </>
           )}
         </div>
@@ -260,7 +281,7 @@ function BoxJitterSvgChart({
 
       {allNumeric.length === 0 ? (
         <p className="muted-text small-text">
-          Bu değişken için grafik çizilecek geçerli sayısal ölçüm bulunmuyor.
+          {t('dataSummary.chart.noNumericData')}
         </p>
       ) : (
         <>
@@ -270,8 +291,10 @@ function BoxJitterSvgChart({
               data-testid="box-upper-bound-offscale"
             >
               <span>
-                ↑ Üst Sınır: <strong className="mono-code">{formatAxisTick(upperBound)}</strong>
-                {unitSuffix} — tüm değerler sınır içinde
+                {t('dataSummary.chart.upperBoundPrefix')}{' '}
+                <strong className="mono-code">{formatAxisTick(upperBound)}</strong>
+                {unitSuffix}
+                {t('dataSummary.chart.allWithinBoundsSuffix')}
               </span>
             </div>
           )}
@@ -279,7 +302,7 @@ function BoxJitterSvgChart({
             data-testid="box-jitter-chart"
             className="chart-svg"
             role="img"
-            aria-label={`${variable.name} kutu ve dağılım grafiği`}
+            aria-label={t('dataSummary.chart.boxAriaLabel', { name: variable.name })}
             viewBox={`0 0 ${width} ${height}`}
             onMouseLeave={() => setHovered(null)}
           >
@@ -360,7 +383,7 @@ function BoxJitterSvgChart({
                 fill="var(--chart-tolerance)"
                 className="chart-axis-text"
               >
-                Alt Sınır ({formatAxisTick(lowerBound)})
+                {t('dataSummary.chart.lowerBoundLine', { value: formatAxisTick(lowerBound) })}
               </text>
             </g>
           )}
@@ -384,7 +407,7 @@ function BoxJitterSvgChart({
                 fill="var(--chart-tolerance)"
                 className="chart-axis-text"
               >
-                Üst Sınır ({formatAxisTick(upperBound)})
+                {t('dataSummary.chart.upperBoundLine', { value: formatAxisTick(upperBound) })}
               </text>
             </g>
           )}
@@ -531,7 +554,9 @@ function BoxJitterSvgChart({
                         })
                       }
                     >
-                      <title>{`${g.groupLabel}: ${val}${unitSuffix}${isOut ? ' (Sınır Dışı)' : ''}`}</title>
+                      <title>
+                        {`${g.groupLabel}: ${val}${unitSuffix}${isOut ? t('dataSummary.chart.outOfRangeSuffix') : ''}`}
+                      </title>
                     </circle>
                   );
                 })}
@@ -544,7 +569,9 @@ function BoxJitterSvgChart({
                     stroke="var(--bg-surface)"
                     strokeWidth={1.2}
                   >
-                    <title>{`Ortalama: ${formatStat(g.mean)}`}</title>
+                    <title>
+                      {t('dataSummary.chart.meanTooltip', { value: formatStat(g.mean) })}
+                    </title>
                   </polygon>
                 )}
 
@@ -579,8 +606,10 @@ function BoxJitterSvgChart({
               data-testid="box-lower-bound-offscale"
             >
               <span>
-                ↓ Alt Sınır: <strong className="mono-code">{formatAxisTick(lowerBound)}</strong>
-                {unitSuffix} — tüm değerler sınır içinde
+                {t('dataSummary.chart.lowerBoundPrefix')}{' '}
+                <strong className="mono-code">{formatAxisTick(lowerBound)}</strong>
+                {unitSuffix}
+                {t('dataSummary.chart.allWithinBoundsSuffix')}
               </span>
             </div>
           )}
@@ -599,7 +628,17 @@ interface TimeSeriesHoverReadout {
 }
 
 function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) {
+  const { t, formatDate } = useI18n();
   const [hoveredPoint, setHoveredPoint] = useState<TimeSeriesHoverReadout | null>(null);
+  const formatShortDate = (iso: string): string => {
+    const parsed = Date.parse(iso);
+    if (Number.isNaN(parsed)) return iso.slice(0, 10);
+    return formatDate(parsed, {
+      day: '2-digit',
+      month: '2-digit',
+      year: '2-digit',
+    });
+  };
   const points = variable.timeSeries;
   if (points.length < 2) {
     return null;
@@ -668,7 +707,7 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
       <div className="chart-header">
         <div className="chart-title-block">
           <h4 className="chart-title">
-            Zamana Bağlı Ölçüm Seyri — {variable.name}
+            {t('dataSummary.chart.tsTitle', { name: variable.name })}
             {variable.unit ? <span className="chart-unit"> ({variable.unit})</span> : ''}
           </h4>
           <div className="chart-legend">
@@ -706,7 +745,7 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
               >
                 {formatStat(hoveredPoint.value)}
                 {unitSuffix}
-                {hoveredPoint.outOfRange ? ' (Sınır Dışı)' : ''}
+                {hoveredPoint.outOfRange ? t('dataSummary.chart.outOfRangeSuffix') : ''}
               </span>
               {hoveredPoint.sampleCode && (
                 <>
@@ -717,7 +756,10 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
             </>
           ) : (
             <span>
-              {points.length} gözlem · {groupNames.length} seri
+              {t('dataSummary.chart.tsSummaryReadout', {
+                observations: points.length,
+                series: groupNames.length,
+              })}
             </span>
           )}
         </div>
@@ -727,7 +769,7 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
         data-testid="time-series-chart"
         className="chart-svg chart-svg-ts"
         role="img"
-        aria-label={`${variable.name} zamana bağlı ölçüm seyri grafiği`}
+        aria-label={t('dataSummary.chart.tsAriaLabel', { name: variable.name })}
         viewBox={`0 0 ${width} ${height}`}
         onMouseLeave={() => setHoveredPoint(null)}
       >
@@ -885,6 +927,7 @@ export function DataSummaryExportSection({
   onNavigateToDataset,
   onNavigateToExperiment,
 }: DataSummaryExportSectionProps) {
+  const { t } = useI18n();
   const [datasets, setDatasets] = useState<DatasetSummaryItem[]>([]);
   const [selectedDatasetId, setSelectedDatasetId] = useState<string>(initialDatasetId ?? '');
   const [groupBy, setGroupBy] = useState<string>('');
@@ -895,6 +938,25 @@ export function DataSummaryExportSection({
   const [csvDelimiter, setCsvDelimiter] = useState<',' | ';'>(',');
 
   const [summary, setSummary] = useState<DatasetSummaryResponse | null>(null);
+  const allGroupLabel = t('dataSummary.table.allGroup');
+  const localizedSummary = useMemo<DatasetSummaryResponse | null>(() => {
+    if (!summary) return null;
+    const mapGroupLabel = (label: string) => (label === 'Tümü' ? allGroupLabel : label);
+    return {
+      ...summary,
+      variables: summary.variables.map((v) => ({
+        ...v,
+        groups: v.groups.map((g) => ({
+          ...g,
+          groupLabel: mapGroupLabel(g.groupLabel),
+        })),
+        timeSeries: v.timeSeries.map((pt) => ({
+          ...pt,
+          groupLabel: mapGroupLabel(pt.groupLabel),
+        })),
+      })),
+    };
+  }, [summary, allGroupLabel]);
   const [selectedVariableId, setSelectedVariableId] = useState<string>('');
   const [loadingDatasets, setLoadingDatasets] = useState(true);
   const [loadingSummary, setLoadingSummary] = useState(false);
@@ -927,11 +989,11 @@ export function DataSummaryExportSection({
         setSelectedDatasetId(dsRes.items[0]!.id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Veri setleri yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('dataSummary.error.loadDatasets'));
     } finally {
       setLoadingDatasets(false);
     }
-  }, [activeLab.id, initialDatasetId]);
+  }, [activeLab.id, initialDatasetId, t]);
 
   useEffect(() => {
     void loadInitialData();
@@ -990,12 +1052,12 @@ export function DataSummaryExportSection({
         return res.summary.variables[0]?.variableId ?? '';
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Veri özeti hesaplanamadı.');
+      setError(err instanceof Error ? err.message : t('dataSummary.error.loadSummary'));
       setSummary(null);
     } finally {
       setLoadingSummary(false);
     }
-  }, [selectedDatasetId, groupBy, appliedLower, appliedUpper]);
+  }, [selectedDatasetId, groupBy, appliedLower, appliedUpper, t]);
 
   useEffect(() => {
     void loadSummary();
@@ -1006,15 +1068,15 @@ export function DataSummaryExportSection({
     const parsedLow = lowerBoundInput.trim() === '' ? null : Number(lowerBoundInput);
     const parsedHigh = upperBoundInput.trim() === '' ? null : Number(upperBoundInput);
     if (parsedLow !== null && !Number.isFinite(parsedLow)) {
-      setError('Alt tolerans sınırı geçerli bir sayı olmalıdır.');
+      setError(t('dataSummary.error.invalidLowerBound'));
       return;
     }
     if (parsedHigh !== null && !Number.isFinite(parsedHigh)) {
-      setError('Üst tolerans sınırı geçerli bir sayı olmalıdır.');
+      setError(t('dataSummary.error.invalidUpperBound'));
       return;
     }
     if (parsedLow !== null && parsedHigh !== null && parsedLow > parsedHigh) {
-      setError('Alt tolerans sınırı üst tolerans sınırından büyük olamaz.');
+      setError(t('dataSummary.error.boundOrder'));
       return;
     }
     setError(null);
@@ -1032,10 +1094,10 @@ export function DataSummaryExportSection({
 
   const selectedVariable = useMemo(
     () =>
-      summary?.variables.find((v) => v.variableId === selectedVariableId) ??
-      summary?.variables[0] ??
+      localizedSummary?.variables.find((v) => v.variableId === selectedVariableId) ??
+      localizedSummary?.variables[0] ??
       null,
-    [summary, selectedVariableId]
+    [localizedSummary, selectedVariableId]
   );
 
   const handleOpenArchiveAnalysis = async (analysisId: string) => {
@@ -1044,7 +1106,7 @@ export function DataSummaryExportSection({
       const res = await getAnalysisByIdApi(analysisId);
       setSelectedArchiveAnalysis(res.analysis);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Arşiv analiz detayı yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('dataSummary.error.loadArchiveDetail'));
     } finally {
       setLoadingArchiveDetail(false);
     }
@@ -1055,23 +1117,22 @@ export function DataSummaryExportSection({
       {/* Header */}
       <div className="card section-topbar summary-topbar">
         <div className="summary-topbar-title">
-          <h2 className="section-title">Veri Özeti &amp; Dışa Aktarım</h2>
+          <h2 className="section-title">{t('dataSummary.title')}</h2>
           <p className="section-desc">
-            Tanımlayıcı özet istatistikler, tolerans kontrol grafikleri ve R / SPSS / GraphPad /
-            Python uyumlu uzun format (tidy) veri dışa aktarımı.
+            {t('dataSummary.subtitle')}
           </p>
         </div>
 
         {selectedDatasetId && (
           <div className="ui-action-row summary-export-actions">
             <select
-              aria-label="CSV Ayırıcı"
+              aria-label={t('dataSummary.export.delimiterAriaLabel')}
               value={csvDelimiter}
               onChange={(e) => setCsvDelimiter(e.target.value as ',' | ';')}
               className="ui-select ui-select-sm summary-delimiter-select"
             >
-              <option value=",">Ayırıcı: Virgül (,)</option>
-              <option value=";">Ayırıcı: Noktalı Virgül (;)</option>
+              <option value=",">{t('dataSummary.export.delimiterComma')}</option>
+              <option value=";">{t('dataSummary.export.delimiterSemicolon')}</option>
             </select>
 
             <a
@@ -1082,7 +1143,7 @@ export function DataSummaryExportSection({
               })}
               className="primary-btn btn-sm"
             >
-              Tidy CSV İndir
+              {t('dataSummary.export.downloadTidyCsv')}
             </a>
 
             <a
@@ -1090,7 +1151,7 @@ export function DataSummaryExportSection({
               href={getDatasetTidyExportUrl(selectedDatasetId, { format: 'tsv' })}
               className="secondary-btn btn-sm"
             >
-              Tidy TSV İndir
+              {t('dataSummary.export.downloadTidyTsv')}
             </a>
 
             <a
@@ -1104,7 +1165,7 @@ export function DataSummaryExportSection({
               })}
               className="secondary-btn btn-sm"
             >
-              Özet Tablosu CSV İndir
+              {t('dataSummary.export.downloadSummaryCsv')}
             </a>
           </div>
         )}
@@ -1120,7 +1181,7 @@ export function DataSummaryExportSection({
       <form onSubmit={handleApplyBounds} className="card summary-controls-grid">
         <div className="summary-field">
           <label htmlFor="summary-dataset-select" className="summary-field-label">
-            Bilimsel Veri Seti
+            {t('dataSummary.controls.datasetLabel')}
           </label>
           <select
             id="summary-dataset-select"
@@ -1134,11 +1195,15 @@ export function DataSummaryExportSection({
             className="ui-select"
           >
             {datasets.length === 0 ? (
-              <option value="">Veri seti bulunamadı</option>
+              <option value="">{t('dataSummary.controls.noDatasets')}</option>
             ) : (
               datasets.map((ds) => (
                 <option key={ds.id} value={ds.id}>
-                  {ds.datasetCode} — {ds.title} ({ds.observationCount} gözlem)
+                  {t('dataSummary.controls.datasetOption', {
+                    code: ds.datasetCode,
+                    title: ds.title,
+                    count: ds.observationCount,
+                  })}
                 </option>
               ))
             )}
@@ -1147,7 +1212,7 @@ export function DataSummaryExportSection({
 
         <div className="summary-field">
           <label htmlFor="summary-groupby-select" className="summary-field-label">
-            Gruplama Faktörü (İsteğe Bağlı)
+            {t('dataSummary.controls.groupByLabel')}
           </label>
           <select
             id="summary-groupby-select"
@@ -1156,7 +1221,7 @@ export function DataSummaryExportSection({
             disabled={!summary || loadingSummary}
             className="ui-select"
           >
-            <option value="">Gruplama Yok (Genel Özet)</option>
+            <option value="">{t('dataSummary.controls.noGrouping')}</option>
             {(summary?.availableGroupByOptions ?? []).map((opt) => (
               <option key={opt.key} value={opt.key}>
                 {opt.label}
@@ -1167,13 +1232,13 @@ export function DataSummaryExportSection({
 
         <div className="summary-field">
           <label htmlFor="summary-lower-bound" className="summary-field-label">
-            Alt Tolerans Sınırı
+            {t('dataSummary.controls.lowerBoundLabel')}
           </label>
           <input
             id="summary-lower-bound"
             type="number"
             step="any"
-            placeholder="Örn. 10"
+            placeholder={t('dataSummary.controls.lowerBoundPlaceholder')}
             value={lowerBoundInput}
             onChange={(e) => setLowerBoundInput(e.target.value)}
             className="ui-input tabular-nums"
@@ -1182,13 +1247,13 @@ export function DataSummaryExportSection({
 
         <div className="summary-field">
           <label htmlFor="summary-upper-bound" className="summary-field-label">
-            Üst Tolerans Sınırı
+            {t('dataSummary.controls.upperBoundLabel')}
           </label>
           <input
             id="summary-upper-bound"
             type="number"
             step="any"
-            placeholder="Örn. 90"
+            placeholder={t('dataSummary.controls.upperBoundPlaceholder')}
             value={upperBoundInput}
             onChange={(e) => setUpperBoundInput(e.target.value)}
             className="ui-input tabular-nums"
@@ -1201,11 +1266,11 @@ export function DataSummaryExportSection({
             className="primary-btn"
             disabled={!selectedDatasetId || loadingSummary}
           >
-            Sınırları Uygula
+            {t('dataSummary.controls.applyBounds')}
           </button>
           {(appliedLower !== null || appliedUpper !== null) && (
             <button type="button" className="secondary-btn" onClick={handleResetBounds}>
-              Sıfırla
+              {t('dataSummary.controls.resetBounds')}
             </button>
           )}
         </div>
@@ -1213,16 +1278,17 @@ export function DataSummaryExportSection({
 
       {/* Main Summary Content */}
       {loadingDatasets || loadingSummary ? (
-        <div className="card text-center muted-text">Veri özeti hesaplanıyor…</div>
+        <div className="card text-center muted-text">{t('dataSummary.loading')}</div>
       ) : !summary ? (
         <div className="card muted-text">
-          Özet istatistikleri ve grafikleri görüntülemek için bir bilimsel veri seti seçin.
+          {t('dataSummary.emptySelect')}
         </div>
       ) : summary.variables.length === 0 ? (
         <div className="card muted-text">
-          <strong className="mono-code">{summary.datasetCode}</strong> veri setinde özetlenecek
-          sayısal değişken (tam sayı veya ondalık) bulunmuyor. Veri setini yine de üstteki{' '}
-          <strong>Tidy CSV / TSV</strong> düğmeleriyle dışa aktarabilirsiniz.
+          <strong className="mono-code">{summary.datasetCode}</strong>
+          {t('dataSummary.noNumericVars.middle')}
+          <strong>{t('dataSummary.noNumericVars.highlight')}</strong>
+          {t('dataSummary.noNumericVars.suffix')}
         </div>
       ) : (
         <>
@@ -1231,12 +1297,17 @@ export function DataSummaryExportSection({
             <div>
               <code className="mono-code">{summary.datasetCode}</code> —{' '}
               <strong>{summary.datasetTitle}</strong> ·{' '}
-              <span className="tabular-nums">{summary.observationCount} gözlem</span> ·{' '}
-              <span className="tabular-nums">{summary.variables.length} sayısal değişken</span>
+              <span className="tabular-nums">
+                {t('dataSummary.context.observations', { count: summary.observationCount })}
+              </span>{' '}
+              ·{' '}
+              <span className="tabular-nums">
+                {t('dataSummary.context.numericVariables', { count: summary.variables.length })}
+              </span>
               {summary.groupByLabel && (
                 <span>
-                  {' '}
-                  · Gruplama: <strong>{summary.groupByLabel}</strong>
+                  {t('dataSummary.context.groupingPrefix')}
+                  <strong>{summary.groupByLabel}</strong>
                 </span>
               )}
             </div>
@@ -1246,14 +1317,14 @@ export function DataSummaryExportSection({
                 className="secondary-btn btn-sm"
                 onClick={() => onNavigateToDataset(summary.datasetId)}
               >
-                Veri Setini Aç
+                {t('dataSummary.action.openDataset')}
               </button>
             )}
           </div>
 
           {/* Descriptive Summary Table */}
           <div className="card summary-table-card">
-            <h3 className="summary-table-heading">Tanımlayıcı Özet Tablosu</h3>
+            <h3 className="summary-table-heading">{t('dataSummary.table.heading')}</h3>
             <div className="table-responsive table-sticky-scroll">
               <table
                 data-testid="descriptive-summary-table"
@@ -1261,26 +1332,33 @@ export function DataSummaryExportSection({
               >
                 <thead>
                   <tr>
-                    <th>Değişken</th>
-                    <th>Grup</th>
-                    <th className="text-right">n</th>
-                    <th className="text-right">Eksik</th>
-                    <th className="text-right">Ortalama</th>
-                    <th className="text-right">SD</th>
-                    <th className="text-right">SE</th>
-                    <th className="text-right">Medyan</th>
-                    <th className="text-right">IQR (Q1–Q3)</th>
-                    <th className="text-right">Min – Maks</th>
-                    <th className="text-right">%CV</th>
-                    <th className="text-right">Sınır Dışı</th>
+                    <th>{t('dataSummary.table.col.variable')}</th>
+                    <th>{t('dataSummary.table.col.group')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.n')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.missing')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.mean')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.sd')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.se')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.median')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.iqr')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.minMax')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.cvPercent')}</th>
+                    <th className="text-right">{t('dataSummary.table.col.outOfRange')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {summary.variables.flatMap((v) => {
+                  {(localizedSummary ?? summary).variables.flatMap((v) => {
                     const rows =
                       v.groups.length > 0
                         ? v.groups
-                        : [{ groupLabel: 'Tümü', ...v.overall, values: [], valuesTruncated: false }];
+                        : [
+                            {
+                              groupLabel: t('dataSummary.table.allGroup'),
+                              ...v.overall,
+                              values: [],
+                              valuesTruncated: false,
+                            },
+                          ];
                     const isSelectedVar = v.variableId === selectedVariable?.variableId;
                     return rows.map((g, idx) => (
                       <tr
@@ -1339,7 +1417,9 @@ export function DataSummaryExportSection({
             <div className="section-stack">
               {summary.variables.length > 1 && (
                 <div className="ui-action-row">
-                  <span className="summary-field-label">Grafik Değişkeni:</span>
+                  <span className="summary-field-label">
+                    {t('dataSummary.chart.variableSelectorLabel')}
+                  </span>
                   {summary.variables.map((v) => {
                     const active = v.variableId === selectedVariable.variableId;
                     return (
@@ -1374,11 +1454,10 @@ export function DataSummaryExportSection({
       {(historicalAnalyses.length > 0 || selectedArchiveAnalysis) && (
         <div className="card summary-archive-card" data-testid="historical-analyses-archive">
           <h3 className="summary-table-heading">
-            Geçmiş Arşiv Analizleri ({historicalAnalyses.length})
+            {t('dataSummary.archive.heading', { count: historicalAnalyses.length })}
           </h3>
           <p className="muted-text small-text">
-            Önceki kurulumlardan kalan tarihsel analiz kayıtları salt-okunur olarak korunur ve
-            mevcut çıktıları (artifact) indirilebilir.
+            {t('dataSummary.archive.description')}
           </p>
 
           {historicalAnalyses.length > 0 && (
@@ -1399,7 +1478,7 @@ export function DataSummaryExportSection({
                         className="secondary-btn btn-sm"
                         onClick={() => onNavigateToExperiment(an.experimentId!)}
                       >
-                        Deneye Git
+                        {t('dataSummary.archive.goToExperiment')}
                       </button>
                     )}
                     <button
@@ -1407,7 +1486,7 @@ export function DataSummaryExportSection({
                       className="secondary-btn btn-sm"
                       onClick={() => void handleOpenArchiveAnalysis(an.id)}
                     >
-                      Arşiv Detayı
+                      {t('dataSummary.archive.viewDetail')}
                     </button>
                   </div>
                 </div>
@@ -1416,7 +1495,7 @@ export function DataSummaryExportSection({
           )}
 
           {loadingArchiveDetail && (
-            <p className="muted-text small-text">Arşiv kaydı yükleniyor…</p>
+            <p className="muted-text small-text">{t('dataSummary.archive.loadingDetail')}</p>
           )}
 
           {selectedArchiveAnalysis && !loadingArchiveDetail && (
@@ -1431,17 +1510,20 @@ export function DataSummaryExportSection({
                   className="secondary-btn btn-sm"
                   onClick={() => setSelectedArchiveAnalysis(null)}
                 >
-                  Kapat
+                  {t('dataSummary.archive.close')}
                 </button>
               </div>
               <div className="muted-text small-text">
-                Veri Seti: <span className="mono-code">{selectedArchiveAnalysis.datasetCode}</span>{' '}
-                (v{selectedArchiveAnalysis.datasetRevisionNumber}) · Yöntem:{' '}
-                {selectedArchiveAnalysis.analysisMethod} · Durum: {selectedArchiveAnalysis.status}
+                {t('dataSummary.archive.datasetLabel')}{' '}
+                <span className="mono-code">{selectedArchiveAnalysis.datasetCode}</span>{' '}
+                (v{selectedArchiveAnalysis.datasetRevisionNumber}) ·{' '}
+                {t('dataSummary.archive.methodLabel')}{' '}
+                {selectedArchiveAnalysis.analysisMethod} ·{' '}
+                {t('dataSummary.archive.statusLabel')} {selectedArchiveAnalysis.status}
               </div>
               {selectedArchiveAnalysis.artifacts.length > 0 ? (
                 <div>
-                  <strong>Arşiv Çıktıları:</strong>
+                  <strong>{t('dataSummary.archive.artifactsLabel')}</strong>
                   <ul className="summary-artifact-list">
                     {selectedArchiveAnalysis.artifacts.map((art) => (
                       <li key={art.id}>
@@ -1452,7 +1534,10 @@ export function DataSummaryExportSection({
                           {art.fileName}
                         </a>{' '}
                         <span className="muted-text small-text tabular-nums">
-                          ({art.artifactType}, {art.sizeBytes} bayt)
+                          {t('dataSummary.archive.artifactMeta', {
+                            type: art.artifactType,
+                            bytes: art.sizeBytes,
+                          })}
                         </span>
                       </li>
                     ))}
@@ -1460,7 +1545,7 @@ export function DataSummaryExportSection({
                 </div>
               ) : (
                 <p className="muted-text small-text">
-                  Bu arşiv kaydına bağlı indirilebilir dosya bulunmuyor.
+                  {t('dataSummary.archive.noArtifacts')}
                 </p>
               )}
             </div>

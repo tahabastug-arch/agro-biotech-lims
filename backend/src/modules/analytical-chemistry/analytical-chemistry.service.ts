@@ -3,6 +3,8 @@ import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import { assertEffectivePermission } from '../auth/permissions.js';
+import { enforceComplianceSignatureIfRequiredInTx } from '../compliance/compliance.service.js';
+import type { InlineSignatureInput } from '../compliance/compliance.types.js';
 import type { LabRole } from '../labs/labs.types.js';
 import { assertModuleWritable } from '../platform/discipline-integration.js';
 import {
@@ -19,9 +21,22 @@ import {
 export interface AnalyticalActor {
   sessionTokenHash: string;
   userId: string;
+  userEmail?: string | undefined;
+  userFullName?: string | undefined;
   labId: string;
   role: LabRole;
   ipAddress?: string | null | undefined;
+}
+
+function evaluateComplianceVerdict(
+  value: number,
+  specMin: number | null,
+  specMax: number | null
+): 'pass' | 'fail' | 'not_evaluated' {
+  if (specMin === null && specMax === null) return 'not_evaluated';
+  if (specMin !== null && value < specMin) return 'fail';
+  if (specMax !== null && value > specMax) return 'fail';
+  return 'pass';
 }
 
 function assertNotViewer(actor: AnalyticalActor): void {
@@ -39,6 +54,8 @@ export async function listAnalyticalMethods(pool: DbPool, actor: AnalyticalActor
         `SELECT id, lab_id AS "labId", method_code AS "methodCode", name, technique,
                 version, status, analyte_name AS "analyteName", matrix_type AS "matrixType",
                 default_unit_id AS "defaultUnitId", lod_value AS "lodValue", loq_value AS "loqValue",
+                spec_min::float8 AS "specMin", spec_max::float8 AS "specMax",
+                spec_unit AS "specUnit", measurement_uncertainty::float8 AS "measurementUncertainty",
                 registry_method_key AS "registryMethodKey", equipment_id AS "equipmentId",
                 parameters, archived_at::text AS "archivedAt",
                 created_at::text AS "createdAt", updated_at::text AS "updatedAt"
@@ -64,6 +81,10 @@ export async function createAnalyticalMethod(
     defaultUnitId?: string | null | undefined;
     lodValue?: number | null | undefined;
     loqValue?: number | null | undefined;
+    specMin?: number | null | undefined;
+    specMax?: number | null | undefined;
+    specUnit?: string | null | undefined;
+    measurementUncertainty?: number | null | undefined;
     registryMethodKey?: string | null | undefined;
     equipmentId?: string | null | undefined;
     parameters?: Record<string, unknown> | undefined;
@@ -81,11 +102,14 @@ export async function createAnalyticalMethod(
         `INSERT INTO public.analytical_methods (
            lab_id, method_code, name, technique, version, status,
            analyte_name, matrix_type, default_unit_id, lod_value, loq_value,
+           spec_min, spec_max, spec_unit, measurement_uncertainty,
            registry_method_key, equipment_id, parameters, created_by_user_id
-         ) VALUES ($1, $2, $3, $4, 1, 'active', $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13)
+         ) VALUES ($1, $2, $3, $4, 1, 'active', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17)
          RETURNING id, lab_id AS "labId", method_code AS "methodCode", name, technique,
                    version, status, analyte_name AS "analyteName", matrix_type AS "matrixType",
                    default_unit_id AS "defaultUnitId", lod_value AS "lodValue", loq_value AS "loqValue",
+                   spec_min::float8 AS "specMin", spec_max::float8 AS "specMax",
+                   spec_unit AS "specUnit", measurement_uncertainty::float8 AS "measurementUncertainty",
                    registry_method_key AS "registryMethodKey", equipment_id AS "equipmentId",
                    parameters, created_at::text AS "createdAt"`,
         [
@@ -98,6 +122,10 @@ export async function createAnalyticalMethod(
           input.defaultUnitId ?? null,
           input.lodValue ?? null,
           input.loqValue ?? null,
+          input.specMin ?? null,
+          input.specMax ?? null,
+          input.specUnit?.trim() || null,
+          input.measurementUncertainty ?? null,
           input.registryMethodKey ?? null,
           input.equipmentId ?? null,
           JSON.stringify(input.parameters ?? {}),
@@ -652,6 +680,10 @@ export async function listAnalyticalResults(pool: DbPool, actor: AnalyticalActor
                 res.recovery_percent::float8 AS "recoveryPercent",
                 res.rsd_percent::float8 AS "rsdPercent",
                 res.expanded_uncertainty::float8 AS "expandedUncertainty",
+                res.spec_min::float8 AS "specMin", res.spec_max::float8 AS "specMax",
+                res.spec_unit AS "specUnit",
+                res.measurement_uncertainty::float8 AS "measurementUncertainty",
+                res.compliance_verdict AS "complianceVerdict",
                 res.below_lod AS "belowLod", res.below_loq AS "belowLoq",
                 res.qc_status AS "qcStatus", res.approval_status AS "approvalStatus",
                 res.approved_by_user_id AS "approvedByUserId", res.approved_at::text AS "approvedAt",
@@ -682,6 +714,11 @@ export async function recordAnalyticalResult(
     recoveryPercent?: number | null | undefined;
     rsdPercent?: number | null | undefined;
     expandedUncertainty?: number | null | undefined;
+    specMin?: number | null | undefined;
+    specMax?: number | null | undefined;
+    specUnit?: string | null | undefined;
+    measurementUncertainty?: number | null | undefined;
+    complianceVerdict?: 'pass' | 'fail' | 'not_evaluated' | undefined;
     qcStatus?: 'pending' | 'passed' | 'warning' | 'failed' | undefined;
     qualityEventId?: string | null | undefined;
   }
@@ -709,11 +746,17 @@ export async function recordAnalyticalResult(
         analyte_name: string;
         lod_value: string | null;
         loq_value: string | null;
+        method_spec_min: string | null;
+        method_spec_max: string | null;
+        method_spec_unit: string | null;
+        method_uncertainty: string | null;
       }>(
         `SELECT r.id, r.preparation_id, r.calibration_id, r.calibration_version, r.method_version,
                 r.raw_signal_value, r.internal_standard_signal, r.internal_standard_concentration,
                 r.signal_ratio, r.sample_volume_ml, r.total_volume_ml,
-                m.analyte_name, m.lod_value, m.loq_value
+                m.analyte_name, m.lod_value, m.loq_value,
+                m.spec_min AS method_spec_min, m.spec_max AS method_spec_max,
+                m.spec_unit AS method_spec_unit, m.measurement_uncertainty AS method_uncertainty
          FROM public.analytical_runs r
          JOIN public.analytical_methods m ON m.id = r.analytical_method_id AND m.lab_id = r.lab_id
          WHERE r.id = $1 AND r.lab_id = $2
@@ -950,19 +993,41 @@ export async function recordAnalyticalResult(
         );
       }
 
+      const effectiveSpecMin =
+        input.specMin !== undefined ? input.specMin : run.method_spec_min !== null ? Number(run.method_spec_min) : null;
+      const effectiveSpecMax =
+        input.specMax !== undefined ? input.specMax : run.method_spec_max !== null ? Number(run.method_spec_max) : null;
+      const effectiveSpecUnit = input.specUnit !== undefined ? input.specUnit?.trim() || null : run.method_spec_unit;
+      const effectiveUncertainty =
+        input.measurementUncertainty !== undefined
+          ? input.measurementUncertainty
+          : input.expandedUncertainty !== undefined
+            ? input.expandedUncertainty
+            : run.method_uncertainty !== null
+              ? Number(run.method_uncertainty)
+              : null;
+      const effectiveVerdict =
+        input.complianceVerdict ??
+        evaluateComplianceVerdict(dilutionCorrected!, effectiveSpecMin, effectiveSpecMax);
+
       const ins = await client.query(
         `INSERT INTO public.analytical_results (
            lab_id, run_id, result_version, analyte_name,
            measured_concentration, dilution_corrected_concentration, unit_id,
            recovery_percent, rsd_percent, expanded_uncertainty,
+           spec_min, spec_max, spec_unit, measurement_uncertainty, compliance_verdict,
            below_lod, below_loq, qc_status, approval_status,
            quality_event_id, calculation_parameters, created_by_user_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'draft', $14, $15::jsonb, $16)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 'draft', $19, $20::jsonb, $21)
          RETURNING id, lab_id AS "labId", run_id AS "runId", result_version AS "resultVersion",
                    analyte_name AS "analyteName",
                    measured_concentration::float8 AS "measuredConcentration",
                    dilution_corrected_concentration::float8 AS "dilutionCorrectedConcentration",
                    unit_id AS "unitId", normalized_base_value::float8 AS "normalizedBaseValue",
+                   spec_min::float8 AS "specMin", spec_max::float8 AS "specMax",
+                   spec_unit AS "specUnit",
+                   measurement_uncertainty::float8 AS "measurementUncertainty",
+                   compliance_verdict AS "complianceVerdict",
                    below_lod AS "belowLod", below_loq AS "belowLoq",
                    qc_status AS "qcStatus", approval_status AS "approvalStatus",
                    calculation_parameters AS "calculationParameters",
@@ -977,7 +1042,12 @@ export async function recordAnalyticalResult(
           input.unitId,
           input.recoveryPercent ?? null,
           input.rsdPercent ?? null,
-          input.expandedUncertainty ?? null,
+          input.expandedUncertainty ?? effectiveUncertainty,
+          effectiveSpecMin,
+          effectiveSpecMax,
+          effectiveSpecUnit,
+          effectiveUncertainty,
+          effectiveVerdict,
           belowLod,
           belowLoq,
           input.qcStatus ?? 'pending',
@@ -1102,7 +1172,12 @@ export async function updateDraftAnalyticalResult(
   );
 }
 
-export async function approveAnalyticalResult(pool: DbPool, actor: AnalyticalActor, resultId: string) {
+export async function approveAnalyticalResult(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  resultId: string,
+  options?: { signature?: InlineSignatureInput | null | undefined }
+) {
   assertNotViewer(actor);
   return withAuthenticatedDbContext(
     pool,
@@ -1139,6 +1214,13 @@ export async function approveAnalyticalResult(pool: DbPool, actor: AnalyticalAct
           'QC durumu başarısız (failed) olan sonuç kalite olayı (quality_event_id) bağlanmadan onaylanamaz.'
         );
       }
+
+      await enforceComplianceSignatureIfRequiredInTx(client, actor, {
+        entityType: 'analytical_result',
+        entityId: resultId,
+        defaultMeaning: 'approved',
+        inlineSignature: options?.signature ?? null,
+      });
 
       const upd = await client.query(
         `UPDATE public.analytical_results
@@ -1284,6 +1366,10 @@ export async function getAnalyticalResultProvenance(pool: DbPool, actor: Analyti
                 res.recovery_percent::float8 AS "recoveryPercent",
                 res.rsd_percent::float8 AS "rsdPercent",
                 res.expanded_uncertainty::float8 AS "expandedUncertainty",
+                res.spec_min::float8 AS "specMin", res.spec_max::float8 AS "specMax",
+                res.spec_unit AS "specUnit",
+                res.measurement_uncertainty::float8 AS "measurementUncertainty",
+                res.compliance_verdict AS "complianceVerdict",
                 res.below_lod AS "belowLod", res.below_loq AS "belowLoq",
                 res.qc_status AS "qcStatus", res.approval_status AS "approvalStatus",
                 res.approved_by_user_id AS "approvedByUserId", res.approved_at::text AS "approvedAt",

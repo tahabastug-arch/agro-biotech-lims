@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AppConfig } from '../../config/env.js';
 import type { DbPool } from '../../db/pool.js';
@@ -22,6 +22,15 @@ import {
   updateAuthorizedLotStatus,
   updateAuthorizedStorageLocation,
 } from './inventory.service.js';
+import {
+  assignAuthorizedStorageSlot,
+  createAuthorizedStorageContainer,
+  getAuthorizedStorageContainerById,
+  listAuthorizedStorageContainers,
+  moveAuthorizedStorageSlot,
+  removeAuthorizedStorageSlot,
+  updateAuthorizedStorageContainer,
+} from './storage-containers.service.js';
 
 const UuidParamSchema = z.object({
   id: z.string().uuid('Geçerli bir UUID kimliği belirtilmelidir.'),
@@ -178,6 +187,80 @@ const RecordStockMovementSchema = z.object({
 const ReverseStockMovementSchema = z.object({
   reason: z.string().trim().min(1, 'Ters kayıt gerekçesi zorunludur.').max(1000),
 });
+
+const ContainerTypeSchema = z.enum([
+  'cryo_box_81',
+  'cryo_box_100',
+  'plate_96',
+  'plate_384',
+  'rack_grid',
+  'custom',
+]);
+
+const LabelSchemeSchema = z.enum(['alpha_numeric', 'numeric']);
+
+const SlotTargetTypeSchema = z.enum([
+  'sample',
+  'inventory_lot',
+  'plant_material_storage',
+]);
+
+const ListContainersQuerySchema = z.object({
+  locationId: z.string().uuid().optional(),
+  containerType: ContainerTypeSchema.optional(),
+  activeOnly: z.enum(['true', 'false']).optional(),
+  search: z.string().trim().max(200).optional(),
+});
+
+const CreateContainerSchema = z.object({
+  locationId: z.string().uuid().nullable().optional(),
+  code: z.string().trim().min(2).max(64),
+  name: z.string().trim().min(2).max(200),
+  containerType: ContainerTypeSchema,
+  rows: z.coerce.number().int().min(1).max(32).optional(),
+  cols: z.coerce.number().int().min(1).max(32).optional(),
+  labelScheme: LabelSchemeSchema.optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+});
+
+const UpdateContainerSchema = z.object({
+  locationId: z.string().uuid().nullable().optional(),
+  name: z.string().trim().min(2).max(200).optional(),
+  rows: z.coerce.number().int().min(1).max(32).optional(),
+  cols: z.coerce.number().int().min(1).max(32).optional(),
+  labelScheme: LabelSchemeSchema.optional(),
+  description: z.string().trim().max(2000).nullable().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
+  isActive: z.boolean().optional(),
+});
+
+const AssignSlotSchema = z.object({
+  rowIndex: z.coerce.number().int().min(1).max(32),
+  colIndex: z.coerce.number().int().min(1).max(32),
+  targetType: SlotTargetTypeSchema,
+  targetId: z.string().uuid('Geçerli bir hedef UUID belirtilmelidir.'),
+  label: z.string().trim().max(120).nullable().optional(),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+const SlotParamsSchema = z.object({
+  id: z.string().uuid('Geçerli bir konteyner UUID belirtilmelidir.'),
+  assignmentId: z.string().uuid('Geçerli bir göz ataması UUID belirtilmelidir.'),
+});
+
+const MoveSlotSchema = z.object({
+  targetContainerId: z.string().uuid().nullable().optional(),
+  toRowIndex: z.coerce.number().int().min(1).max(32),
+  toColIndex: z.coerce.number().int().min(1).max(32),
+  notes: z.string().trim().max(1000).nullable().optional(),
+});
+
+const RemoveSlotSchema = z
+  .object({
+    notes: z.string().trim().max(1000).nullable().optional(),
+  })
+  .optional();
 
 function parseOrThrow<T>(schema: z.ZodType<T>, data: unknown): T {
   const parsed = schema.safeParse(data);
@@ -571,4 +654,199 @@ export async function registerInventoryRoutes(
     );
     return reply.status(201).send({ movement });
   });
+
+  // Storage Containers & Visual Plate Maps
+  app.get('/inventory/containers', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const query = parseOrThrow(ListContainersQuerySchema, request.query);
+    const result = await listAuthorizedStorageContainers(deps.pool, {
+      sessionTokenHash: auth.tokenHash,
+      userId: auth.user.id,
+      labId: auth.activeLab.id,
+      locationId: query.locationId,
+      containerType: query.containerType,
+      activeOnly: query.activeOnly === 'true',
+      search: query.search,
+    });
+    return { lab: auth.activeLab, ...result };
+  });
+
+  app.get('/inventory/containers/occupancy', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const query = parseOrThrow(ListContainersQuerySchema, request.query);
+    const result = await listAuthorizedStorageContainers(deps.pool, {
+      sessionTokenHash: auth.tokenHash,
+      userId: auth.user.id,
+      labId: auth.activeLab.id,
+      locationId: query.locationId,
+      containerType: query.containerType,
+      activeOnly: query.activeOnly === 'true',
+      search: query.search,
+    });
+    return {
+      lab: auth.activeLab,
+      summary: result.occupancySummary,
+      containers: result.items,
+    };
+  });
+
+  app.get('/inventory/containers/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const includeHistory = (request.query as { includeHistory?: string })?.includeHistory === 'true';
+    const container = await getAuthorizedStorageContainerById(deps.pool, {
+      sessionTokenHash: auth.tokenHash,
+      userId: auth.user.id,
+      labId: auth.activeLab.id,
+      containerId: id,
+      includeHistory,
+    });
+    return { container };
+  });
+
+  app.post('/inventory/containers', { preHandler: [requireAuth] }, async (request, reply) => {
+    const auth = request.sessionContext!;
+    const body = parseOrThrow(CreateContainerSchema, request.body);
+    const container = await createAuthorizedStorageContainer(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? 'unknown',
+      },
+      {
+        locationId: body.locationId ?? null,
+        code: body.code,
+        name: body.name,
+        containerType: body.containerType,
+        ...(body.rows !== undefined ? { rows: body.rows } : {}),
+        ...(body.cols !== undefined ? { cols: body.cols } : {}),
+        ...(body.labelScheme !== undefined ? { labelScheme: body.labelScheme } : {}),
+        description: body.description ?? null,
+        ...(body.metadata !== undefined ? { metadata: body.metadata } : {}),
+      }
+    );
+    return reply.status(201).send({ container });
+  });
+
+  app.patch('/inventory/containers/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const body = parseOrThrow(UpdateContainerSchema, request.body);
+    const container = await updateAuthorizedStorageContainer(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? 'unknown',
+      },
+      id,
+      {
+        ...(body.locationId !== undefined ? { locationId: body.locationId } : {}),
+        ...(body.name !== undefined ? { name: body.name } : {}),
+        ...(body.rows !== undefined ? { rows: body.rows } : {}),
+        ...(body.cols !== undefined ? { cols: body.cols } : {}),
+        ...(body.labelScheme !== undefined ? { labelScheme: body.labelScheme } : {}),
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        ...(body.metadata !== undefined ? { metadata: body.metadata } : {}),
+        ...(body.isActive !== undefined ? { isActive: body.isActive } : {}),
+      }
+    );
+    return { container };
+  });
+
+  app.post('/inventory/containers/:id/slots', { preHandler: [requireAuth] }, async (request, reply) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const body = parseOrThrow(AssignSlotSchema, request.body);
+    const slot = await assignAuthorizedStorageSlot(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? 'unknown',
+      },
+      id,
+      {
+        rowIndex: body.rowIndex,
+        colIndex: body.colIndex,
+        targetType: body.targetType,
+        targetId: body.targetId,
+        label: body.label ?? null,
+        notes: body.notes ?? null,
+      }
+    );
+    return reply.status(201).send({ slot });
+  });
+
+  app.post(
+    '/inventory/containers/:id/slots/:assignmentId/move',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const auth = request.sessionContext!;
+      const { id, assignmentId } = parseOrThrow(SlotParamsSchema, request.params);
+      const body = parseOrThrow(MoveSlotSchema, request.body);
+      const result = await moveAuthorizedStorageSlot(
+        deps.pool,
+        {
+          sessionTokenHash: auth.tokenHash,
+          userId: auth.user.id,
+          labId: auth.activeLab.id,
+          role: auth.activeLab.role,
+          ipAddress: request.ip,
+          userAgent: request.headers['user-agent'] ?? 'unknown',
+        },
+        id,
+        assignmentId,
+        {
+          targetContainerId: body.targetContainerId ?? null,
+          toRowIndex: body.toRowIndex,
+          toColIndex: body.toColIndex,
+          ...(body.notes !== undefined ? { notes: body.notes } : {}),
+        }
+      );
+      return result;
+    }
+  );
+
+  const handleRemoveSlot = async (request: FastifyRequest) => {
+    const auth = request.sessionContext!;
+    const { id, assignmentId } = parseOrThrow(SlotParamsSchema, request.params);
+    const body = parseOrThrow(RemoveSlotSchema, request.body);
+    const slot = await removeAuthorizedStorageSlot(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? 'unknown',
+      },
+      id,
+      assignmentId,
+      body ? { notes: body.notes ?? null } : undefined
+    );
+    return { slot };
+  };
+
+  app.post(
+    '/inventory/containers/:id/slots/:assignmentId/remove',
+    { preHandler: [requireAuth] },
+    handleRemoveSlot
+  );
+  app.delete(
+    '/inventory/containers/:id/slots/:assignmentId',
+    { preHandler: [requireAuth] },
+    handleRemoveSlot
+  );
 }

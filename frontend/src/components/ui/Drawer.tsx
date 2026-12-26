@@ -1,4 +1,5 @@
 import React, { useEffect, useId } from 'react';
+import { useI18n } from '../../i18n/index.js';
 
 export interface DrawerProps {
   open: boolean;
@@ -24,6 +25,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   children,
 }) => {
   const titleId = useId();
+  const { t } = useI18n();
 
   useEffect(() => {
     if (!open || typeof window === 'undefined') {
@@ -81,7 +83,7 @@ export const Drawer: React.FC<DrawerProps> = ({
           <button
             type="button"
             className="ui-drawer-close-btn"
-            aria-label="Kapat"
+            aria-label={t('common.close')}
             onClick={onClose}
           >
             ✕

@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { ThemeMode } from '../../hooks/useTheme.js';
+import { useI18n, type TranslationKey } from '../../i18n/index.js';
 import type {
   AuthSessionPayload,
   LabRole,
+  UnifiedNotificationItem,
 } from '../../types/api.js';
+import { NotificationCenterPopover } from '../NotificationCenterPopover.js';
+import { LanguageSwitcher } from './LanguageSwitcher.js';
 
 export const ROLE_LABELS: Record<LabRole, string> = {
   lab_admin: 'Laboratuvar Yöneticisi',
@@ -15,6 +19,23 @@ export const ROLE_LABELS: Record<LabRole, string> = {
   viewer: 'Gözlemci',
 };
 
+const ROLE_KEYS: Record<LabRole, TranslationKey> = {
+  lab_admin: 'topbar.role.lab_admin',
+  principal_investigator: 'topbar.role.principal_investigator',
+  researcher: 'topbar.role.researcher',
+  analyst: 'topbar.role.analyst',
+  technician: 'topbar.role.technician',
+  quality_manager: 'topbar.role.quality_manager',
+  viewer: 'topbar.role.viewer',
+};
+
+export function getRoleLabel(
+  role: LabRole,
+  t: (key: TranslationKey) => string
+): string {
+  return t(ROLE_KEYS[role]);
+}
+
 export interface TopBarProps {
   session: AuthSessionPayload;
   activeSectionTitle: string;
@@ -24,6 +45,8 @@ export interface TopBarProps {
   onToggleSidebar: () => void;
   onLabChange: (labId: string) => void;
   onOpenCommandPalette: () => void;
+  onOpenQuickScan?: () => void;
+  onNavigateNotification?: (item: UnifiedNotificationItem) => void;
   onToggleTheme: () => void;
   onLogout: () => void;
 }
@@ -37,9 +60,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleSidebar,
   onLabChange,
   onOpenCommandPalette,
+  onOpenQuickScan,
+  onNavigateNotification,
   onToggleTheme,
   onLogout,
 }) => {
+  const { t } = useI18n();
   const [rlsOpen, setRlsOpen] = useState(false);
   const rlsContainerRef = useRef<HTMLDivElement | null>(null);
 
@@ -83,8 +109,8 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="topbar-icon-btn"
           data-testid="sidebar-toggle-btn"
-          aria-label={sidebarCollapsed ? 'Sol menüyü genişlet' : 'Sol menüyü daralt'}
-          title={sidebarCollapsed ? 'Sol menüyü genişlet' : 'Sol menüyü daralt'}
+          aria-label={sidebarCollapsed ? t('topbar.expandSidebar') : t('topbar.collapseSidebar')}
+          title={sidebarCollapsed ? t('topbar.expandSidebar') : t('topbar.collapseSidebar')}
           aria-expanded={!sidebarCollapsed}
           onClick={onToggleSidebar}
         >
@@ -116,7 +142,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         {session.memberships.length > 1 ? (
           <div className="topbar-lab-picker">
             <label htmlFor="lab-select" className="sr-only">
-              Aktif Laboratuvar Bağlamı
+              {t('topbar.activeLabContext')}
             </label>
             <select
               id="lab-select"
@@ -127,7 +153,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             >
               {session.memberships.map((m) => (
                 <option key={m.labId} value={m.labId}>
-                  {m.labCode} — {m.labName} ({ROLE_LABELS[m.role]})
+                  {m.labCode} — {m.labName} ({getRoleLabel(m.role, t)})
                 </option>
               ))}
             </select>
@@ -152,7 +178,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           className="topbar-cmd-trigger"
           data-testid="command-palette-trigger"
-          aria-label="Hızlı komut paletini aç"
+          aria-label={t('topbar.commandPaletteAria')}
           onClick={onOpenCommandPalette}
         >
           <svg
@@ -169,12 +195,46 @@ export const TopBar: React.FC<TopBarProps> = ({
             <circle cx="7.25" cy="7.25" r="4.75" />
             <path d="m13.75 13.75-3.1-3.1" />
           </svg>
-          <span className="topbar-cmd-placeholder">Modül veya işlem ara...</span>
+          <span className="topbar-cmd-placeholder">{t('topbar.commandPalettePlaceholder')}</span>
           <kbd className="topbar-kbd mono-code">{shortcutHint}</kbd>
         </button>
       </div>
 
       <div className="topbar-right">
+        {onOpenQuickScan && (
+          <button
+            type="button"
+            className="topbar-scan-btn"
+            data-testid="quick-scan-trigger-btn"
+            aria-label={t('topbar.quickScanAria')}
+            title={t('topbar.quickScanTitle')}
+            onClick={onOpenQuickScan}
+          >
+            <svg
+              width="14"
+              height="14"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2 5V3a1 1 0 0 1 1-1h2M11 2h2a1 1 0 0 1 1 1v2M14 11v2a1 1 0 0 1-1 1h-2M5 14H3a1 1 0 0 1-1-1v-2" />
+              <path d="M5 5.5v5M7.5 5.5v5M10.5 5.5v5" />
+            </svg>
+            <span>{t('topbar.quickScanLabel')}</span>
+          </button>
+        )}
+
+        {onNavigateNotification && (
+          <NotificationCenterPopover
+            activeLabId={session.activeLab.id}
+            onNavigateNotification={onNavigateNotification}
+          />
+        )}
+
         <div className="topbar-rls-wrap" ref={rlsContainerRef}>
           <button
             type="button"
@@ -182,45 +242,46 @@ export const TopBar: React.FC<TopBarProps> = ({
             data-testid="rls-status-btn"
             aria-expanded={rlsOpen}
             aria-haspopup="dialog"
-            title="Oturum ve RLS güvenlik ayrıntıları"
+            title={t('topbar.rlsTitle')}
             onClick={() => setRlsOpen((prev) => !prev)}
           >
             <span className="topbar-rls-dot" aria-hidden="true" />
-            <span>RLS Aktif</span>
+            <span>{t('topbar.rlsActive')}</span>
           </button>
 
           {rlsOpen && (
             <div
               className="topbar-rls-popover"
               role="dialog"
-              aria-label="Oturum ve RLS Güvenlik Ayrıntıları"
+              aria-label={t('topbar.rlsPopoverAria')}
               data-testid="rls-popover"
             >
               <div className="rls-popover-header">
-                <span className="rls-popover-title">Oturum &amp; RLS İzolasyonu</span>
-                <span className="rls-popover-pill">Doğrulandı</span>
+                <span className="rls-popover-title">{t('topbar.rlsPopoverTitle')}</span>
+                <span className="rls-popover-pill">{t('topbar.rlsVerified')}</span>
               </div>
               <dl className="rls-popover-list">
                 <div>
-                  <dt>Veritabanı Rolü</dt>
+                  <dt>{t('topbar.rlsDbRole')}</dt>
                   <dd className="mono-code">lims_app (NOBYPASSRLS)</dd>
                 </div>
                 <div>
-                  <dt>Satır Düzeyi Güvenlik</dt>
+                  <dt>{t('topbar.rlsRowLevelSecurity')}</dt>
                   <dd className="mono-code">FORCE RLS</dd>
                 </div>
                 <div>
-                  <dt>Oturum Bağlamı</dt>
+                  <dt>{t('topbar.rlsSessionContext')}</dt>
                   <dd className="mono-code">app.current_session_token_hash</dd>
                 </div>
                 <div>
-                  <dt>Aktif Laboratuvar ID</dt>
+                  <dt>{t('topbar.rlsActiveLabId')}</dt>
                   <dd className="mono-code">{session.activeLab.id}</dd>
                 </div>
                 <div>
-                  <dt>Aktif Rol / Üyelik</dt>
+                  <dt>{t('topbar.rlsActiveRoleMembership')}</dt>
                   <dd>
-                    {ROLE_LABELS[session.activeLab.role]} · {session.memberships.length} lab
+                    {getRoleLabel(session.activeLab.role, t)} ·{' '}
+                    {t('topbar.labsCount', { count: session.memberships.length })}
                   </dd>
                 </div>
               </dl>
@@ -228,16 +289,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           )}
         </div>
 
+        <LanguageSwitcher compact testId="topbar-lang-switcher" />
+
         <button
           type="button"
           className="topbar-icon-btn"
           data-testid="theme-toggle-btn"
-          aria-label={theme === 'dark' ? 'Açık Tema' : 'Koyu Tema'}
-          title={
-            theme === 'dark'
-              ? 'Açık Tema (Precision Lab)'
-              : 'Koyu Tema (Instrument Studio)'
-          }
+          aria-label={theme === 'dark' ? t('common.lightTheme') : t('common.darkTheme')}
+          title={theme === 'dark' ? t('common.lightThemeTitle') : t('common.darkThemeTitle')}
           onClick={onToggleTheme}
         >
           {theme === 'light' ? (
@@ -276,7 +335,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         <div className="topbar-user" title={`${session.user.fullName} (${session.user.email})`}>
           <span className="topbar-user-name">{session.user.fullName}</span>
-          <span className="topbar-user-role">{ROLE_LABELS[session.activeLab.role]}</span>
+          <span className="topbar-user-role">{getRoleLabel(session.activeLab.role, t)}</span>
         </div>
 
         <button
@@ -284,9 +343,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           className="topbar-logout-btn"
           data-testid="logout-btn"
           onClick={onLogout}
-          title="Güvenli Çıkış"
+          title={t('topbar.logoutTitle')}
         >
-          Çıkış
+          {t('topbar.logoutLabel')}
         </button>
       </div>
     </header>

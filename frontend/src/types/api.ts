@@ -191,6 +191,26 @@ export interface SampleExperimentLinkItem {
   unlinkReason: string | null;
 }
 
+export type SampleRelationshipType =
+  | 'aliquot'
+  | 'dilution'
+  | 'extract'
+  | 'pool_input'
+  | 'split';
+
+export interface SampleStoragePlacementItem {
+  assignmentId: string;
+  containerId: string;
+  containerCode: string;
+  containerName: string;
+  containerType: string;
+  locationName: string | null;
+  rowIndex: number;
+  colIndex: number;
+  slotLabel: string;
+  assignedAt: string;
+}
+
 export interface SampleItem {
   id: string;
   labId: string;
@@ -207,6 +227,12 @@ export interface SampleItem {
   status: SampleStatus;
   storageCondition: string | null;
   storageLocation: string | null;
+  quantity?: number | null;
+  unitId?: string | null;
+  unitSymbol?: string | null;
+  unitName?: string | null;
+  parentSampleId?: string | null;
+  storagePlacements?: SampleStoragePlacementItem[];
   description: string | null;
   notes: string | null;
   metadata: SampleMetadata;
@@ -249,6 +275,9 @@ export interface CreateSamplePayload {
   status?: Exclude<SampleStatus, 'archived'>;
   storageCondition?: string | null;
   storageLocation?: string | null;
+  quantity?: number | null;
+  unitId?: string | null;
+  parentSampleId?: string | null;
   description?: string | null;
   notes?: string | null;
   metadata?: SampleMetadata;
@@ -2151,6 +2180,8 @@ export interface InVitroCultureItem {
   elnEntryCode: string | null;
   mediaName: string;
   mediaCode: string | null;
+  mediaBatchId?: string | null;
+  mediaBatchCode?: string | null;
   plantGrowthRegulators: string | null;
   pgrConcentrations: string | null;
   initiationDate: string;
@@ -2162,6 +2193,9 @@ export interface InVitroCultureItem {
   subcultureCount: number;
   status: InVitroCultureStatus;
   contaminationStatus: string;
+  contaminationAgent?: ContaminationAgent;
+  contaminationDetectedAt?: string | null;
+  contaminationNotes?: string | null;
   observationNotes: string | null;
   inventoryItemId: string | null;
   inventoryItemCode: string | null;
@@ -3032,6 +3066,8 @@ export type StoredFileEntityType =
   | 'analysis'
   | 'quality_event'
   | 'controlled_document'
+  | 'molecular_plasmid'
+  | 'molecular_construct'
   | 'system'
   | 'other';
 
@@ -3882,4 +3918,1328 @@ declare global {
   interface Window {
     agroDesktop?: AgroDesktopBridge;
   }
+}
+
+// ============================================================================
+// Phase 1: Storage Containers / Visual Plate Maps & Sample Lineage / Aliquots
+// ============================================================================
+
+export type StorageContainerType =
+  | 'cryo_box_81'
+  | 'cryo_box_100'
+  | 'plate_96'
+  | 'plate_384'
+  | 'rack_grid'
+  | 'custom';
+
+export type StorageLabelScheme = 'alpha_numeric' | 'numeric';
+
+export type StorageSlotTargetType =
+  | 'sample'
+  | 'inventory_lot'
+  | 'plant_material_storage';
+
+export interface StorageContainerSummary {
+  id: string;
+  labId: string;
+  locationId: string | null;
+  locationCode: string | null;
+  locationName: string | null;
+  code: string;
+  name: string;
+  containerType: StorageContainerType;
+  rows: number;
+  cols: number;
+  totalSlots: number;
+  occupiedSlots: number;
+  availableSlots: number;
+  occupancyRate: number;
+  labelScheme: StorageLabelScheme;
+  description: string | null;
+  metadata: Record<string, unknown>;
+  isActive: boolean;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StorageSlotAssignmentItem {
+  id: string;
+  labId: string;
+  containerId: string;
+  containerCode: string;
+  containerName: string;
+  rowIndex: number;
+  colIndex: number;
+  slotLabel: string;
+  targetType: StorageSlotTargetType;
+  targetId: string;
+  targetCode: string | null;
+  targetName: string | null;
+  targetStatus: string | null;
+  targetSubLabel: string | null;
+  label: string | null;
+  notes: string | null;
+  assignedByUserId: string;
+  assignedByName: string;
+  assignedAt: string;
+  removedByUserId: string | null;
+  removedByName: string | null;
+  removedAt: string | null;
+}
+
+export interface StorageContainerDetail extends StorageContainerSummary {
+  slots: StorageSlotAssignmentItem[];
+  history?: StorageSlotAssignmentItem[];
+}
+
+export interface StorageOccupancyByType {
+  containerType: StorageContainerType;
+  containerCount: number;
+  totalSlots: number;
+  occupiedSlots: number;
+  availableSlots: number;
+  occupancyRate: number;
+}
+
+export interface StorageOccupancyOverview {
+  totalContainers: number;
+  activeContainers: number;
+  totalSlots: number;
+  occupiedSlots: number;
+  availableSlots: number;
+  occupancyRate: number;
+  byContainerType: StorageOccupancyByType[];
+}
+
+export interface CreateStorageContainerPayload {
+  locationId?: string | null;
+  code: string;
+  name: string;
+  containerType: StorageContainerType;
+  rows?: number;
+  cols?: number;
+  labelScheme?: StorageLabelScheme;
+  description?: string | null;
+}
+
+export interface AssignStorageSlotPayload {
+  rowIndex: number;
+  colIndex: number;
+  targetType: StorageSlotTargetType;
+  targetId: string;
+  label?: string | null;
+  notes?: string | null;
+}
+
+export interface MoveStorageSlotPayload {
+  targetContainerId?: string | null;
+  toRowIndex: number;
+  toColIndex: number;
+  notes?: string | null;
+}
+
+export interface SampleRelationshipItem {
+  id: string;
+  labId: string;
+  parentSampleId: string;
+  parentSampleCode: string;
+  parentSampleName: string;
+  childSampleId: string;
+  childSampleCode: string;
+  childSampleName: string;
+  relationshipType: SampleRelationshipType;
+  ratioOrVolume: string | null;
+  notes: string | null;
+  createdByUserId: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface SampleLineageNode {
+  id: string;
+  sampleCode: string;
+  name: string;
+  sampleType: string;
+  status: SampleStatus;
+  quantity: number | null;
+  unitSymbol: string | null;
+  storageLocation: string | null;
+  depth: number;
+  isRoot: boolean;
+}
+
+export interface SampleLineageEdge {
+  id: string;
+  parentSampleId: string;
+  parentSampleCode: string;
+  childSampleId: string;
+  childSampleCode: string;
+  relationshipType: SampleRelationshipType;
+  ratioOrVolume: string | null;
+  notes: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface SampleLineageResponse {
+  rootSampleId: string;
+  maxDepth: number;
+  nodes: SampleLineageNode[];
+  edges: SampleLineageEdge[];
+}
+
+export interface AliquotSamplePayload {
+  count: number;
+  relationshipType?: Exclude<SampleRelationshipType, 'pool_input'>;
+  codePrefix?: string;
+  namePrefix?: string;
+  sampleType?: SampleType;
+  quantityPerAliquot?: number | null;
+  unitId?: string | null;
+  deductFromParent?: boolean;
+  ratioOrVolume?: string | null;
+  notes?: string | null;
+  storageCondition?: string | null;
+  storageLocation?: string | null;
+  status?: Exclude<SampleStatus, 'archived'>;
+  autoPlaceContainerId?: string | null;
+  startRowIndex?: number;
+  startColIndex?: number;
+  fillOrder?: 'row_major' | 'col_major';
+}
+
+export interface AliquotSampleResponse {
+  parentSample: SampleItem;
+  aliquots: SampleItem[];
+  relationships: SampleRelationshipItem[];
+  placements: StorageSlotAssignmentItem[];
+}
+
+export interface PoolSamplesPayload {
+  sourceSampleIds: string[];
+  sampleCode: string;
+  name: string;
+  sampleType?: SampleType;
+  projectId?: string | null;
+  quantity?: number | null;
+  unitId?: string | null;
+  ratioOrVolume?: string | null;
+  storageCondition?: string | null;
+  storageLocation?: string | null;
+  notes?: string | null;
+  autoPlaceContainerId?: string | null;
+  rowIndex?: number;
+  colIndex?: number;
+}
+
+export interface PoolSamplesResponse {
+  sample: SampleItem;
+  relationships: SampleRelationshipItem[];
+  placement: StorageSlotAssignmentItem | null;
+}
+
+// ============================================================================
+// Phase 2 — Labels, Quick Scan, Compliance/E-Signatures, Notifications & Bulk CSV
+// ============================================================================
+
+export type LabelTargetType =
+  | 'sample'
+  | 'inventory_lot'
+  | 'in_vitro_culture'
+  | 'equipment'
+  | 'storage_container';
+
+export type LabelFormat = 'pdf_a4' | 'zpl';
+export type LabelBarcodeType = 'code128' | 'qr' | 'datamatrix';
+
+export interface LabelTemplateItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  targetType: LabelTargetType;
+  format: LabelFormat;
+  barcodeType: LabelBarcodeType;
+  widthMm: number;
+  heightMm: number;
+  columnsPerRow: number;
+  layoutConfig: Record<string, unknown>;
+  isDefault: boolean;
+  isActive: boolean;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScanResolvedMatch {
+  entityType: LabelTargetType;
+  entityId: string;
+  code: string;
+  title: string;
+  subtitle: string | null;
+  moduleTab: 'samples' | 'inventory' | 'plant_materials' | 'equipment';
+  parentEntityId?: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface ScanResolveResponse {
+  found: boolean;
+  normalizedCode: string;
+  match: ScanResolvedMatch | null;
+  matches: ScanResolvedMatch[];
+}
+
+export type SignatureEntityType =
+  | 'eln_entry'
+  | 'analytical_result'
+  | 'controlled_document_version'
+  | 'coa_report'
+  | 'worklist';
+
+export type SignatureMeaning = 'authored' | 'reviewed' | 'approved' | 'verified';
+
+export interface InlineSignaturePayload {
+  password: string;
+  reason?: string | null;
+  meaning?: SignatureMeaning;
+}
+
+export interface LabComplianceSettings {
+  labId: string;
+  iso17025StrictMode: boolean;
+  requireReauthForApproval: boolean;
+  requireSignatureReason: boolean;
+  coaHeaderText: string | null;
+  coaFooterText: string | null;
+  updatedByUserId: string | null;
+  updatedAt: string | null;
+}
+
+export interface ElectronicSignatureItem {
+  id: string;
+  labId: string;
+  entityType: SignatureEntityType;
+  entityId: string;
+  meaning: SignatureMeaning;
+  reason: string | null;
+  contentSha256: string;
+  signedByUserId: string;
+  signedByName: string;
+  reauthVerified: boolean;
+  signedAt: string;
+}
+
+export interface ElectronicSignatureVerificationResult {
+  signatureId: string;
+  valid: boolean;
+  entityType: SignatureEntityType;
+  entityId: string;
+  meaning: SignatureMeaning;
+  signedByName: string;
+  signedAt: string;
+  reauthVerified: boolean;
+  signedContentSha256: string;
+  currentContentSha256: string;
+}
+
+export type NotificationCategory =
+  | 'inventory'
+  | 'equipment'
+  | 'plant_storage'
+  | 'quality'
+  | 'admin'
+  | 'system';
+
+export type NotificationSeverity = 'info' | 'warning' | 'critical';
+
+export interface UnifiedNotificationItem {
+  id: string;
+  source: 'user_notification' | 'quality_notification' | 'admin_notification' | 'live_alert';
+  category: NotificationCategory;
+  severity: NotificationSeverity;
+  title: string;
+  message: string;
+  entityType: string | null;
+  entityId: string | null;
+  moduleTab: string;
+  dedupKey: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface NotificationCenterResponse {
+  unreadCount: number;
+  totalCount: number;
+  countsByCategory: Record<NotificationCategory, number>;
+  items: UnifiedNotificationItem[];
+}
+
+export type BulkImportEntity = 'samples' | 'inventory_items' | 'plant_materials' | 'equipment';
+
+export interface BulkCsvRowError {
+  rowNumber: number;
+  field: string;
+  code: string;
+  message: string;
+}
+
+export interface BulkCsvPreviewRow {
+  rowNumber: number;
+  code: string;
+  name: string;
+  summary: string;
+  valid: boolean;
+}
+
+export interface BulkCsvImportResult {
+  entity: BulkImportEntity;
+  dryRun: boolean;
+  delimiter: ',' | ';';
+  totalRows: number;
+  validRows: number;
+  errorCount: number;
+  importedCount: number;
+  createdIds: string[];
+  preview: BulkCsvPreviewRow[];
+  errors: BulkCsvRowError[];
+}
+
+// ============================================================================
+// Phase 3A: Worklists (96/384-Well Plate & Batch Result Entry) & Instrument File Parsers
+// ============================================================================
+
+export type WorklistType = 'analytical_batch' | 'plate_96' | 'plate_384' | 'general_batch';
+export type WorklistStatus = 'draft' | 'in_progress' | 'completed' | 'approved' | 'cancelled';
+export type WellRole = 'sample' | 'blank' | 'standard' | 'control' | 'duplicate';
+export type WorklistItemStatus = 'pending' | 'measured' | 'verified' | 'rejected';
+export type WorklistQcFlag = 'pass' | 'warn' | 'fail' | 'not_evaluated';
+
+export interface WorklistSummaryItem {
+  id: string;
+  labId: string;
+  projectId: string | null;
+  projectCode: string | null;
+  projectName: string | null;
+  activityId: string | null;
+  code: string;
+  title: string;
+  worklistType: WorklistType;
+  status: WorklistStatus;
+  equipmentId: string | null;
+  equipmentCode: string | null;
+  equipmentName: string | null;
+  analyticalMethodId: string | null;
+  analyticalMethodCode: string | null;
+  analyticalMethodName: string | null;
+  analyticalRunId: string | null;
+  plateRows: number | null;
+  plateCols: number | null;
+  assignedTo: string | null;
+  assignedToName: string | null;
+  notes: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  totalItems: number;
+  measuredCount: number;
+  verifiedCount: number;
+  failedQcCount: number;
+}
+
+export interface WorklistItemRecord {
+  id: string;
+  labId: string;
+  worklistId: string;
+  sequenceNo: number;
+  plateRow: number | null;
+  plateCol: number | null;
+  plateLabel: string | null;
+  wellRole: WellRole;
+  sampleId: string | null;
+  sampleCode: string | null;
+  sampleName: string | null;
+  analyteName: string | null;
+  expectedValue: number | null;
+  measuredValue: number | null;
+  unitId: string | null;
+  unitSymbol: string | null;
+  unitText: string | null;
+  status: WorklistItemStatus;
+  qcFlag: WorklistQcFlag;
+  analyticalResultId: string | null;
+  notes: string | null;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export interface WorklistDetailResponse {
+  worklist: WorklistSummaryItem;
+  items: WorklistItemRecord[];
+}
+
+export interface CreateWorklistPayload {
+  code: string;
+  title: string;
+  worklistType?: WorklistType;
+  projectId?: string | null;
+  activityId?: string | null;
+  equipmentId?: string | null;
+  analyticalMethodId?: string | null;
+  analyticalRunId?: string | null;
+  plateRows?: number | null;
+  plateCols?: number | null;
+  assignedTo?: string | null;
+  notes?: string | null;
+}
+
+export interface BulkAddWorklistItemInput {
+  sampleId?: string | null;
+  wellRole?: WellRole;
+  plateRow?: number | null;
+  plateCol?: number | null;
+  plateLabel?: string | null;
+  analyteName?: string | null;
+  expectedValue?: number | null;
+  measuredValue?: number | null;
+  unitId?: string | null;
+  unitText?: string | null;
+  notes?: string | null;
+}
+
+export interface BulkResultUpdateItemInput {
+  itemId?: string;
+  plateLabel?: string;
+  plateRow?: number;
+  plateCol?: number;
+  measuredValue?: number | null;
+  expectedValue?: number | null;
+  analyteName?: string | null;
+  unitId?: string | null;
+  unitText?: string | null;
+  status?: WorklistItemStatus;
+  qcFlag?: WorklistQcFlag;
+  wellRole?: WellRole;
+  sampleId?: string | null;
+  notes?: string | null;
+}
+
+export type InstrumentType =
+  | 'qpcr'
+  | 'spectrophotometer'
+  | 'plate_reader'
+  | 'hplc_gc'
+  | 'balance'
+  | 'general';
+export type ParserFormat = 'delimited_table' | 'matrix_96' | 'key_value_txt' | 'json_path';
+export type ParserDelimiter = ',' | ';' | '\t' | 'auto';
+export type InstrumentImportTargetType = 'worklist' | 'dataset' | 'analytical_run';
+
+export interface ParserValueTransform {
+  decimalSeparator?: '.' | ',' | 'auto';
+  multiplier?: number;
+  offset?: number;
+  roundDecimals?: number;
+  defaultAnalyte?: string;
+  defaultUnit?: string;
+  recordsPath?: string;
+}
+
+export interface ParserConfigSpec {
+  format: ParserFormat;
+  delimiter?: ParserDelimiter;
+  skipRows?: number;
+  headerRowIndex?: number;
+  sampleCodeColumn?: string | null;
+  valueColumn?: string | null;
+  analyteColumn?: string | null;
+  unitColumn?: string | null;
+  wellColumn?: string | null;
+  columnMap?: Record<string, string>;
+  valueTransform?: ParserValueTransform;
+}
+
+export interface InstrumentParserProfileItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  instrumentType: InstrumentType;
+  equipmentId: string | null;
+  equipmentCode: string | null;
+  equipmentName: string | null;
+  analyticalMethodId: string | null;
+  analyticalMethodCode: string | null;
+  analyticalMethodName: string | null;
+  format: ParserFormat;
+  delimiter: ParserDelimiter;
+  skipRows: number;
+  headerRowIndex: number;
+  sampleCodeColumn: string | null;
+  valueColumn: string | null;
+  analyteColumn: string | null;
+  unitColumn: string | null;
+  wellColumn: string | null;
+  columnMap: Record<string, string>;
+  valueTransform: ParserValueTransform;
+  isActive: boolean;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface BuiltInInstrumentPreset {
+  presetCode: string;
+  name: string;
+  description: string;
+  instrumentType: InstrumentType;
+  sampleFileName: string;
+  sampleContent: string;
+  config: ParserConfigSpec;
+}
+
+export interface InstrumentImportWarning {
+  rowIndex: number;
+  code: string;
+  message: string;
+}
+
+export interface PreviewInstrumentRow {
+  rowIndex: number;
+  sampleCode: string | null;
+  plateRow: number | null;
+  plateCol: number | null;
+  plateLabel: string | null;
+  analyteName: string | null;
+  rawValue: string | null;
+  numericValue: number | null;
+  unitText: string | null;
+  warnings: string[];
+  matchedSampleId: string | null;
+  matchedSampleName: string | null;
+  matchedWorklistItemId: string | null;
+  matchStatus: 'matched' | 'unmatched' | 'well_only' | 'invalid';
+}
+
+export interface InstrumentImportPreviewResponse {
+  fileName: string;
+  fileSha256: string;
+  format: ParserFormat;
+  detectedDelimiter: string | null;
+  parsedRowCount: number;
+  validRowCount: number;
+  matchedSampleCount: number;
+  unmatchedSampleCount: number;
+  rows: PreviewInstrumentRow[];
+  warnings: InstrumentImportWarning[];
+}
+
+export interface InstrumentImportLogItem {
+  id: string;
+  labId: string;
+  profileId: string | null;
+  profileCode: string | null;
+  profileName: string | null;
+  targetType: InstrumentImportTargetType;
+  targetId: string;
+  rawFileId: string | null;
+  fileName: string;
+  fileSha256: string;
+  parsedRowCount: number;
+  importedRowCount: number;
+  skippedRowCount: number;
+  warnings: InstrumentImportWarning[];
+  importedBy: string;
+  importedByName: string;
+  importedAt: string;
+}
+
+export interface InstrumentImportCommitResponse {
+  importLog: InstrumentImportLogItem;
+  rawFileId: string;
+  fileSha256: string;
+  parsedRowCount: number;
+  importedRowCount: number;
+  skippedRowCount: number;
+  warnings: InstrumentImportWarning[];
+}
+
+// ============================================================================
+// Phase 3B: Media Recipes, Preparation Batches & Contamination Analytics
+// ============================================================================
+
+export type MediaBaseFormula = 'MS' | 'WPM' | 'B5' | 'DKW' | 'N6' | 'custom';
+
+export type MediaIngredientRole =
+  | 'basal_salt'
+  | 'sugar'
+  | 'gelling_agent'
+  | 'pgr'
+  | 'vitamin'
+  | 'antibiotic'
+  | 'antioxidant'
+  | 'other';
+
+export type MediaAddTiming = 'pre_autoclave' | 'post_autoclave_filter_sterile';
+
+export type MediaBatchStatus =
+  | 'prepared'
+  | 'in_use'
+  | 'exhausted'
+  | 'contaminated'
+  | 'discarded';
+
+export type ContaminationAgent =
+  | 'none'
+  | 'bacterial'
+  | 'fungal'
+  | 'endophytic'
+  | 'yeast'
+  | 'mixed'
+  | 'unknown';
+
+export interface MediaRecipeIngredientInput {
+  inventoryItemId?: string | null;
+  ingredientName: string;
+  role: MediaIngredientRole;
+  amountPerLiter: number;
+  unitId?: string | null;
+  unitText: string;
+  stockConcentration?: string | null;
+  addTiming?: MediaAddTiming;
+  sortOrder?: number;
+}
+
+export interface MediaRecipeIngredientItem {
+  id: string;
+  recipeId: string;
+  inventoryItemId: string | null;
+  inventoryItemCode: string | null;
+  inventoryItemName: string | null;
+  ingredientName: string;
+  role: MediaIngredientRole;
+  amountPerLiter: number;
+  unitId: string | null;
+  unitText: string;
+  stockConcentration: string | null;
+  addTiming: MediaAddTiming;
+  sortOrder: number;
+}
+
+export interface MediaRecipeItem {
+  id: string;
+  code: string;
+  name: string;
+  baseFormula: MediaBaseFormula;
+  referenceVolumeMl: number;
+  targetPh: number | null;
+  autoclaveTempC: number;
+  autoclaveDurationMin: number;
+  gellingAgent: string | null;
+  notes: string | null;
+  isActive: boolean;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  batchCount: number;
+  ingredients: MediaRecipeIngredientItem[];
+}
+
+export interface MediaRecipePreset {
+  key: 'MS' | 'WPM' | 'B5';
+  suggestedCode: string;
+  name: string;
+  baseFormula: MediaBaseFormula;
+  referenceVolumeMl: number;
+  targetPh: number;
+  autoclaveTempC: number;
+  autoclaveDurationMin: number;
+  gellingAgent: string;
+  notes: string;
+  ingredients: MediaRecipeIngredientInput[];
+}
+
+export interface ScaledMediaIngredient {
+  ingredientName: string;
+  role: MediaIngredientRole;
+  inventoryItemId: string | null;
+  amountPerLiter: number;
+  scaledAmount: number;
+  unitId: string | null;
+  unitText: string;
+  stockConcentration: string | null;
+  addTiming: MediaAddTiming;
+  sortOrder: number;
+}
+
+export interface MediaRecipeScalePreview {
+  recipeId: string;
+  recipeCode: string;
+  recipeName: string;
+  baseFormula: MediaBaseFormula;
+  referenceVolumeMl: number;
+  targetVolumeMl: number;
+  scaleFactor: number;
+  targetPh: number | null;
+  autoclaveTempC: number;
+  autoclaveDurationMin: number;
+  scaledIngredients: ScaledMediaIngredient[];
+}
+
+export interface MediaBatchStockUsageItem {
+  id: string;
+  mediaBatchId: string;
+  inventoryLotId: string;
+  lotNumber: string;
+  inventoryItemId: string;
+  inventoryItemCode: string;
+  inventoryItemName: string;
+  stockMovementId: string;
+  deductedQuantity: number;
+  unitText: string;
+  createdAt: string;
+}
+
+export interface MediaBatchItem {
+  id: string;
+  batchCode: string;
+  recipeId: string;
+  recipeCode: string;
+  recipeName: string;
+  baseFormula: MediaBaseFormula;
+  preparedVolumeMl: number;
+  scaledIngredients: ScaledMediaIngredient[];
+  measuredPh: number | null;
+  autoclaveTempC: number | null;
+  autoclaveDurationMin: number | null;
+  autoclaveCycleCode: string | null;
+  equipmentId: string | null;
+  equipmentCode: string | null;
+  equipmentName: string | null;
+  preparedBy: string;
+  preparedByName: string;
+  preparedAt: string;
+  expiresAt: string | null;
+  status: MediaBatchStatus;
+  notes: string | null;
+  updatedAt: string;
+  cultureCount: number;
+  contaminatedCultureCount: number;
+  stockUsages: MediaBatchStockUsageItem[];
+}
+
+export interface ContaminationAnalyticsReport {
+  summary: {
+    totalCultures: number;
+    contaminatedCultures: number;
+    cleanCultures: number;
+    contaminationRatePct: number;
+  };
+  byAgent: Array<{
+    agent: ContaminationAgent;
+    count: number;
+    shareOfContaminatedPct: number;
+    rateOfTotalPct: number;
+  }>;
+  byRecipe: Array<{
+    recipeId: string | null;
+    recipeCode: string;
+    recipeName: string;
+    baseFormula: string;
+    totalCultures: number;
+    contaminatedCultures: number;
+    contaminationRatePct: number;
+  }>;
+  byBatch: Array<{
+    batchId: string | null;
+    batchCode: string;
+    recipeName: string;
+    autoclaveCycleCode: string | null;
+    totalCultures: number;
+    contaminatedCultures: number;
+    contaminationRatePct: number;
+  }>;
+  byAutoclaveCycle: Array<{
+    cycleCode: string;
+    batchCount: number;
+    totalCultures: number;
+    contaminatedCultures: number;
+    contaminationRatePct: number;
+  }>;
+  byOperator: Array<{
+    userId: string;
+    operatorName: string;
+    totalCultures: number;
+    contaminatedCultures: number;
+    contaminationRatePct: number;
+  }>;
+  bySubcultureCount: Array<{
+    subcultureCount: number;
+    label: string;
+    totalCultures: number;
+    contaminatedCultures: number;
+    contaminationRatePct: number;
+  }>;
+}
+
+// ============================================================================
+// Phase 3B: Greenhouse / Growth Chamber / Field Spatial Layouts
+// ============================================================================
+
+export type SpatialEnvironmentType =
+  | 'greenhouse_bench'
+  | 'growth_chamber'
+  | 'field_plot'
+  | 'tissue_culture_shelf';
+
+export type SpatialDesignType =
+  | 'rcbd'
+  | 'crd'
+  | 'split_plot'
+  | 'latin_square'
+  | 'custom';
+
+export type SpatialCellStatus =
+  | 'empty'
+  | 'planted'
+  | 'active'
+  | 'harvested'
+  | 'lost';
+
+export interface SpatialCellLatestObservation {
+  id: string;
+  variableKey: string;
+  variableName: string;
+  unit: string | null;
+  dataType: 'numeric' | 'integer' | 'categorical' | 'boolean' | 'text';
+  isMissing: boolean;
+  valueNumeric: number | null;
+  valueInteger: number | null;
+  valueText: string | null;
+  valueBoolean: boolean | null;
+  valueCategorical: string | null;
+  observedAt: string;
+  observedByName: string;
+}
+
+export interface SpatialCellItem {
+  id: string;
+  layoutId: string;
+  rowIndex: number;
+  colIndex: number;
+  cellLabel: string;
+  blockNumber: number | null;
+  experimentGroupId: string | null;
+  groupCode: string | null;
+  groupName: string | null;
+  groupType: string | null;
+  treatmentName: string | null;
+  experimentReplicateId: string | null;
+  replicateCode: string | null;
+  replicateNumber: number | null;
+  sampleId: string | null;
+  sampleCode: string | null;
+  sampleName: string | null;
+  plantMaterialId: string | null;
+  plantMaterialCode: string | null;
+  plantMaterialName: string | null;
+  status: SpatialCellStatus;
+  notes: string | null;
+  updatedBy: string | null;
+  updatedByName: string | null;
+  updatedAt: string;
+  observationCount: number;
+  latestObservation: SpatialCellLatestObservation | null;
+}
+
+export interface SpatialLayoutSummary {
+  id: string;
+  experimentId: string;
+  code: string;
+  name: string;
+  environmentType: SpatialEnvironmentType;
+  designType: SpatialDesignType;
+  rows: number;
+  cols: number;
+  blockCount: number;
+  locationId: string | null;
+  locationCode: string | null;
+  locationName: string | null;
+  randomizationSeed: string | null;
+  metadata: Record<string, unknown>;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  totalSlots: number;
+  assignedCellCount: number;
+  activeCellCount: number;
+  harvestedCellCount: number;
+  lostCellCount: number;
+}
+
+export interface SpatialLayoutDetail extends SpatialLayoutSummary {
+  cells: SpatialCellItem[];
+}
+
+// ============================================================================
+// Phase 4A: API Tokens (PAT), OpenAPI, Outgoing Webhooks, SMTP & Scheduled Jobs
+// ============================================================================
+
+export interface ApiTokenScopeDefinition {
+  key: string;
+  label: string;
+  category: string;
+}
+
+export interface ApiTokenItem {
+  id: string;
+  labId: string;
+  userId: string;
+  userFullName: string;
+  userEmail: string;
+  name: string;
+  tokenPrefix: string;
+  scopes: string[];
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  createdAt: string;
+}
+
+export interface WebhookEventOption {
+  key: string;
+  label: string;
+}
+
+export interface WebhookSubscriptionItem {
+  id: string;
+  labId: string;
+  name: string;
+  targetUrl: string;
+  eventTypes: string[];
+  isActive: boolean;
+  hasSecret: boolean;
+  lastTriggeredAt: string | null;
+  lastStatusCode: number | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDeliveryItem {
+  id: string;
+  labId: string;
+  subscriptionId: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+  attemptCount: number;
+  status: 'queued' | 'delivered' | 'failed';
+  httpStatus: number | null;
+  responseExcerpt: string | null;
+  errorMessage: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+}
+
+export interface LabSmtpSettingsItem {
+  labId: string;
+  enabled: boolean;
+  host: string | null;
+  port: number;
+  secure: boolean;
+  username: string | null;
+  hasPassword: boolean;
+  fromEmail: string | null;
+  fromName: string | null;
+  recipientEmails: string[];
+  updatedBy: string | null;
+  updatedAt: string | null;
+}
+
+export type ScheduledJobType =
+  | 'alert_digest'
+  | 'qms_summary_report'
+  | 'inventory_expiry_report'
+  | 'calibration_due_report';
+
+export type ScheduleIntervalUnit = 'hourly' | 'daily' | 'weekly' | 'monthly';
+
+export interface ScheduledJobTypeOption {
+  key: ScheduledJobType;
+  label: string;
+  description: string;
+}
+
+export interface ScheduledJobItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  jobType: ScheduledJobType;
+  intervalUnit: ScheduleIntervalUnit;
+  intervalValue: number;
+  runHourUtc: number;
+  runDayOfWeek: number | null;
+  config: Record<string, unknown>;
+  isActive: boolean;
+  lastRunAt: string | null;
+  nextRunAt: string | null;
+  lastStatus: 'idle' | 'success' | 'failed';
+  lastError: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduledJobRunItem {
+  id: string;
+  labId: string;
+  scheduledJobId: string;
+  status: 'running' | 'success' | 'failed';
+  summary: Record<string, unknown>;
+  generatedFileId: string | null;
+  generatedFilename?: string | null;
+  errorMessage: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+// ============================================================================
+// Phase 4B – Bookable Resources, Recurring Reservations & Molecular Biology
+// ============================================================================
+
+export type BookableResourceType =
+  | 'laminar_hood'
+  | 'growth_chamber'
+  | 'greenhouse_zone'
+  | 'autoclave_room'
+  | 'clean_room'
+  | 'lab_bench'
+  | 'other';
+
+export type BookableResourceStatus = 'available' | 'maintenance' | 'out_of_service';
+export type RecurrenceRule = 'daily' | 'weekly' | 'biweekly' | 'monthly';
+export type ResourceReservationStatus = 'confirmed' | 'cancelled' | 'completed';
+
+export interface BookableResourceItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  resourceType: BookableResourceType;
+  locationId: string | null;
+  locationName: string | null;
+  equipmentId: string | null;
+  equipmentCode: string | null;
+  equipmentName: string | null;
+  capacity: number | null;
+  status: BookableResourceStatus;
+  bookingNotes: string | null;
+  isActive: boolean;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  upcomingReservationCount: number;
+}
+
+export interface ResourceReservationItem {
+  id: string;
+  labId: string;
+  resourceId: string;
+  resourceCode: string;
+  resourceName: string;
+  resourceType: BookableResourceType;
+  seriesId: string | null;
+  reservedByUserId: string;
+  reservedByName: string;
+  projectId: string | null;
+  projectCode: string | null;
+  title: string;
+  purpose: string;
+  startsAt: string;
+  endsAt: string;
+  status: ResourceReservationStatus;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReservationSeriesItem {
+  id: string;
+  labId: string;
+  targetType: 'resource' | 'equipment';
+  resourceId: string | null;
+  equipmentId: string | null;
+  title: string;
+  purpose: string;
+  projectId: string | null;
+  recurrenceRule: RecurrenceRule;
+  intervalValue: number;
+  daysOfWeek: number[] | null;
+  seriesStartDate: string;
+  seriesEndDate: string | null;
+  occurrenceCount: number | null;
+  startTimeLocal: string;
+  endTimeLocal: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface RecurringConflictItem {
+  date: string;
+  startsAt: string;
+  endsAt: string;
+  conflictingReservationId: string;
+  conflictingTitle: string;
+}
+
+export interface RecurringReservationResponse<TReservation = ResourceReservationItem> {
+  series: ReservationSeriesItem | null;
+  reservations: TReservation[];
+  createdCount: number;
+  skippedCount: number;
+  skippedConflicts: RecurringConflictItem[];
+}
+
+export type PrimerOrientation = 'forward' | 'reverse' | 'probe' | 'sgrna' | 'oligo';
+export type PlasmidVectorType =
+  | 'cloning'
+  | 'expression'
+  | 'binary_agrobacterium'
+  | 'crispr_cas'
+  | 'viral'
+  | 'other';
+export type SequenceFormat = 'fasta' | 'genbank' | 'raw';
+export type ConstructType =
+  | 'crispr_edit'
+  | 'overexpression'
+  | 'rnai'
+  | 'reporter'
+  | 'pcr_amplicon'
+  | 'marker_panel'
+  | 'other';
+export type ConstructVerificationStatus =
+  | 'designed'
+  | 'cloned'
+  | 'sequenced'
+  | 'validated'
+  | 'retired';
+export type MolecularLinkTargetType = 'plant_material' | 'sample' | 'experiment';
+export type MolecularLinkRole = 'transformation' | 'genotyping' | 'qpcr_assay' | 'validation';
+
+export interface MolecularPrimerItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  sequence5To3: string;
+  orientation: PrimerOrientation;
+  targetGene: string | null;
+  lengthBp: number;
+  gcPercent: number;
+  tmCelsius: number | null;
+  modification5: string | null;
+  modification3: string | null;
+  concentrationUm: number | null;
+  storageLocationId: string | null;
+  storageLocationName: string | null;
+  inventoryLotId: string | null;
+  inventoryLotNumber: string | null;
+  projectId: string | null;
+  projectCode: string | null;
+  notes: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MolecularPlasmidItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  backbone: string | null;
+  vectorType: PlasmidVectorType;
+  sizeBp: number | null;
+  resistanceMarkers: string[];
+  promoter: string | null;
+  insertName: string | null;
+  hostStrain: string | null;
+  sequenceText: string | null;
+  sequenceFormat: SequenceFormat | null;
+  sequenceFileId: string | null;
+  isCircular: boolean;
+  projectId: string | null;
+  projectCode: string | null;
+  notes: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MolecularConstructItem {
+  id: string;
+  labId: string;
+  code: string;
+  name: string;
+  constructType: ConstructType;
+  plasmidId: string | null;
+  plasmidCode: string | null;
+  plasmidName: string | null;
+  forwardPrimerId: string | null;
+  forwardPrimerCode: string | null;
+  reversePrimerId: string | null;
+  reversePrimerCode: string | null;
+  targetSpecies: string | null;
+  targetLocus: string | null;
+  expectedAmpliconBp: number | null;
+  verificationStatus: ConstructVerificationStatus;
+  sequenceFileId: string | null;
+  projectId: string | null;
+  projectCode: string | null;
+  notes: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  linkCount: number;
+}
+
+export interface MolecularEntityLinkItem {
+  id: string;
+  labId: string;
+  constructId: string;
+  targetType: MolecularLinkTargetType;
+  targetId: string;
+  targetCode: string | null;
+  targetLabel: string | null;
+  linkRole: MolecularLinkRole;
+  notes: string | null;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface ParsedSequencePreview {
+  format: SequenceFormat;
+  header: string | null;
+  suggestedCode: string | null;
+  suggestedName: string | null;
+  definition: string | null;
+  accession: string | null;
+  isCircular: boolean;
+  sequence: string;
+  sizeBp: number;
+  gcPercent: number;
+  detectedMarkers: string[];
+  storedFileId?: string | null;
 }

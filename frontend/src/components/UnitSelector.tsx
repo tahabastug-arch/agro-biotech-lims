@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { fetchUnitsApi } from '../api/client.js';
+import { useI18n } from '../i18n/index.js';
 import type { UnitDefinitionItem } from '../types/api.js';
 
 interface UnitSelectorProps {
@@ -21,8 +22,10 @@ export const UnitSelector: React.FC<UnitSelectorProps> = ({
   disabled = false,
   searchable = false,
   units: providedUnits,
-  ariaLabel = 'Ölçüm Birimi Seçimi',
+  ariaLabel,
 }) => {
+  const { t } = useI18n();
+  const resolvedAriaLabel = ariaLabel ?? t('fields.unit.ariaLabel');
   const [loadedUnits, setLoadedUnits] = useState<UnitDefinitionItem[]>([]);
   const [search, setSearch] = useState('');
 
@@ -65,7 +68,7 @@ export const UnitSelector: React.FC<UnitSelectorProps> = ({
       {searchable && (
         <input
           type="search"
-          placeholder="Birim ara..."
+          placeholder={t('fields.unit.searchPlaceholder')}
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           disabled={disabled}
@@ -74,12 +77,12 @@ export const UnitSelector: React.FC<UnitSelectorProps> = ({
         />
       )}
       <select
-        aria-label={ariaLabel}
+        aria-label={resolvedAriaLabel}
         value={value ?? ''}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value ? e.target.value : null)}
       >
-        <option value="">Birim seçin</option>
+        <option value="">{t('fields.unit.selectPlaceholder')}</option>
         {filteredUnits.map((u) => (
           <option key={u.id} value={u.id}>
             {u.symbol} — {u.displayName}

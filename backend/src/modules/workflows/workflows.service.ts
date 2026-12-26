@@ -13,6 +13,7 @@ import {
   getWorkflowTemplate,
 } from '../platform/discipline-integration.js';
 import { buildDocxBuffer, buildPdfBuffer } from './report-generator.js';
+import { DEFAULT_LOCALE, type SupportedLocale } from '../shared/locale.js';
 import {
   type ExperimentObservation,
   type ObservationDataType,
@@ -1290,9 +1291,12 @@ export async function createAndExportScientificReport(
     reportCode: string;
     title: string;
     exportFormat: ReportExportFormat;
+    locale?: SupportedLocale;
   }
 ): Promise<{ report: ScientificReport; version: ScientificReportVersion }> {
   assertCanWrite(actor, 'bilimsel rapor üretme');
+  const locale: SupportedLocale = input.locale ?? DEFAULT_LOCALE;
+  const isEn = locale === 'en';
 
   // Step 1: Resolve provenance inside DB without re-running any statistical analysis
   const provenance = await withWorkflowDb(pool, actor, async (client) => {
@@ -1304,35 +1308,63 @@ export async function createAndExportScientificReport(
     return getAnalysisProvenanceInTx(client, actor.labId, input.analysisId, input.analysisRunId ?? undefined);
   });
 
-  const lines: string[] = [
-    `Rapor Kodu: ${input.reportCode}`,
-    `Analiz: ${provenance.analysis.analysisCode} - ${provenance.analysis.title}`,
-    `Analiz Yontemi: ${provenance.analysis.analysisMethod}`,
-    `Veri Seti: ${provenance.dataset.datasetCode} (Sabit Revizyon: v${provenance.dataset.pinnedRevisionNumber} / Guncel: v${provenance.dataset.currentRevisionNumber})`,
-    `Gozlem / Olcum Sayisi: ${provenance.dataset.observationCount} / ${provenance.dataset.measurementCount}`,
-    `R Surumu: ${provenance.analysisRun?.rVersion ?? 'N/A'}`,
-    '',
-    '--- Genetik Materyaller ---',
-    ...(provenance.plantMaterials.length > 0
-      ? provenance.plantMaterials.map((m) => `* ${m.materialCode} (${m.materialName}) | Tur: ${m.species} | Genotip: ${m.genotypeName ?? '-'}`)
-      : ['* Bagli bitkisel genetik materyal yok']),
-    '',
-    '--- Deneyler ve Gruplar ---',
-    ...(provenance.experiments.length > 0
-      ? provenance.experiments.map((e) => `* ${e.experimentCode}: ${e.title} (Sorumlu: ${e.leadResearcherName})`)
-      : ['* Bagli deney yok']),
-    '',
-    '--- Protokoller ve ELN ---',
-    ...provenance.protocols.map((p) => `* Protokol ${p.protocolCode} v${p.versionNumber}: ${p.title}`),
-    ...provenance.elnEntries.map((eln) => `* ELN ${eln.entryCode}: ${eln.title} (${eln.status})`),
-    '',
-    '--- Analiz Ozeti (Mevcut Ciktidan Derlenmistir) ---',
-    JSON.stringify(provenance.analysisRun?.summaryStats ?? {}, null, 2),
-  ];
+  const lines: string[] = isEn
+    ? [
+        `Report Code: ${input.reportCode}`,
+        `Analysis: ${provenance.analysis.analysisCode} - ${provenance.analysis.title}`,
+        `Analysis Method: ${provenance.analysis.analysisMethod}`,
+        `Dataset: ${provenance.dataset.datasetCode} (Pinned Revision: v${provenance.dataset.pinnedRevisionNumber} / Current: v${provenance.dataset.currentRevisionNumber})`,
+        `Observations / Measurements: ${provenance.dataset.observationCount} / ${provenance.dataset.measurementCount}`,
+        `R Version: ${provenance.analysisRun?.rVersion ?? 'N/A'}`,
+        '',
+        '--- Genetic Materials ---',
+        ...(provenance.plantMaterials.length > 0
+          ? provenance.plantMaterials.map((m) => `* ${m.materialCode} (${m.materialName}) | Species: ${m.species} | Genotype: ${m.genotypeName ?? '-'}`)
+          : ['* No linked plant genetic materials']),
+        '',
+        '--- Experiments & Groups ---',
+        ...(provenance.experiments.length > 0
+          ? provenance.experiments.map((e) => `* ${e.experimentCode}: ${e.title} (Lead: ${e.leadResearcherName})`)
+          : ['* No linked experiments']),
+        '',
+        '--- Protocols & ELN ---',
+        ...provenance.protocols.map((p) => `* Protocol ${p.protocolCode} v${p.versionNumber}: ${p.title}`),
+        ...provenance.elnEntries.map((eln) => `* ELN ${eln.entryCode}: ${eln.title} (${eln.status})`),
+        '',
+        '--- Analysis Summary (Compiled from Existing Output) ---',
+        JSON.stringify(provenance.analysisRun?.summaryStats ?? {}, null, 2),
+      ]
+    : [
+        `Rapor Kodu: ${input.reportCode}`,
+        `Analiz: ${provenance.analysis.analysisCode} - ${provenance.analysis.title}`,
+        `Analiz Yontemi: ${provenance.analysis.analysisMethod}`,
+        `Veri Seti: ${provenance.dataset.datasetCode} (Sabit Revizyon: v${provenance.dataset.pinnedRevisionNumber} / Guncel: v${provenance.dataset.currentRevisionNumber})`,
+        `Gozlem / Olcum Sayisi: ${provenance.dataset.observationCount} / ${provenance.dataset.measurementCount}`,
+        `R Surumu: ${provenance.analysisRun?.rVersion ?? 'N/A'}`,
+        '',
+        '--- Genetik Materyaller ---',
+        ...(provenance.plantMaterials.length > 0
+          ? provenance.plantMaterials.map((m) => `* ${m.materialCode} (${m.materialName}) | Tur: ${m.species} | Genotip: ${m.genotypeName ?? '-'}`)
+          : ['* Bagli bitkisel genetik materyal yok']),
+        '',
+        '--- Deneyler ve Gruplar ---',
+        ...(provenance.experiments.length > 0
+          ? provenance.experiments.map((e) => `* ${e.experimentCode}: ${e.title} (Sorumlu: ${e.leadResearcherName})`)
+          : ['* Bagli deney yok']),
+        '',
+        '--- Protokoller ve ELN ---',
+        ...provenance.protocols.map((p) => `* Protokol ${p.protocolCode} v${p.versionNumber}: ${p.title}`),
+        ...provenance.elnEntries.map((eln) => `* ELN ${eln.entryCode}: ${eln.title} (${eln.status})`),
+        '',
+        '--- Analiz Ozeti (Mevcut Ciktidan Derlenmistir) ---',
+        JSON.stringify(provenance.analysisRun?.summaryStats ?? {}, null, 2),
+      ];
 
   const summaryMarkdown = `# ${input.title}\n\n${lines.join('\n')}`;
   const isPdf = input.exportFormat === 'pdf';
-  const bytes = isPdf ? buildPdfBuffer(input.title, lines) : buildDocxBuffer(input.title, lines);
+  const bytes = isPdf
+    ? buildPdfBuffer(input.title, lines, locale)
+    : buildDocxBuffer(input.title, lines, locale);
   const ext = isPdf ? 'pdf' : 'docx';
   const mimeType = isPdf
     ? 'application/pdf'

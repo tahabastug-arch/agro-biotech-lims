@@ -10,9 +10,12 @@ import {
   resolveVisibleModules,
 } from '../modules/moduleRegistry.js';
 import { registerAnalyticalChemistryModule } from '../modules/analyticalChemistryModule.js';
+import { registerMolecularBiologyModule } from '../modules/molecularBiologyModule.js';
 import { registerPlantMaterialsModule } from '../modules/plantMaterialsModule.js';
 import { useTheme } from '../hooks/useTheme.js';
+import { useI18n } from '../i18n/index.js';
 import { ProjectsSection } from './ProjectsSection.js';
+import { QuickScanModal } from './QuickScanModal.js';
 import { CommandPalette } from './ui/CommandPalette.js';
 import {
   SIDEBAR_COLLAPSED_STORAGE_KEY,
@@ -24,11 +27,14 @@ import type {
   LabRegistryResponse,
   ProjectStatus,
   ProjectSummaryItem,
+  ScanResolvedMatch,
+  UnifiedNotificationItem,
 } from '../types/api.js';
 
 registerCoreModules();
 registerPlantMaterialsModule();
 registerAnalyticalChemistryModule();
+registerMolecularBiologyModule();
 
 interface DashboardViewProps {
   session: AuthSessionPayload;
@@ -51,12 +57,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onLogout,
 }) => {
   const { theme, toggleTheme } = useTheme();
+  const { locale, t } = useI18n();
   const [activeTab, setActiveTab] = useState<string>('experiments');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() =>
     readStoredSidebarCollapsed()
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [quickScanOpen, setQuickScanOpen] = useState(false);
   const [canAccessAdmin, setCanAccessAdmin] = useState(
     session.activeLab.role === 'lab_admin' || session.activeLab.role === 'principal_investigator'
   );
@@ -130,10 +138,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       // Fail-closed: never fall back to previous lab cache or assume modules are enabled
       setLabRegistry(null);
       setRegistryError(
-        err instanceof Error ? err.message : 'Modül kayıt defteri yüklenemedi.'
+        err instanceof Error ? err.message : t('nav.registryLoadError')
       );
     }
-  }, [session.activeLab.id]);
+  }, [session.activeLab.id, t]);
 
   useEffect(() => {
     setLabRegistry(null);
@@ -213,12 +221,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       setProjects(response.projects);
     } catch (err) {
       setErrorMessage(
-        err instanceof Error ? err.message : 'Projeler yüklenirken hata oluştu.'
+        err instanceof Error ? err.message : t('projects.loadError')
       );
     } finally {
       setLoadingProjects(false);
     }
-  }, [statusFilter, searchText, session.activeLab.id]);
+  }, [statusFilter, searchText, session.activeLab.id, t]);
 
   useEffect(() => {
     void loadProjects();
@@ -226,12 +234,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const visibleModules = useMemo(
     () =>
-      resolveVisibleModules(getRegisteredFrontendModules(), labRegistry, {
-        activeLabId: session.activeLab.id,
-        userRole: session.activeLab.role,
-        canAccessAdmin,
-      }),
-    [labRegistry, session.activeLab.id, session.activeLab.role, canAccessAdmin]
+      resolveVisibleModules(
+        getRegisteredFrontendModules(),
+        labRegistry,
+        {
+          activeLabId: session.activeLab.id,
+          userRole: session.activeLab.role,
+          canAccessAdmin,
+        },
+        locale
+      ),
+    [labRegistry, session.activeLab.id, session.activeLab.role, canAccessAdmin, locale]
   );
 
   // Guard activeTab if current module is no longer visible (e.g., lab switched)
@@ -262,13 +275,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         await onSwitchLab(targetLabId);
       } catch (err) {
         setErrorMessage(
-          err instanceof Error ? err.message : 'Laboratuvar bağlamı değiştirilemedi.'
+          err instanceof Error ? err.message : t('topbar.labSwitchError')
         );
       } finally {
         setSwitchingLab(false);
       }
     },
-    [session.activeLab.id, onSwitchLab]
+    [session.activeLab.id, onSwitchLab, t]
   );
 
   const handleViewProjectSamples = (projectId: string) => {
@@ -276,6 +289,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setSelectedSampleIdToOpen(undefined);
     setActiveTab('samples');
   };
+
+  const handleSelectTab = useCallback((tabKey: string) => {
+    setSelectedPlantMaterialIdToOpen(undefined);
+    setSelectedSampleIdToOpen(undefined);
+    setSelectedExperimentIdToOpen(undefined);
+    setSelectedElnEntryIdToOpen(undefined);
+    setSelectedInventoryItemIdToOpen(undefined);
+    setSelectedEquipmentIdToOpen(undefined);
+    setSelectedDatasetIdToOpen(undefined);
+    setSelectedAnalysisIdToOpen(undefined);
+    setActiveTab(tabKey);
+  }, []);
 
   const handleViewProjectExperiments = (projectId: string) => {
     setSelectedProjectIdForExperiments(projectId);
@@ -292,6 +317,43 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     setSelectedSampleIdToOpen(sampleId);
     setActiveTab('samples');
   };
+
+  const handleScanMatch = useCallback((match: ScanResolvedMatch) => {
+    if (match.entityType === 'sample') {
+      setSelectedSampleIdToOpen(match.entityId);
+      setActiveTab('samples');
+    } else if (match.entityType === 'inventory_lot') {
+      setSelectedInventoryItemIdToOpen(match.parentEntityId ?? match.entityId);
+      setActiveTab('inventory');
+    } else if (match.entityType === 'storage_container') {
+      setActiveTab('inventory');
+    } else if (match.entityType === 'in_vitro_culture') {
+      setSelectedPlantMaterialIdToOpen(match.parentEntityId ?? match.entityId);
+      setActiveTab('plant_materials');
+    } else if (match.entityType === 'equipment') {
+      setSelectedEquipmentIdToOpen(match.entityId);
+      setActiveTab('equipment');
+    }
+  }, []);
+
+  const handleNavigateNotification = useCallback((item: UnifiedNotificationItem) => {
+    if (item.category === 'inventory') {
+      if (item.entityId) setSelectedInventoryItemIdToOpen(item.entityId);
+      setActiveTab('inventory');
+    } else if (item.category === 'equipment') {
+      if (item.entityId) setSelectedEquipmentIdToOpen(item.entityId);
+      setActiveTab('equipment');
+    } else if (item.category === 'plant_storage') {
+      if (item.entityId) setSelectedPlantMaterialIdToOpen(item.entityId);
+      setActiveTab('plant_materials');
+    } else if (item.category === 'quality') {
+      setActiveTab('quality');
+    } else if (item.category === 'admin') {
+      setActiveTab('admin');
+    } else {
+      setActiveTab(item.moduleTab || 'ops');
+    }
+  }, []);
 
   const handleProjectSaved = useCallback(
     async (savedProject: ProjectSummaryItem, isNew: boolean) => {
@@ -334,7 +396,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     <div className="dashboard-layout">
       <TopBar
         session={session}
-        activeSectionTitle={activeModule?.displayName ?? 'Çalışma Alanı'}
+        activeSectionTitle={activeModule?.displayName ?? t('nav.workspaceFallback')}
         sidebarCollapsed={sidebarCollapsed}
         switchingLab={switchingLab}
         theme={theme}
@@ -343,6 +405,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           void switchToLab(labId);
         }}
         onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+        onOpenQuickScan={() => setQuickScanOpen(true)}
+        onNavigateNotification={handleNavigateNotification}
         onToggleTheme={toggleTheme}
         onLogout={() => {
           void onLogout();
@@ -356,14 +420,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           projectsCount={projects.length}
           collapsed={sidebarCollapsed}
           mobileOpen={mobileSidebarOpen}
-          onSelectTab={setActiveTab}
+          onSelectTab={handleSelectTab}
           onCloseMobile={() => setMobileSidebarOpen(false)}
         />
 
         <main className="dashboard-main">
           {registryError && (
             <div className="error-banner" role="alert" style={{ marginBottom: '1rem' }}>
-              Modül yapılandırması alınamadı ({registryError}). Güvenlik gereği disipline özgü modüller gizlendi.
+              {t('nav.registryErrorBanner', { error: registryError })}
             </div>
           )}
 
@@ -430,11 +494,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         activeLabId={session.activeLab.id}
         theme={theme}
         onClose={() => setCommandPaletteOpen(false)}
-        onSelectModule={setActiveTab}
+        onSelectModule={handleSelectTab}
         onSwitchLab={(labId) => {
           void switchToLab(labId);
         }}
         onToggleTheme={toggleTheme}
+        onOpenQuickScan={() => setQuickScanOpen(true)}
+      />
+
+      <QuickScanModal
+        open={quickScanOpen}
+        onClose={() => setQuickScanOpen(false)}
+        onSelectMatch={handleScanMatch}
       />
     </div>
   );

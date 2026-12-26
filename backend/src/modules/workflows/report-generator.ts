@@ -1,81 +1,16 @@
-function escapePdfText(input: string): string {
-  // Normalize Turkish characters to ASCII-safe equivalents for Helvetica Type1 PDF encoding
-  const normalized = input
-    .replace(/ğ/g, 'g')
-    .replace(/Ğ/g, 'G')
-    .replace(/ü/g, 'u')
-    .replace(/Ü/g, 'U')
-    .replace(/ş/g, 's')
-    .replace(/Ş/g, 'S')
-    .replace(/ı/g, 'i')
-    .replace(/İ/g, 'I')
-    .replace(/ö/g, 'o')
-    .replace(/Ö/g, 'O')
-    .replace(/ç/g, 'c')
-    .replace(/Ç/g, 'C')
-    .replace(/[^\x20-\x7e]/g, '?');
-  return normalized.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
-}
+import { buildSimpleLinesPdf } from '../pdf/pdf-document.js';
+import { DEFAULT_LOCALE, type SupportedLocale } from '../shared/locale.js';
 
 /**
- * Generates a valid deterministic %PDF-1.4 binary containing multi-line report text.
+ * Generates a valid deterministic %PDF-1.4 binary with embedded UTF-8 Inter TTF
+ * fonts preserving Turkish characters (ğ, Ğ, ş, Ş, ı, İ, ö, Ö, ü, Ü, ç, Ç) and supporting TR/EN locales.
  */
-export function buildPdfBuffer(title: string, lines: string[]): Buffer {
-  const allLines = [title, '='.repeat(Math.min(72, Math.max(20, title.length))), '', ...lines];
-  const maxLinesPerPage = 44;
-  const pages: string[][] = [];
-  for (let i = 0; i < allLines.length; i += maxLinesPerPage) {
-    pages.push(allLines.slice(i, i + maxLinesPerPage));
-  }
-  if (pages.length === 0) pages.push([title]);
-
-  const objects: string[] = [];
-  // 1: Catalog, 2: Pages, 3: Font
-  objects.push('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n');
-  const pageObjNumbers: number[] = [];
-  const nextObjStart = 4;
-
-  for (let p = 0; p < pages.length; p++) {
-    const pageObjNum = nextObjStart + p * 2;
-    const contentObjNum = pageObjNum + 1;
-    pageObjNumbers.push(pageObjNum);
-
-    const streamLines = ['BT', '/F1 10 Tf', '50 760 Td', '14 TL'];
-    for (const rawLine of pages[p] ?? []) {
-      const wrapped = rawLine.length > 90 ? [rawLine.slice(0, 90), rawLine.slice(90, 180)] : [rawLine];
-      for (const part of wrapped) {
-        streamLines.push(`(${escapePdfText(part)}) Tj T*`);
-      }
-    }
-    streamLines.push('ET');
-    const streamContent = streamLines.join('\n');
-
-    objects.push(
-      `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
-    );
-    objects.push(
-      `${contentObjNum} 0 obj\n<< /Length ${Buffer.byteLength(streamContent, 'utf8')} >>\nstream\n${streamContent}\nendstream\nendobj\n`
-    );
-  }
-
-  const pagesObj = `2 0 obj\n<< /Type /Pages /Kids [${pageObjNumbers.map((n) => `${n} 0 R`).join(' ')}] /Count ${pageObjNumbers.length} >>\nendobj\n`;
-  const fontObj = '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n';
-
-  const orderedObjects = [objects[0], pagesObj, fontObj, ...objects.slice(1)];
-  let pdf = '%PDF-1.4\n';
-  const offsets: number[] = [0];
-  for (const obj of orderedObjects) {
-    offsets.push(Buffer.byteLength(pdf, 'utf8'));
-    pdf += obj;
-  }
-  const xrefOffset = Buffer.byteLength(pdf, 'utf8');
-  pdf += `xref\n0 ${orderedObjects.length + 1}\n`;
-  pdf += '0000000000 65535 f \n';
-  for (let i = 1; i < offsets.length; i++) {
-    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${orderedObjects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
-  return Buffer.from(pdf, 'utf8');
+export function buildPdfBuffer(
+  title: string,
+  lines: string[],
+  locale: SupportedLocale = DEFAULT_LOCALE
+): Buffer {
+  return buildSimpleLinesPdf(title, lines, locale);
 }
 
 function crc32(buf: Buffer): number {
@@ -164,9 +99,17 @@ function escapeXml(input: string): string {
 /**
  * Generates a valid minimal OOXML (.docx) ZIP archive containing the report paragraphs.
  */
-export function buildDocxBuffer(title: string, lines: string[]): Buffer {
+export function buildDocxBuffer(
+  title: string,
+  lines: string[],
+  locale: SupportedLocale = DEFAULT_LOCALE
+): Buffer {
+  const langCode = locale === 'en' ? 'en-US' : 'tr-TR';
   const paragraphs = [title, ...lines]
-    .map((line) => `<w:p><w:r><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`)
+    .map(
+      (line) =>
+        `<w:p><w:r><w:rPr><w:lang w:val="${langCode}"/></w:rPr><w:t xml:space="preserve">${escapeXml(line)}</w:t></w:r></w:p>`
+    )
     .join('');
 
   const contentTypesXml =

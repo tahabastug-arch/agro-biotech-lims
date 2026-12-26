@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { AppConfig } from '../../config/env.js';
 import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
+import { resolveRequestLocale } from '../shared/locale.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
 import {
   createAndExportScientificReport,
@@ -201,7 +202,8 @@ export async function registerWorkflowRoutes(
       }),
       request.body
     );
-    const result = await createAndExportScientificReport(deps.pool, actor, body);
+    const locale = resolveRequestLocale(request);
+    const result = await createAndExportScientificReport(deps.pool, actor, { ...body, locale });
     return reply.code(201).send(result);
   });
 

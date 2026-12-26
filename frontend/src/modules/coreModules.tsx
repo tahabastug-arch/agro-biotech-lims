@@ -10,6 +10,7 @@ import { InventorySection } from '../components/InventorySection.js';
 import { QualitySection } from '../components/QualitySection.js';
 import { SampleManagementSection } from '../components/SampleManagementSection.js';
 import { WorkflowsSection } from '../components/WorkflowsSection.js';
+import { WorklistsSection } from '../components/WorklistsSection.js';
 import { registerFrontendModule } from './moduleRegistry.js';
 
 let coreRegistered = false;
@@ -23,6 +24,8 @@ export function registerCoreModules(): void {
     tabKey: 'workflows',
     moduleKey: 'core_projects',
     displayName: 'Araştırma İş Akışları',
+    displayNameKey: 'modules.workflows.name',
+    descriptionKey: 'modules.workflows.desc',
     icon: 'workflow',
     route: '#/workflows',
     requiredPermissions: [],
@@ -43,6 +46,8 @@ export function registerCoreModules(): void {
     tabKey: 'experiments',
     moduleKey: 'core_experiments',
     displayName: 'Deney Yönetimi',
+    displayNameKey: 'modules.experiments.name',
+    descriptionKey: 'modules.experiments.desc',
     icon: 'flask',
     route: '#/experiments',
     requiredPermissions: [],
@@ -91,6 +96,8 @@ export function registerCoreModules(): void {
     tabKey: 'eln',
     moduleKey: 'core_eln',
     displayName: 'Laboratuvar Defteri (ELN)',
+    displayNameKey: 'modules.eln.name',
+    descriptionKey: 'modules.eln.desc',
     icon: 'notebook',
     route: '#/eln',
     requiredPermissions: [],
@@ -140,6 +147,8 @@ export function registerCoreModules(): void {
     tabKey: 'samples',
     moduleKey: 'core_samples',
     displayName: 'Numune Yönetimi',
+    displayNameKey: 'modules.samples.name',
+    descriptionKey: 'modules.samples.desc',
     icon: 'vial',
     route: '#/samples',
     requiredPermissions: [],
@@ -173,9 +182,34 @@ export function registerCoreModules(): void {
   });
 
   registerFrontendModule({
+    tabKey: 'worklists',
+    moduleKey: 'core_samples',
+    displayName: 'Çalışma Listeleri',
+    displayNameKey: 'modules.worklists.name',
+    descriptionKey: 'modules.worklists.desc',
+    icon: 'grid',
+    route: '#/worklists',
+    requiredPermissions: [],
+    requiredLifecycleStatus: ['enabled'],
+    navigationGroup: 'core',
+    sidebarGroup: 'laboratory',
+    order: 55,
+    disciplineKeys: [],
+    render: ({ session, projects }) => (
+      <WorklistsSection
+        activeLab={session.activeLab}
+        projects={projects}
+        canWrite={session.activeLab.role !== 'viewer'}
+      />
+    ),
+  });
+
+  registerFrontendModule({
     tabKey: 'inventory',
     moduleKey: 'core_samples',
     displayName: 'Stok Yönetimi',
+    displayNameKey: 'modules.inventory.name',
+    descriptionKey: 'modules.inventory.desc',
     icon: 'boxes',
     route: '#/inventory',
     requiredPermissions: [],
@@ -203,6 +237,8 @@ export function registerCoreModules(): void {
     tabKey: 'equipment',
     moduleKey: 'core_experiments',
     displayName: 'Cihaz Yönetimi',
+    displayNameKey: 'modules.equipment.name',
+    descriptionKey: 'modules.equipment.desc',
     icon: 'microscope',
     route: '#/equipment',
     requiredPermissions: [],
@@ -230,6 +266,8 @@ export function registerCoreModules(): void {
     tabKey: 'datasets',
     moduleKey: 'core_datasets',
     displayName: 'Bilimsel Veri',
+    displayNameKey: 'modules.datasets.name',
+    descriptionKey: 'modules.datasets.desc',
     icon: 'database',
     route: '#/datasets',
     requiredPermissions: [],
@@ -273,6 +311,8 @@ export function registerCoreModules(): void {
     tabKey: 'analyses',
     moduleKey: 'core_analyses',
     displayName: 'Veri Özeti & Dışa Aktarım',
+    displayNameKey: 'modules.analyses.name',
+    descriptionKey: 'modules.analyses.desc',
     icon: 'chart',
     route: '#/analyses',
     requiredPermissions: [],
@@ -303,6 +343,8 @@ export function registerCoreModules(): void {
     tabKey: 'quality',
     moduleKey: 'core_quality',
     displayName: 'Kalite Yönetimi',
+    displayNameKey: 'modules.quality.name',
+    descriptionKey: 'modules.quality.desc',
     icon: 'shield',
     route: '#/quality',
     requiredPermissions: [],
@@ -324,6 +366,8 @@ export function registerCoreModules(): void {
     tabKey: 'projects',
     moduleKey: 'core_projects',
     displayName: 'Araştırma Projeleri',
+    displayNameKey: 'modules.projects.name',
+    descriptionKey: 'modules.projects.desc',
     icon: 'folder',
     route: '#/projects',
     requiredPermissions: [],
@@ -340,6 +384,8 @@ export function registerCoreModules(): void {
     tabKey: 'activities',
     moduleKey: 'core_projects',
     displayName: 'Laboratuvar Aktiviteleri',
+    displayNameKey: 'modules.activities.name',
+    descriptionKey: 'modules.activities.desc',
     icon: 'activity',
     route: '#/activities',
     requiredPermissions: [],
@@ -363,6 +409,8 @@ export function registerCoreModules(): void {
     tabKey: 'admin',
     moduleKey: 'core_ops',
     displayName: 'Sistem Yönetimi',
+    displayNameKey: 'modules.admin.name',
+    descriptionKey: 'modules.admin.desc',
     icon: 'settings',
     route: '#/admin',
     requiredPermissions: [],

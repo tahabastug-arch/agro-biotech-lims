@@ -4,6 +4,8 @@ import type { AppConfig } from '../../config/env.js';
 import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
+import { generateElnEntryPdf } from '../pdf/report-exports.service.js';
+import { resolveRequestLocale } from '../shared/locale.js';
 import {
   archiveAuthorizedElnEntry,
   createAuthorizedElnEntry,
@@ -473,6 +475,37 @@ export async function registerElnRoutes(
     return reply.code(200).send({ entry });
   });
 
+  app.get('/eln/entries/:id/export.pdf', { preHandler: [requireAuth] }, async (request, reply) => {
+    const session = request.sessionContext;
+    if (!session) throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+    const paramsParsed = UuidParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz defter kaydı kimliği.');
+    }
+    const locale = resolveRequestLocale(request);
+    const pdf = await generateElnEntryPdf(
+      pool,
+      {
+        sessionTokenHash: session.tokenHash,
+        userId: session.user.id,
+        userFullName: session.user.fullName,
+        labId: session.activeLab.id,
+        labCode: session.activeLab.code,
+        labName: session.activeLab.name,
+        labDepartment: session.activeLab.department,
+        role: session.activeLab.role,
+        ipAddress: request.ip,
+      },
+      paramsParsed.data.id,
+      locale
+    );
+    return reply
+      .header('Content-Type', 'application/pdf')
+      .header('Content-Disposition', `attachment; filename="${pdf.fileName}"`)
+      .header('X-Content-SHA256', pdf.contentSha256)
+      .send(pdf.buffer);
+  });
+
   app.post('/eln/entries/:id/finalize', { preHandler: [requireAuth] }, async (request, reply) => {
     const session = request.sessionContext;
     if (!session) throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
@@ -482,13 +515,32 @@ export async function registerElnRoutes(
       throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz defter kaydı kimliği.');
     }
 
+    const bodyParsed = z
+      .object({
+        signature: z
+          .object({
+            password: z.string().min(1).max(256),
+            reason: z.string().trim().max(1000).nullable().optional(),
+            meaning: z.enum(['authored', 'reviewed', 'approved', 'verified']).optional(),
+          })
+          .optional(),
+      })
+      .optional()
+      .safeParse(request.body ?? undefined);
+    if (!bodyParsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz elektronik imza verisi.');
+    }
+
     const entry = await finalizeAuthorizedElnEntry(pool, {
       sessionTokenHash: session.tokenHash,
       userId: session.user.id,
+      userEmail: session.user.email,
+      userFullName: session.user.fullName,
       labId: session.activeLab.id,
       userRole: session.activeLab.role,
       ipAddress: request.ip,
       entryId: paramsParsed.data.id,
+      signature: bodyParsed.data?.signature ?? null,
     });
 
     return reply.code(200).send({ entry });

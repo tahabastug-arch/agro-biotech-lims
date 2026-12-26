@@ -1,6 +1,6 @@
 # Agro-Biotech LIMS — Yönetici ve Kurulum El Kitabı
 
-**Sürüm:** `1.0.0-rc.7`  
+**Sürüm:** `1.0.0`  
 **Lisans:** GNU Affero General Public License v3.0 (`AGPL-3.0-only`)  
 **Kaynak Kod & Sürümler:** https://github.com/tahabastug-arch/agro-biotech-lims · https://github.com/tahabastug-arch/agro-biotech-lims/releases  
 **Canlı Vitrin:** https://lims.tahabastug.com  
@@ -34,7 +34,7 @@ Tek laboratuvarlı veya tek iş istasyonu merkezli kurulumlar için sıfır hari
 
 ## 2. macOS `.dmg` Kurulumu ve İlk Açılış
 
-1. Size teslim edilen `Agro-Biotech-LIMS-1.0.0-rc.7-arm64.dmg` dosyasını çift tıklayarak açın.
+1. Size teslim edilen `Agro-Biotech-LIMS-1.0.0-arm64.dmg` (veya imzasız dağıtım için `Agro-Biotech-LIMS-1.0.0-arm64-unsigned.dmg`) dosyasını çift tıklayarak açın.
 2. Açılan pencerede **Agro-Biotech LIMS.app** simgesini **Applications** (`/Applications`) klasörüne sürükleyin.
 3. `.dmg` disk görüntüsünü çıkarın ve uygulamayı `/Applications/Agro-Biotech LIMS.app` üzerinden başlatın.
 
@@ -57,7 +57,7 @@ Kurumsal pilot veya Apple Developer notarization uygulanmamış yerel `.dmg` da�
 
 Veritabanında henüz hiç kullanıcı bulunmadığında uygulama açılışta **İlk Kurulum Sihirbazı** ekranını gösterir:
 
-1. **Sistem Hazırlık Kontrolü:** Veritabanı bağlantısı, şema migration sayısı (`001`–`031`), dosya depolama yazılabilirliği ve `pg_dump`/`pg_restore` araçları otomatik doğrulanır.
+1. **Sistem Hazırlık Kontrolü:** Veritabanı bağlantısı, şema migration sayısı (`001`–`041`), dosya depolama yazılabilirliği ve `pg_dump`/`pg_restore` araçları otomatik doğrulanır.
 2. **İlk Laboratuvar ve Disiplin Seçimi:** Laboratuvar adı, kodu (ör. `LAB-01`), bölümü ve kullanılacak bilimsel disiplinler (ör. `plant_biotech`) seçilir. Uyumlu modüller (ör. `plant_materials`) otomatik etkinleştirilir.
 3. **İlk Yönetici Hesabı:** İlk `platform_admin` + `lab_admin` hesabı oluşturulur ve otomatik oturum açılır. En az 1 kullanıcı oluşturulduktan sonra kurulum uç noktası kalıcı olarak kapanır (`409 SETUP_ALREADY_COMPLETED`).
    - *Sunucu/CLI alternatifi:* Üretim sunucusunda ilk yönetici `npm run db:bootstrap-admin` komutuyla da oluşturulabilir.
@@ -101,7 +101,7 @@ Agro-Biotech LIMS, **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)** 
      shasum -a 256 -c releases/SHA256SUMS
      ```
 4. **Sürüm / Şema Downgrade Koruması:**
-   - Sistem mevcut uygulama sürümünü ve uygulanan en son SQL migration numarasını (`schema_migrations`, örn. `031`) kontrol eder. Daha eski bir sürüme veya daha düşük şema sürümüne geçiş (downgrade) otomatik olarak reddedilir.
+   - Sistem mevcut uygulama sürümünü ve uygulanan en son SQL migration numarasını (`schema_migrations`, örn. `041`) kontrol eder. Daha eski bir sürüme veya daha düşük şema sürümüne geçiş (downgrade) otomatik olarak reddedilir.
 5. **Uygulamayı Güncelleyin:**
    - *macOS Masaüstü:* Uygulamayı tamamen kapatın, yeni `.dmg` içindeki `Agro-Biotech LIMS.app` dosyasını `/Applications` üzerine kopyalayın ve açın. Yeni migration'lar (varsa) açılışta otomatik ve atomik olarak uygulanır.
    - *Sunucu/Docker:* [PRODUCTION_HANDOFF.md](../PRODUCTION_HANDOFF.md) içindeki `docker compose -f docker-compose.prod.yml up -d --build` ve `npm run db:migrate` adımlarını izleyin.

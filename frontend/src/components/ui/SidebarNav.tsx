@@ -1,6 +1,9 @@
 import React from 'react';
+import { useI18n } from '../../i18n/index.js';
 import {
   getLifecycleBadgeLabel,
+  resolveModuleDisplayName,
+  resolveSidebarGroupLabel,
   type ResolvedModuleNavItem,
   type SidebarGroupKey,
 } from '../../modules/moduleRegistry.js';
@@ -20,7 +23,7 @@ export const SIDEBAR_GROUPS: readonly SidebarGroupDefinition[] = [
 ];
 
 const RESEARCH_ORDER = ['workflows', 'projects', 'experiments', 'eln'];
-const LABORATORY_ORDER = ['samples', 'inventory', 'equipment', 'activities'];
+const LABORATORY_ORDER = ['samples', 'worklists', 'inventory', 'equipment', 'activities'];
 const DATA_QUALITY_ORDER = ['datasets', 'analyses', 'quality'];
 
 export function resolveSidebarGroup(mod: ResolvedModuleNavItem): SidebarGroupKey {
@@ -183,6 +186,29 @@ export const NavIcon: React.FC<{ name: string; className?: string }> = ({ name, 
           <ellipse cx="8" cy="8" rx="5.75" ry="2.4" transform="rotate(-35 8 8)" />
         </svg>
       );
+    case 'dna':
+      return (
+        <svg {...common}>
+          <path d="M4.5 2c0 3.2 7 3.2 7 6.5S4.5 11.8 4.5 14" />
+          <path d="M11.5 2c0 3.2-7 3.2-7 6.5s7 3.3 7 5.5" />
+          <path d="M5.5 4.25h5M6 8h4M5.5 11.75h5" />
+        </svg>
+      );
+    case 'grid':
+      return (
+        <svg {...common}>
+          <rect x="2" y="2" width="12" height="12" rx="1.4" />
+          <circle cx="5.2" cy="5.2" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="8" cy="5.2" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="10.8" cy="5.2" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="5.2" cy="8" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="8" cy="8" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="10.8" cy="8" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="5.2" cy="10.8" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="8" cy="10.8" r="0.85" fill="currentColor" stroke="none" />
+          <circle cx="10.8" cy="10.8" r="0.85" fill="currentColor" stroke="none" />
+        </svg>
+      );
     case 'settings':
       return (
         <svg {...common}>
@@ -221,6 +247,7 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
   onSelectTab,
   onCloseMobile,
 }) => {
+  const { locale, t } = useI18n();
   const grouped = groupModulesForSidebar(modules);
 
   return (
@@ -239,67 +266,71 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
       >
         <nav
           className="sidebar-nav"
-          aria-label="Modül Gezintisi"
+          aria-label={t('nav.ariaLabel')}
           role="tablist"
           aria-orientation="vertical"
         >
-          {grouped.map(({ group, items }) => (
-            <div
-              key={group.key}
-              className="sidebar-group"
-              data-sidebar-group={group.key}
-            >
-              <div className="sidebar-group-label" aria-hidden={collapsed}>
-                {group.label}
-              </div>
-              <div className="sidebar-group-items">
-                {items.map((mod) => {
-                  const count = mod.badgeCount?.({ projectsCount });
-                  const lifecycleBadge = getLifecycleBadgeLabel(mod.lifecycleStatus);
-                  const isSelected = activeTabKey === mod.tabKey;
-                  const tooltipParts = [mod.displayName];
-                  if (typeof count === 'number') tooltipParts.push(`(${count})`);
-                  if (lifecycleBadge) tooltipParts.push(`[${lifecycleBadge}]`);
-                  const fullLabel = tooltipParts.join(' ');
+          {grouped.map(({ group, items }) => {
+            const localizedGroupLabel = resolveSidebarGroupLabel(group.key, locale);
+            return (
+              <div
+                key={group.key}
+                className="sidebar-group"
+                data-sidebar-group={group.key}
+              >
+                <div className="sidebar-group-label" aria-hidden={collapsed}>
+                  {localizedGroupLabel}
+                </div>
+                <div className="sidebar-group-items">
+                  {items.map((mod) => {
+                    const displayName = resolveModuleDisplayName(mod, locale);
+                    const count = mod.badgeCount?.({ projectsCount });
+                    const lifecycleBadge = getLifecycleBadgeLabel(mod.lifecycleStatus, locale);
+                    const isSelected = activeTabKey === mod.tabKey;
+                    const tooltipParts = [displayName];
+                    if (typeof count === 'number') tooltipParts.push(`(${count})`);
+                    if (lifecycleBadge) tooltipParts.push(`[${lifecycleBadge}]`);
+                    const fullLabel = tooltipParts.join(' ');
 
-                  return (
-                    <button
-                      key={mod.tabKey}
-                      type="button"
-                      role="tab"
-                      aria-selected={isSelected}
-                      aria-label={fullLabel}
-                      title={collapsed ? fullLabel : undefined}
-                      data-module-key={mod.moduleKey}
-                      data-tab-key={mod.tabKey}
-                      data-lifecycle-status={mod.lifecycleStatus}
-                      className={`sidebar-nav-item${isSelected ? ' active' : ''}`}
-                      onClick={() => {
-                        onSelectTab(mod.tabKey);
-                        onCloseMobile();
-                      }}
-                    >
-                      <span className="sidebar-nav-icon">
-                        <NavIcon name={mod.icon} />
-                      </span>
-                      <span className="sidebar-nav-label">{mod.displayName}</span>
-                      {typeof count === 'number' && (
-                        <span className="sidebar-nav-badge mono-code">{count}</span>
-                      )}
-                      {lifecycleBadge && !collapsed && (
-                        <span
-                          className="sidebar-nav-lifecycle"
-                          title={lifecycleBadge}
-                        >
-                          {lifecycleBadge === 'Salt-Okunur' ? 'RO' : '!'}
+                    return (
+                      <button
+                        key={mod.tabKey}
+                        type="button"
+                        role="tab"
+                        aria-selected={isSelected}
+                        aria-label={fullLabel}
+                        title={collapsed ? fullLabel : undefined}
+                        data-module-key={mod.moduleKey}
+                        data-tab-key={mod.tabKey}
+                        data-lifecycle-status={mod.lifecycleStatus}
+                        className={`sidebar-nav-item${isSelected ? ' active' : ''}`}
+                        onClick={() => {
+                          onSelectTab(mod.tabKey);
+                          onCloseMobile();
+                        }}
+                      >
+                        <span className="sidebar-nav-icon">
+                          <NavIcon name={mod.icon} />
                         </span>
-                      )}
-                    </button>
-                  );
-                })}
+                        <span className="sidebar-nav-label">{displayName}</span>
+                        {typeof count === 'number' && (
+                          <span className="sidebar-nav-badge mono-code">{count}</span>
+                        )}
+                        {lifecycleBadge && !collapsed && (
+                          <span
+                            className="sidebar-nav-lifecycle"
+                            title={lifecycleBadge}
+                          >
+                            {mod.lifecycleStatus === 'disabled_readonly' ? 'RO' : '!'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </nav>
       </aside>
     </>

@@ -4,6 +4,7 @@ import { AppError } from '../../security/errors.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
 import type { LabRole } from '../labs/labs.types.js';
 import type { ProjectAccessLevel, ProjectStatus } from '../projects/projects.types.js';
+import { loadStoragePlacementsForSamples } from './sample-lineage.service.js';
 import type {
   ExperimentSampleUsageRole,
   LabResearcherOption,
@@ -13,6 +14,7 @@ import type {
   SampleMetadata,
   SampleSortBy,
   SampleStatus,
+  SampleStoragePlacementItem,
   SampleType,
   SamplesPagination,
   SortOrder,
@@ -34,6 +36,11 @@ interface SampleRow {
   status: SampleStatus;
   storage_condition: string | null;
   storage_location: string | null;
+  quantity: string | null;
+  unit_id: string | null;
+  unit_symbol: string | null;
+  unit_name: string | null;
+  parent_sample_id: string | null;
   description: string | null;
   notes: string | null;
   metadata: SampleMetadata | null;
@@ -89,6 +96,11 @@ const SAMPLE_DETAIL_SELECT_SQL = `
     s.status,
     s.storage_condition,
     s.storage_location,
+    s.quantity::text AS quantity,
+    s.unit_id,
+    ud.symbol AS unit_symbol,
+    ud.display_name AS unit_name,
+    s.parent_sample_id,
     s.description,
     s.notes,
     s.metadata,
@@ -118,12 +130,15 @@ const SAMPLE_DETAIL_SELECT_SQL = `
   LEFT JOIN public.projects p
     ON p.id = s.project_id
    AND p.lab_id = s.lab_id
+  LEFT JOIN public.unit_definitions ud
+    ON ud.id = s.unit_id
 `;
 
 function mapSampleRow(
   row: SampleRow,
   links: SampleExperimentLinkItem[] = [],
-  elnLinks: SampleElnLinkItem[] = []
+  elnLinks: SampleElnLinkItem[] = [],
+  storagePlacements: SampleStoragePlacementItem[] = []
 ): SampleItem {
   return {
     id: row.id,
@@ -141,6 +156,12 @@ function mapSampleRow(
     status: row.status,
     storageCondition: row.storage_condition,
     storageLocation: row.storage_location,
+    quantity: row.quantity !== null ? Number(row.quantity) : null,
+    unitId: row.unit_id,
+    unitSymbol: row.unit_symbol,
+    unitName: row.unit_name,
+    parentSampleId: row.parent_sample_id,
+    storagePlacements,
     description: row.description,
     notes: row.notes,
     metadata: row.metadata ?? {},
@@ -359,7 +380,7 @@ async function loadElnLinksForSamples(
   return map;
 }
 
-function assertWriteRoleAllowed(role: LabRole): void {
+export function assertWriteRoleAllowed(role: LabRole): void {
   if (!WRITE_ROLES.has(role)) {
     throw new AppError(
       403,
@@ -369,7 +390,7 @@ function assertWriteRoleAllowed(role: LabRole): void {
   }
 }
 
-function isPgUniqueViolation(err: unknown): boolean {
+export function isPgUniqueViolation(err: unknown): boolean {
   return (
     typeof err === 'object' &&
     err !== null &&
@@ -378,7 +399,7 @@ function isPgUniqueViolation(err: unknown): boolean {
   );
 }
 
-async function fetchSampleDetailByIdWithClient(
+export async function fetchSampleDetailByIdWithClient(
   client: DbClient,
   sampleId: string,
   labId: string
@@ -401,14 +422,20 @@ async function fetchSampleDetailByIdWithClient(
     );
   }
 
-  const [linksMap, elnLinksMap] = await Promise.all([
+  const [linksMap, elnLinksMap, placementsMap] = await Promise.all([
     loadExperimentLinksForSamples(client, [row.id], labId),
     loadElnLinksForSamples(client, [row.id], labId),
+    loadStoragePlacementsForSamples(client, [row.id], labId),
   ]);
-  return mapSampleRow(row, linksMap.get(row.id) ?? [], elnLinksMap.get(row.id) ?? []);
+  return mapSampleRow(
+    row,
+    linksMap.get(row.id) ?? [],
+    elnLinksMap.get(row.id) ?? [],
+    placementsMap.get(row.id) ?? []
+  );
 }
 
-async function verifyProjectWriteAccess(
+export async function verifyProjectWriteAccess(
   client: DbClient,
   projectId: string | null | undefined,
   labId: string
@@ -431,7 +458,7 @@ async function verifyProjectWriteAccess(
   }
 }
 
-async function verifyResponsibleResearcherInLab(
+export async function verifyResponsibleResearcherInLab(
   client: DbClient,
   responsibleResearcherId: string,
   labId: string
@@ -603,9 +630,10 @@ export async function listAuthorizedSamples(
       );
 
       const sampleIds = rowsRes.rows.map((r) => r.id);
-      const [linksMap, elnLinksMap, labMembers] = await Promise.all([
+      const [linksMap, elnLinksMap, placementsMap, labMembers] = await Promise.all([
         loadExperimentLinksForSamples(client, sampleIds, params.labId),
         loadElnLinksForSamples(client, sampleIds, params.labId),
+        loadStoragePlacementsForSamples(client, sampleIds, params.labId),
         listActiveLabResearchers(client, params.labId),
       ]);
 
@@ -614,7 +642,8 @@ export async function listAuthorizedSamples(
           mapSampleRow(
             row,
             linksMap.get(row.id) ?? [],
-            elnLinksMap.get(row.id) ?? []
+            elnLinksMap.get(row.id) ?? [],
+            placementsMap.get(row.id) ?? []
           )
         ),
         pagination: {
@@ -665,6 +694,9 @@ export interface CreateSampleInput {
   status?: Exclude<SampleStatus, 'archived'> | undefined;
   storageCondition?: string | null | undefined;
   storageLocation?: string | null | undefined;
+  quantity?: number | null | undefined;
+  unitId?: string | null | undefined;
+  parentSampleId?: string | null | undefined;
   description?: string | null | undefined;
   notes?: string | null | undefined;
   metadata?: SampleMetadata | undefined;
@@ -721,13 +753,16 @@ export async function createAuthorizedSample(
              status,
              storage_condition,
              storage_location,
+             quantity,
+             unit_id,
+             parent_sample_id,
              description,
              notes,
              metadata,
              created_by_user_id
            ) VALUES (
              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::date,
-             $12, $13, $14, $15, $16, $17, $18::jsonb, $19
+             $12, $13, $14, $15, $16, $17, $18, $19, $20, $21::jsonb, $22
            )
            RETURNING id`,
           [
@@ -746,6 +781,9 @@ export async function createAuthorizedSample(
             status,
             params.input.storageCondition?.trim() || null,
             params.input.storageLocation?.trim() || null,
+            params.input.quantity ?? null,
+            params.input.unitId ?? null,
+            params.input.parentSampleId ?? null,
             params.input.description?.trim() || null,
             params.input.notes?.trim() || null,
             JSON.stringify(params.input.metadata ?? {}),
@@ -805,6 +843,8 @@ export interface UpdateSampleInput {
   status?: Exclude<SampleStatus, 'archived'> | undefined;
   storageCondition?: string | null | undefined;
   storageLocation?: string | null | undefined;
+  quantity?: number | null | undefined;
+  unitId?: string | null | undefined;
   description?: string | null | undefined;
   notes?: string | null | undefined;
   metadata?: SampleMetadata | undefined;
@@ -847,6 +887,8 @@ export async function updateAuthorizedSample(
         status: SampleStatus;
         storage_condition: string | null;
         storage_location: string | null;
+        quantity: string | null;
+        unit_id: string | null;
         description: string | null;
         notes: string | null;
         metadata: SampleMetadata;
@@ -866,6 +908,8 @@ export async function updateAuthorizedSample(
            status,
            storage_condition,
            storage_location,
+           quantity::text AS quantity,
+           unit_id,
            description,
            notes,
            metadata
@@ -941,6 +985,14 @@ export async function updateAuthorizedSample(
         params.input.storageLocation !== undefined
           ? params.input.storageLocation?.trim() || null
           : existing.storage_location;
+      const nextQuantity =
+        params.input.quantity !== undefined
+          ? params.input.quantity
+          : existing.quantity !== null
+            ? Number(existing.quantity)
+            : null;
+      const nextUnitId =
+        params.input.unitId !== undefined ? params.input.unitId : existing.unit_id;
       const nextDescription =
         params.input.description !== undefined
           ? params.input.description?.trim() || null
@@ -976,11 +1028,13 @@ export async function updateAuthorizedSample(
                status = $11,
                storage_condition = $12,
                storage_location = $13,
-               description = $14,
-               notes = $15,
-               metadata = $16::jsonb
-           WHERE id = $17
-             AND lab_id = $18`,
+               quantity = $14,
+               unit_id = $15,
+               description = $16,
+               notes = $17,
+               metadata = $18::jsonb
+           WHERE id = $19
+             AND lab_id = $20`,
           [
             nextCode,
             nextName,
@@ -995,6 +1049,8 @@ export async function updateAuthorizedSample(
             nextStatus,
             nextStorageCondition,
             nextStorageLocation,
+            nextQuantity,
+            nextUnitId,
             nextDescription,
             nextNotes,
             JSON.stringify(nextMetadata ?? {}),

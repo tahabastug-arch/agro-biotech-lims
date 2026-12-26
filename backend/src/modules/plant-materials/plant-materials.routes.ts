@@ -38,6 +38,18 @@ import {
   updateAuthorizedPlantMaterial,
   updateAuthorizedRegeneration,
 } from './plant-materials.service.js';
+import {
+  createAuthorizedMediaBatch,
+  createAuthorizedMediaRecipe,
+  getAuthorizedContaminationAnalytics,
+  getAuthorizedMediaRecipeById,
+  listAuthorizedMediaBatches,
+  listAuthorizedMediaRecipes,
+  listMediaRecipePresets,
+  scaleAuthorizedMediaRecipe,
+  updateAuthorizedMediaBatch,
+  updateAuthorizedMediaRecipe,
+} from './media-recipes.service.js';
 import type { PlantMaterialActor } from './plant-materials.types.js';
 
 const UuidParamSchema = z.object({ id: z.string().uuid() });
@@ -170,6 +182,101 @@ const CreateExplantSchema = z.object({
   description: z.string().trim().max(2000).nullable().optional(),
 });
 
+const ContaminationAgentEnum = z.enum([
+  'none',
+  'bacterial',
+  'fungal',
+  'endophytic',
+  'yeast',
+  'mixed',
+  'unknown',
+]);
+
+const MediaBaseFormulaEnum = z.enum(['MS', 'WPM', 'B5', 'DKW', 'N6', 'custom']);
+const MediaIngredientRoleEnum = z.enum([
+  'basal_salt',
+  'sugar',
+  'gelling_agent',
+  'pgr',
+  'vitamin',
+  'antibiotic',
+  'antioxidant',
+  'other',
+]);
+const MediaAddTimingEnum = z.enum(['pre_autoclave', 'post_autoclave_filter_sterile']);
+const MediaBatchStatusEnum = z.enum([
+  'prepared',
+  'in_use',
+  'exhausted',
+  'contaminated',
+  'discarded',
+]);
+
+const MediaRecipeIngredientSchema = z.object({
+  inventoryItemId: z.string().uuid().nullable().optional(),
+  ingredientName: z.string().trim().min(1).max(200),
+  role: MediaIngredientRoleEnum.default('other'),
+  amountPerLiter: z.coerce.number().positive(),
+  unitId: z.string().uuid().nullable().optional(),
+  unitText: z.string().trim().min(1).max(64),
+  stockConcentration: z.string().trim().max(120).nullable().optional(),
+  addTiming: MediaAddTimingEnum.optional(),
+  sortOrder: z.coerce.number().int().min(0).optional(),
+});
+
+const CreateMediaRecipeSchema = z.object({
+  code: z.string().trim().min(2).max(64),
+  name: z.string().trim().min(2).max(240),
+  baseFormula: MediaBaseFormulaEnum.optional(),
+  referenceVolumeMl: z.coerce.number().positive().max(1_000_000).optional(),
+  targetPh: z.coerce.number().min(0).max(14).nullable().optional(),
+  autoclaveTempC: z.coerce.number().positive().max(200).optional(),
+  autoclaveDurationMin: z.coerce.number().int().min(0).max(600).optional(),
+  gellingAgent: z.string().trim().max(160).nullable().optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  isActive: z.boolean().optional(),
+  ingredients: z.array(MediaRecipeIngredientSchema).max(100).optional(),
+});
+
+const UpdateMediaRecipeSchema = CreateMediaRecipeSchema.partial();
+
+const CreateMediaBatchSchema = z.object({
+  batchCode: z.string().trim().min(2).max(64),
+  recipeId: z.string().uuid(),
+  preparedVolumeMl: z.coerce.number().positive().max(1_000_000),
+  measuredPh: z.coerce.number().min(0).max(14).nullable().optional(),
+  autoclaveTempC: z.coerce.number().positive().max(200).nullable().optional(),
+  autoclaveDurationMin: z.coerce.number().int().min(0).max(600).nullable().optional(),
+  autoclaveCycleCode: z.string().trim().max(80).nullable().optional(),
+  equipmentId: z.string().uuid().nullable().optional(),
+  preparedAt: z.string().trim().nullable().optional(),
+  expiresAt: z.string().trim().nullable().optional(),
+  status: MediaBatchStatusEnum.optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+  stockDeductions: z
+    .array(
+      z.object({
+        inventoryLotId: z.string().uuid(),
+        quantity: z.coerce.number().positive(),
+        unitText: z.string().trim().max(64).nullable().optional(),
+        notes: z.string().trim().max(500).nullable().optional(),
+      })
+    )
+    .max(50)
+    .optional(),
+});
+
+const UpdateMediaBatchSchema = z.object({
+  measuredPh: z.coerce.number().min(0).max(14).nullable().optional(),
+  autoclaveTempC: z.coerce.number().positive().max(200).nullable().optional(),
+  autoclaveDurationMin: z.coerce.number().int().min(0).max(600).nullable().optional(),
+  autoclaveCycleCode: z.string().trim().max(80).nullable().optional(),
+  equipmentId: z.string().uuid().nullable().optional(),
+  expiresAt: z.string().trim().nullable().optional(),
+  status: MediaBatchStatusEnum.optional(),
+  notes: z.string().trim().max(4000).nullable().optional(),
+});
+
 const CreateCultureSchema = z.object({
   cultureCode: z.string().trim().min(2).max(64),
   explantId: z.string().uuid().nullable().optional(),
@@ -177,6 +284,7 @@ const CreateCultureSchema = z.object({
   elnEntryId: z.string().uuid().nullable().optional(),
   mediaName: z.string().trim().min(1).max(200),
   mediaCode: z.string().trim().max(64).nullable().optional(),
+  mediaBatchId: z.string().uuid().nullable().optional(),
   plantGrowthRegulators: z.string().trim().max(500).nullable().optional(),
   pgrConcentrations: z.string().trim().max(500).nullable().optional(),
   initiationDate: z.string().trim().optional(),
@@ -187,6 +295,9 @@ const CreateCultureSchema = z.object({
   photoperiod: z.string().trim().max(64).nullable().optional(),
   status: z.enum(['active', 'developing', 'contaminated', 'necrotic', 'ready_for_regeneration', 'terminated', 'archived']).optional(),
   contaminationStatus: z.string().trim().max(64).optional(),
+  contaminationAgent: ContaminationAgentEnum.optional(),
+  contaminationDetectedAt: z.string().trim().nullable().optional(),
+  contaminationNotes: z.string().trim().max(2000).nullable().optional(),
   observationNotes: z.string().trim().max(4000).nullable().optional(),
   inventoryItemId: z.string().uuid().nullable().optional(),
   inventoryStockMovementId: z.string().uuid().nullable().optional(),
@@ -196,7 +307,11 @@ const CreateCultureSchema = z.object({
 
 const UpdateCultureSchema = z.object({
   status: z.enum(['active', 'developing', 'contaminated', 'necrotic', 'ready_for_regeneration', 'terminated', 'archived']).optional(),
+  mediaBatchId: z.string().uuid().nullable().optional(),
   contaminationStatus: z.string().trim().max(64).optional(),
+  contaminationAgent: ContaminationAgentEnum.optional(),
+  contaminationDetectedAt: z.string().trim().nullable().optional(),
+  contaminationNotes: z.string().trim().max(2000).nullable().optional(),
   observationNotes: z.string().trim().max(4000).nullable().optional(),
   temperatureC: z.coerce.number().min(-20).max(60).nullable().optional(),
   lightConditions: z.string().trim().max(120).nullable().optional(),
@@ -209,6 +324,7 @@ const CreateSubcultureSchema = z.object({
   transferredAmount: z.string().trim().max(120).nullable().optional(),
   newMediaName: z.string().trim().min(1).max(200),
   newMediaCode: z.string().trim().max(64).nullable().optional(),
+  mediaBatchId: z.string().uuid().nullable().optional(),
   plantGrowthRegulators: z.string().trim().max(500).nullable().optional(),
   pgrConcentrations: z.string().trim().max(500).nullable().optional(),
   cultureConditions: z.string().trim().max(1000).nullable().optional(),
@@ -359,6 +475,98 @@ export async function registerPlantMaterialRoutes(
   app.get('/plant-materials', { preHandler: [requireAuth] }, async (request) => {
     const query = parseOrThrow(ListMaterialsQuerySchema, request.query);
     return listAuthorizedPlantMaterials(deps.pool, extractActor(request), query);
+  });
+
+  // Media Recipes, Preparation Batches & Contamination Analytics (Phase 3B)
+  app.get('/plant-materials/media-presets', { preHandler: [requireAuth] }, async () => {
+    return { presets: listMediaRecipePresets() };
+  });
+
+  app.get('/plant-materials/media-recipes', { preHandler: [requireAuth] }, async (request) => {
+    const q = parseOrThrow(
+      z.object({
+        search: z.string().trim().max(200).optional(),
+        baseFormula: MediaBaseFormulaEnum.optional(),
+        isActive: z
+          .union([z.boolean(), z.enum(['true', 'false'])])
+          .transform((v) => (typeof v === 'boolean' ? v : v === 'true'))
+          .optional(),
+      }),
+      request.query
+    );
+    return listAuthorizedMediaRecipes(deps.pool, extractActor(request), q);
+  });
+
+  app.post('/plant-materials/media-recipes', { preHandler: [requireAuth] }, async (request, reply) => {
+    const body = parseOrThrow(CreateMediaRecipeSchema, request.body);
+    const recipe = await createAuthorizedMediaRecipe(deps.pool, extractActor(request), body);
+    return reply.code(201).send({ recipe });
+  });
+
+  app.get('/plant-materials/media-recipes/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const recipe = await getAuthorizedMediaRecipeById(deps.pool, extractActor(request), id);
+    return { recipe };
+  });
+
+  app.patch('/plant-materials/media-recipes/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const body = parseOrThrow(UpdateMediaRecipeSchema, request.body);
+    const recipe = await updateAuthorizedMediaRecipe(deps.pool, extractActor(request), id, body);
+    return { recipe };
+  });
+
+  app.post('/plant-materials/media-recipes/:id/scale', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const q = z.object({ volumeMl: z.coerce.number().positive().max(1_000_000).optional() }).safeParse(request.query);
+    const b = z.object({ volumeMl: z.coerce.number().positive().max(1_000_000).optional() }).safeParse(request.body ?? {});
+    const volumeMl = (q.success ? q.data.volumeMl : undefined) ?? (b.success ? b.data.volumeMl : undefined);
+    if (!volumeMl) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Ölçekleme için geçerli bir volumeMl (> 0) değeri belirtilmelidir.');
+    }
+    const preview = await scaleAuthorizedMediaRecipe(deps.pool, extractActor(request), id, volumeMl);
+    return { preview };
+  });
+
+  app.get('/plant-materials/media-batches', { preHandler: [requireAuth] }, async (request) => {
+    const q = parseOrThrow(
+      z.object({
+        recipeId: z.string().uuid().optional(),
+        status: MediaBatchStatusEnum.optional(),
+        search: z.string().trim().max(200).optional(),
+      }),
+      request.query
+    );
+    return listAuthorizedMediaBatches(deps.pool, extractActor(request), q);
+  });
+
+  app.post('/plant-materials/media-batches', { preHandler: [requireAuth] }, async (request, reply) => {
+    const body = parseOrThrow(CreateMediaBatchSchema, request.body);
+    const batch = await createAuthorizedMediaBatch(deps.pool, extractActor(request), body);
+    return reply.code(201).send({ batch });
+  });
+
+  app.patch('/plant-materials/media-batches/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const body = parseOrThrow(UpdateMediaBatchSchema, request.body);
+    const batch = await updateAuthorizedMediaBatch(deps.pool, extractActor(request), id, body);
+    return { batch };
+  });
+
+  app.get('/plant-materials/contamination-analytics', { preHandler: [requireAuth] }, async (request) => {
+    const q = parseOrThrow(
+      z.object({
+        dateFrom: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        dateTo: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        recipeId: z.string().uuid().optional(),
+        mediaBatchId: z.string().uuid().optional(),
+        contaminationAgent: ContaminationAgentEnum.optional(),
+        materialId: z.string().uuid().optional(),
+      }),
+      request.query
+    );
+    const analytics = await getAuthorizedContaminationAnalytics(deps.pool, extractActor(request), q);
+    return { analytics };
   });
 
   app.get('/plant-materials/storage-alerts', { preHandler: [requireAuth] }, async (request) => {

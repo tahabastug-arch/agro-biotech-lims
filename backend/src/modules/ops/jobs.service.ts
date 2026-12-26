@@ -5,6 +5,8 @@ import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import type { AdminActor } from '../admin/admin.types.js';
 import { recordAuditEvent } from '../audit/audit.service.js';
+import { executeWebhookDeliveryJob } from '../integrations/integrations.service.js';
+import { processDueScheduledJobs } from '../scheduler/scheduler.service.js';
 import { assertNotInRestoreRecoveryMode, isRestoreRecoveryRequired } from './backup.service.js';
 import { recordSystemLog, sanitizeLogString } from './logger.js';
 import type { BackgroundJobEventItem, BackgroundJobItem, BackgroundJobStatus, BackgroundJobType } from './ops.types.js';
@@ -457,6 +459,18 @@ async function executeClaimedJob(
     case 'csv_import': {
       return { processed: true, note: 'CSV içe aktarma görevi doğrulandı' };
     }
+
+    case 'webhook_delivery': {
+      const deliveryId = typeof job.payload.deliveryId === 'string' ? job.payload.deliveryId : '';
+      if (!deliveryId) {
+        throw new AppError(400, 'INVALID_WEBHOOK_JOB', 'Webhook teslimat kimliği (deliveryId) eksik.');
+      }
+      return executeWebhookDeliveryJob(pool, deliveryId);
+    }
+
+    case 'scheduled_job': {
+      return processDueScheduledJobs(pool, 5);
+    }
   }
 }
 
@@ -726,6 +740,9 @@ export async function startBackgroundJobWorker(
         return;
       }
       await processNextBackgroundJob(pool);
+      if (process.env.DISABLE_SCHEDULER !== 'true' && process.env.NODE_ENV !== 'test') {
+        await processDueScheduledJobs(pool, 3);
+      }
     } catch {
       // Worker loop must remain alive
     } finally {

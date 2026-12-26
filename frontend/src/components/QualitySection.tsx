@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ApiClientError,
   completeInternalAuditApi,
   createAuditFindingApi,
   createChangeControlApi,
@@ -46,12 +47,17 @@ import type {
   QualityEventStatus,
   QualityEventType,
   QualityInternalAuditItem,
+  QualityInternalAuditStatus,
   QualityNotificationItem,
   QualityPriority,
+  QualityRootCauseItem,
   QualityRootCauseMethod,
   QualitySeverity,
   QualitySuggestionItem,
 } from '../types/api.js';
+import { useI18n } from '../i18n/index.js';
+import type { trQuality } from '../i18n/locales/tr/quality.js';
+import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
 
 interface QualitySectionProps {
   labId: string;
@@ -71,63 +77,119 @@ const WRITE_ROLES: ReadonlySet<LabRole> = new Set([
 
 const APPROVER_ROLES: ReadonlySet<LabRole> = new Set(['lab_admin', 'principal_investigator']);
 
-const EVENT_TYPE_LABELS: Record<QualityEventType, string> = {
-  nonconformity: 'Uygunsuzluk',
-  deviation: 'Sapma',
-  incident: 'Olay / Kaza',
-  contamination: 'Kontaminasyon',
-  equipment_failure: 'Cihaz Arızası',
-  storage_excursion: 'Depolama Sapması',
-  documentation_error: 'Dokümantasyon Hatası',
-  data_integrity_issue: 'Veri Bütünlüğü Sorunu',
-  other: 'Diğer',
+type QualityTranslationKey = keyof typeof trQuality;
+
+const EVENT_TYPE_KEYS: Record<QualityEventType, QualityTranslationKey> = {
+  nonconformity: 'quality.eventType.nonconformity',
+  deviation: 'quality.eventType.deviation',
+  incident: 'quality.eventType.incident',
+  contamination: 'quality.eventType.contamination',
+  equipment_failure: 'quality.eventType.equipment_failure',
+  storage_excursion: 'quality.eventType.storage_excursion',
+  documentation_error: 'quality.eventType.documentation_error',
+  data_integrity_issue: 'quality.eventType.data_integrity_issue',
+  other: 'quality.eventType.other',
 };
 
-const EVENT_STATUS_LABELS: Record<QualityEventStatus, string> = {
-  open: 'Açık',
-  under_review: 'İncelemede',
-  investigation: 'Araştırılıyor',
-  action_required: 'Aksiyon Gerekli',
-  verification: 'Doğrulama',
-  closed: 'Kapatıldı',
-  rejected: 'Reddedildi',
+const EVENT_STATUS_KEYS: Record<QualityEventStatus, QualityTranslationKey> = {
+  open: 'quality.eventStatus.open',
+  under_review: 'quality.eventStatus.under_review',
+  investigation: 'quality.eventStatus.investigation',
+  action_required: 'quality.eventStatus.action_required',
+  verification: 'quality.eventStatus.verification',
+  closed: 'quality.eventStatus.closed',
+  rejected: 'quality.eventStatus.rejected',
 };
 
-const SEVERITY_LABELS: Record<QualitySeverity, string> = {
-  low: 'Düşük',
-  medium: 'Orta',
-  high: 'Yüksek',
-  critical: 'Kritik',
+const SEVERITY_KEYS: Record<QualitySeverity, QualityTranslationKey> = {
+  low: 'quality.severity.low',
+  medium: 'quality.severity.medium',
+  high: 'quality.severity.high',
+  critical: 'quality.severity.critical',
 };
 
-const CAPA_STATUS_LABELS: Record<string, string> = {
-  planned: 'Planlandı',
-  in_progress: 'Devam Ediyor',
-  completed: 'Tamamlandı',
-  verified: 'Doğrulandı',
-  ineffective: 'Etkin Değil',
-  cancelled: 'İptal',
+const RCA_METHOD_KEYS: Record<QualityRootCauseMethod, QualityTranslationKey> = {
+  '5_why': 'quality.rcaMethod.5_why',
+  fishbone: 'quality.rcaMethod.fishbone',
+  root_cause_classification: 'quality.rcaMethod.root_cause_classification',
+  free_form: 'quality.rcaMethod.free_form',
 };
 
-const CHANGE_STATUS_LABELS: Record<string, string> = {
-  draft: 'Taslak',
-  submitted: 'Gönderildi',
-  under_review: 'İncelemede',
-  approved: 'Onaylandı',
-  rejected: 'Reddedildi',
-  implementing: 'Uygulanıyor',
-  verification: 'Doğrulama',
-  closed: 'Kapatıldı',
-  cancelled: 'İptal',
+const RCA_STATUS_KEYS: Record<QualityRootCauseItem['status'], QualityTranslationKey> = {
+  in_progress: 'quality.rcaStatus.in_progress',
+  completed: 'quality.rcaStatus.completed',
 };
 
-const DOC_STATUS_LABELS: Record<string, string> = {
-  draft: 'Taslak',
-  under_review: 'İncelemede',
-  approved: 'Onaylandı',
-  effective: 'Yürürlükte',
-  obsolete: 'Geçersiz',
-  archived: 'Arşiv',
+const CAPA_ACTION_TYPE_KEYS: Record<QualityCapaActionType, QualityTranslationKey> = {
+  corrective: 'quality.capaActionType.corrective',
+  preventive: 'quality.capaActionType.preventive',
+  containment: 'quality.capaActionType.containment',
+  immediate_correction: 'quality.capaActionType.immediate_correction',
+};
+
+const CAPA_STATUS_KEYS: Record<string, QualityTranslationKey> = {
+  planned: 'quality.capaStatus.planned',
+  in_progress: 'quality.capaStatus.in_progress',
+  completed: 'quality.capaStatus.completed',
+  verified: 'quality.capaStatus.verified',
+  ineffective: 'quality.capaStatus.ineffective',
+  cancelled: 'quality.capaStatus.cancelled',
+};
+
+const CHANGE_TYPE_KEYS: Record<QualityChangeControlType, QualityTranslationKey> = {
+  sop_protocol: 'quality.changeType.sop_protocol',
+  equipment: 'quality.changeType.equipment',
+  method: 'quality.changeType.method',
+  material: 'quality.changeType.material',
+  software_system: 'quality.changeType.software_system',
+  process: 'quality.changeType.process',
+  storage_condition: 'quality.changeType.storage_condition',
+  other: 'quality.changeType.other',
+};
+
+const CHANGE_STATUS_KEYS: Record<string, QualityTranslationKey> = {
+  draft: 'quality.changeStatus.draft',
+  submitted: 'quality.changeStatus.submitted',
+  under_review: 'quality.changeStatus.under_review',
+  approved: 'quality.changeStatus.approved',
+  rejected: 'quality.changeStatus.rejected',
+  implementing: 'quality.changeStatus.implementing',
+  verification: 'quality.changeStatus.verification',
+  closed: 'quality.changeStatus.closed',
+  cancelled: 'quality.changeStatus.cancelled',
+};
+
+const AUDIT_STATUS_KEYS: Record<QualityInternalAuditStatus, QualityTranslationKey> = {
+  planned: 'quality.auditStatus.planned',
+  in_progress: 'quality.auditStatus.in_progress',
+  completed: 'quality.auditStatus.completed',
+  archived: 'quality.auditStatus.archived',
+};
+
+const AUDIT_FINDING_SEVERITY_KEYS: Record<QualityAuditFindingSeverity, QualityTranslationKey> = {
+  observation: 'quality.findingSeverity.observation',
+  minor: 'quality.findingSeverity.minor',
+  major: 'quality.findingSeverity.major',
+  critical: 'quality.findingSeverity.critical',
+};
+
+const DOC_TYPE_KEYS: Record<ControlledDocumentType, QualityTranslationKey> = {
+  sop: 'quality.docType.sop',
+  work_instruction: 'quality.docType.work_instruction',
+  form: 'quality.docType.form',
+  policy: 'quality.docType.policy',
+  guideline: 'quality.docType.guideline',
+  template: 'quality.docType.template',
+  other: 'quality.docType.other',
+};
+
+const DOC_STATUS_KEYS: Record<string, QualityTranslationKey> = {
+  draft: 'quality.docStatus.draft',
+  under_review: 'quality.docStatus.under_review',
+  approved: 'quality.docStatus.approved',
+  effective: 'quality.docStatus.effective',
+  obsolete: 'quality.docStatus.obsolete',
+  archived: 'quality.docStatus.archived',
 };
 
 export function QualitySection({
@@ -135,8 +197,17 @@ export function QualitySection({
   userRole,
   projects,
 }: QualitySectionProps): React.JSX.Element {
+  const { t } = useI18n();
   const canWrite = WRITE_ROLES.has(userRole);
   const canApprove = APPROVER_ROLES.has(userRole);
+
+  const resolveLabel = useCallback(
+    (map: Record<string, QualityTranslationKey>, value: string): string => {
+      const key = map[value];
+      return key ? t(key) : value;
+    },
+    [t]
+  );
 
   const [subTab, setSubTab] = useState<QualitySubTab>('dashboard');
   const [error, setError] = useState<string | null>(null);
@@ -216,7 +287,7 @@ export function QualitySection({
   const [newAuditForm, setNewAuditForm] = useState({
     auditCode: '',
     title: '',
-    auditType: 'İç Denetim',
+    auditType: '',
     scope: '',
     plannedDate: '',
   });
@@ -233,6 +304,13 @@ export function QualitySection({
   const [documents, setDocuments] = useState<ControlledDocumentItem[]>([]);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [docVersions, setDocVersions] = useState<ControlledDocumentVersionItem[]>([]);
+  const [esignDocTarget, setEsignDocTarget] = useState<{
+    docId: string;
+    versionId: string;
+    versionNumber: number;
+    label: string;
+    forApprove: boolean;
+  } | null>(null);
   const [showNewDocForm, setShowNewDocForm] = useState(false);
   const [newDocForm, setNewDocForm] = useState({
     documentCode: '',
@@ -260,11 +338,11 @@ export function QualitySection({
       setNotifications(notifRes.notifications);
       setSuggestions(sugRes.suggestions);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kalite panosu yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadDashboard'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadEvents = useCallback(async () => {
     setLoading(true);
@@ -278,20 +356,20 @@ export function QualitySection({
       });
       setEvents(res.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kalite olayları yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadEvents'));
     } finally {
       setLoading(false);
     }
-  }, [eventSearch, eventStatusFilter, eventTypeFilter]);
+  }, [eventSearch, eventStatusFilter, eventTypeFilter, t]);
 
   const loadEventDetail = useCallback(async (eventId: string) => {
     try {
       const detail = await fetchQualityEventDetailApi(eventId);
       setSelectedEventDetail(detail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Olay detayı alınamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadEventDetail'));
     }
-  }, []);
+  }, [t]);
 
   const loadCapas = useCallback(async () => {
     setLoading(true);
@@ -300,11 +378,11 @@ export function QualitySection({
       const res = await fetchQualityCapasApi({ overdueOnly });
       setCapas(res.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'CAPA listesi yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadCapas'));
     } finally {
       setLoading(false);
     }
-  }, [overdueOnly]);
+  }, [overdueOnly, t]);
 
   const loadChangeControls = useCallback(async () => {
     setLoading(true);
@@ -313,11 +391,11 @@ export function QualitySection({
       const res = await fetchChangeControlsApi();
       setChangeControls(res.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Değişiklik kontrolleri yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadChangeControls'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadAudits = useCallback(async () => {
     setLoading(true);
@@ -326,20 +404,20 @@ export function QualitySection({
       const res = await fetchInternalAuditsApi();
       setAudits(res.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'İç denetimler yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadAudits'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadAuditFindings = useCallback(async (auditId: string) => {
     try {
       const res = await fetchAuditFindingsApi(auditId);
       setAuditFindings(res.findings);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Denetim bulguları yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadAuditFindings'));
     }
-  }, []);
+  }, [t]);
 
   const loadDocuments = useCallback(async () => {
     setLoading(true);
@@ -348,20 +426,20 @@ export function QualitySection({
       const res = await fetchControlledDocumentsApi();
       setDocuments(res.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kontrollü dokümanlar yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadDocuments'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [t]);
 
   const loadDocVersions = useCallback(async (docId: string) => {
     try {
       const res = await fetchControlledDocumentVersionsApi(docId);
       setDocVersions(res.versions);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Doküman versiyonları yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.loadDocVersions'));
     }
-  }, []);
+  }, [t]);
 
   useEffect(() => {
     setSelectedEventDetail(null);
@@ -382,11 +460,13 @@ export function QualitySection({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `kalite-olaylari-${new Date().toISOString().slice(0, 10)}.csv`;
+      a.download = t('quality.export.csvFilename', {
+        date: new Date().toISOString().slice(0, 10),
+      });
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'CSV indirilemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.exportCsv'));
     }
   }
 
@@ -406,10 +486,10 @@ export function QualitySection({
         sourceRecordId: s.sourceRecordId,
         sourceEventKey: s.sourceEventKey,
       });
-      setNotice(`Öneriden kalite olayı oluşturuldu (${code}).`);
+      setNotice(t('quality.notice.eventCreatedFromSuggestion', { code }));
       await loadDashboardData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Öneriden olay oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.createEventFromSuggestion'));
     }
   }
 
@@ -439,10 +519,10 @@ export function QualitySection({
         priority: 'medium',
         impactArea: '',
       });
-      setNotice('Kalite olayı kaydedildi.');
+      setNotice(t('quality.notice.eventCreated'));
       await loadEvents();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kalite olayı oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.createEvent'));
     }
   }
 
@@ -455,9 +535,13 @@ export function QualitySection({
       });
       setEventTransitionNotes('');
       await Promise.all([loadEventDetail(eventId), loadEvents()]);
-      setNotice(`Olay durumu "${EVENT_STATUS_LABELS[toStatus]}" olarak güncellendi.`);
+      setNotice(
+        t('quality.notice.eventStatusUpdated', {
+          status: t(EVENT_STATUS_KEYS[toStatus]),
+        })
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Durum geçişi başarısız.');
+      setError(err instanceof Error ? err.message : t('quality.error.eventTransition'));
     }
   }
 
@@ -474,9 +558,9 @@ export function QualitySection({
       });
       setRiskForm({ likelihood: 3, impact: 3, detectability: 3, rationale: '', mitigationRecommendation: '' });
       await loadEventDetail(eventId);
-      setNotice('FMEA risk değerlendirmesi kaydedildi.');
+      setNotice(t('quality.notice.riskAssessmentSaved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Risk değerlendirmesi kaydedilemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.riskAssessmentSave'));
     }
   }
 
@@ -501,9 +585,9 @@ export function QualitySection({
         completeImmediately: false,
       });
       await loadEventDetail(eventId);
-      setNotice('Kök neden analizi kaydedildi.');
+      setNotice(t('quality.notice.rcaSaved'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Kök neden analizi kaydedilemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.rcaSave'));
     }
   }
 
@@ -519,9 +603,9 @@ export function QualitySection({
       });
       setCapaForm({ capaCode: '', actionType: 'corrective', description: '', targetDueDate: '' });
       await loadEventDetail(eventId);
-      setNotice('CAPA aksiyonu oluşturuldu.');
+      setNotice(t('quality.notice.capaCreated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'CAPA oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.capaCreate'));
     }
   }
 
@@ -534,11 +618,13 @@ export function QualitySection({
         effectivenessEvaluation?: string;
       } = { toStatus };
       if (toStatus === 'completed') {
-        payload.completionEvidence = 'Uygulama tamamlandı ve kayıt altına alındı.';
+        payload.completionEvidence = t('quality.capa.defaultCompletionEvidence');
       }
       if (toStatus === 'verified' || toStatus === 'ineffective') {
         payload.effectivenessEvaluation =
-          toStatus === 'verified' ? 'Etkinlik doğrulaması başarılı.' : 'Etkinlik yetersiz bulundu.';
+          toStatus === 'verified'
+            ? t('quality.capa.defaultEffectivenessVerified')
+            : t('quality.capa.defaultEffectivenessIneffective');
       }
       await transitionQualityCapaApi(capaId, payload);
       if (selectedEventDetail) {
@@ -547,9 +633,13 @@ export function QualitySection({
       if (subTab === 'capas') {
         await loadCapas();
       }
-      setNotice(`CAPA durumu "${CAPA_STATUS_LABELS[toStatus] ?? toStatus}" olarak güncellendi.`);
+      setNotice(
+        t('quality.notice.capaStatusUpdated', {
+          status: resolveLabel(CAPA_STATUS_KEYS, toStatus),
+        })
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'CAPA durumu güncellenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.capaTransition'));
     }
   }
 
@@ -579,9 +669,9 @@ export function QualitySection({
         projectId: '',
       });
       await loadChangeControls();
-      setNotice('Değişiklik kontrolü kaydı oluşturuldu.');
+      setNotice(t('quality.notice.changeControlCreated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Değişiklik kontrolü oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.changeControlCreate'));
     }
   }
 
@@ -590,12 +680,17 @@ export function QualitySection({
     try {
       await transitionChangeControlApi(id, {
         toStatus,
-        verificationResult: toStatus === 'verification' ? 'Değişiklik doğrulandı.' : undefined,
+        verificationResult:
+          toStatus === 'verification' ? t('quality.changes.defaultVerificationResult') : undefined,
       });
       await loadChangeControls();
-      setNotice(`Değişiklik durumu "${CHANGE_STATUS_LABELS[toStatus] ?? toStatus}" olarak güncellendi.`);
+      setNotice(
+        t('quality.notice.changeStatusUpdated', {
+          status: resolveLabel(CHANGE_STATUS_KEYS, toStatus),
+        })
+      );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Değişiklik geçişi başarısız.');
+      setError(err instanceof Error ? err.message : t('quality.error.changeTransition'));
     }
   }
 
@@ -606,16 +701,16 @@ export function QualitySection({
       await createInternalAuditApi({
         auditCode: newAuditForm.auditCode,
         title: newAuditForm.title,
-        auditType: newAuditForm.auditType,
+        auditType: newAuditForm.auditType || t('quality.audits.defaultAuditType'),
         scope: newAuditForm.scope,
         plannedDate: newAuditForm.plannedDate,
       });
       setShowNewAuditForm(false);
-      setNewAuditForm({ auditCode: '', title: '', auditType: 'İç Denetim', scope: '', plannedDate: '' });
+      setNewAuditForm({ auditCode: '', title: '', auditType: '', scope: '', plannedDate: '' });
       await loadAudits();
-      setNotice('İç denetim planlandı.');
+      setNotice(t('quality.notice.auditCreated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'İç denetim oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.auditCreate'));
     }
   }
 
@@ -633,9 +728,9 @@ export function QualitySection({
         convertToQualityEvent: false,
       });
       await Promise.all([loadAuditFindings(auditId), loadAudits()]);
-      setNotice('Denetim bulgusu eklendi.');
+      setNotice(t('quality.notice.findingAdded'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Denetim bulgusu eklenemedi.');
+      setError(err instanceof Error ? err.message : t('quality.error.findingAdd'));
     }
   }
 
@@ -653,9 +748,9 @@ export function QualitySection({
       setShowNewDocForm(false);
       setNewDocForm({ documentCode: '', title: '', documentType: 'sop', contentSummary: '', reviewDueDate: '' });
       await loadDocuments();
-      setNotice('Kontrollü doküman oluşturuldu.');
+      setNotice(t('quality.notice.documentCreated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Doküman oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.documentCreate'));
     }
   }
 
@@ -670,9 +765,9 @@ export function QualitySection({
       });
       setNewDocVerForm({ contentSummary: '', changeDescription: '', reviewDueDate: '' });
       await Promise.all([loadDocVersions(docId), loadDocuments()]);
-      setNotice('Yeni doküman versiyonu oluşturuldu.');
+      setNotice(t('quality.notice.docVersionCreated'));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Yeni versiyon oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('quality.error.docVersionCreate'));
     }
   }
 
@@ -680,34 +775,34 @@ export function QualitySection({
     <section className="panel-card">
       <div className="panel-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
         <div>
-          <h2 style={{ margin: 0 }}>Kalite Yönetimi (QMS)</h2>
+          <h2 style={{ margin: 0 }}>{t('quality.title')}</h2>
           <p className="section-desc">
-            Sapmalar, uygunsuzluklar, FMEA risk analizi, kök neden, CAPA, değişiklik kontrolü, iç denetim ve kontrollü dokümanlar
+            {t('quality.subtitle')}
           </p>
         </div>
         <button type="button" className="btn-secondary" onClick={() => void handleExportCsv()}>
-          Kalite Olayları CSV İndir
+          {t('quality.actions.exportCsv')}
         </button>
       </div>
 
       <div className="ui-tab-strip">
         {(
           [
-            ['dashboard', 'Kalite Panosu'],
-            ['events', 'Kalite Olayları'],
-            ['capas', 'CAPA Takibi'],
-            ['changes', 'Değişiklik Kontrolü'],
-            ['audits', 'İç Denetimler'],
-            ['documents', 'Kontrollü Dokümanlar'],
-          ] as Array<[QualitySubTab, string]>
-        ).map(([key, label]) => (
+            ['dashboard', 'quality.tabs.dashboard'],
+            ['events', 'quality.tabs.events'],
+            ['capas', 'quality.tabs.capas'],
+            ['changes', 'quality.tabs.changes'],
+            ['audits', 'quality.tabs.audits'],
+            ['documents', 'quality.tabs.documents'],
+          ] as Array<[QualitySubTab, QualityTranslationKey]>
+        ).map(([key, labelKey]) => (
           <button
             key={key}
             type="button"
             className={`ui-tab-pill ${subTab === key ? 'active' : ''}`}
             onClick={() => setSubTab(key)}
           >
-            {label}
+            {t(labelKey)}
           </button>
         ))}
       </div>
@@ -722,51 +817,55 @@ export function QualitySection({
           {notice}
         </div>
       )}
-      {loading && <p>Yükleniyor...</p>}
+      {loading && <p>{t('quality.loading')}</p>}
 
       {subTab === 'dashboard' && dashboard && (
         <div style={{ display: 'grid', gap: '1.25rem' }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
             <div className="metric-card">
-              <div className="metric-label">Açık Kalite Olayları</div>
+              <div className="metric-label">{t('quality.dashboard.openEvents')}</div>
               <div className="metric-value">{dashboard.openEventsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Yüksek / Kritik Riskli</div>
+              <div className="metric-label">{t('quality.dashboard.highRiskEvents')}</div>
               <div className="metric-value">{dashboard.highRiskEventsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Gecikmiş CAPA</div>
+              <div className="metric-label">{t('quality.dashboard.overdueCapa')}</div>
               <div className="metric-value">{dashboard.overdueCapaCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Bekleyen Değişiklikler</div>
+              <div className="metric-label">{t('quality.dashboard.pendingChanges')}</div>
               <div className="metric-value">{dashboard.pendingChangeControlsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Yaklaşan Doküman Gözden Geçirme</div>
+              <div className="metric-label">{t('quality.dashboard.upcomingDocReviews')}</div>
               <div className="metric-value">{dashboard.upcomingDocumentReviewsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Açık İç Denetim</div>
+              <div className="metric-label">{t('quality.dashboard.openAudits')}</div>
               <div className="metric-value">{dashboard.openAuditsCount}</div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">CAPA Tamamlanma Oranı</div>
-              <div className="metric-value">%{dashboard.capaCompletionRatePercent}</div>
+              <div className="metric-label">{t('quality.dashboard.capaCompletionRate')}</div>
+              <div className="metric-value">
+                {t('quality.dashboard.percentValue', { value: dashboard.capaCompletionRatePercent })}
+              </div>
             </div>
             <div className="metric-card">
-              <div className="metric-label">Ort. Kapanış Süresi</div>
+              <div className="metric-label">{t('quality.dashboard.avgClosureTime')}</div>
               <div className="metric-value">
-                {dashboard.averageClosureDays !== null ? `${dashboard.averageClosureDays} gün` : '—'}
+                {dashboard.averageClosureDays !== null
+                  ? t('quality.dashboard.closureDays', { days: dashboard.averageClosureDays })
+                  : '—'}
               </div>
             </div>
           </div>
 
           <div>
-            <h3>Modüller Arası Kalite Önerileri ({suggestions.length})</h3>
+            <h3>{t('quality.dashboard.suggestionsTitle', { count: suggestions.length })}</h3>
             {suggestions.length === 0 ? (
-              <p className="muted-text">Şu anda otomatik kalite olayı önerisi bulunmuyor.</p>
+              <p className="muted-text">{t('quality.dashboard.noSuggestions')}</p>
             ) : (
               <div style={{ display: 'grid', gap: '0.6rem' }}>
                 {suggestions.map((s) => (
@@ -774,7 +873,7 @@ export function QualitySection({
                     <div>
                       <strong>{s.title}</strong>{' '}
                       <span className="small-text muted-text">
-                        [{s.sourceModule} · {SEVERITY_LABELS[s.suggestedSeverity]}]
+                        [{s.sourceModule} · {t(SEVERITY_KEYS[s.suggestedSeverity])}]
                       </span>
                       <div className="small-text muted-text">{s.description}</div>
                     </div>
@@ -784,7 +883,7 @@ export function QualitySection({
                         className="btn-primary"
                         onClick={() => void handleCreateEventFromSuggestion(s)}
                       >
-                        Kalite Olayına Dönüştür
+                        {t('quality.dashboard.convertSuggestion')}
                       </button>
                     )}
                   </div>
@@ -794,9 +893,13 @@ export function QualitySection({
           </div>
 
           <div>
-            <h3>Kalite Bildirimleri ({notifications.filter((n) => !n.isRead).length} okunmamış)</h3>
+            <h3>
+              {t('quality.dashboard.notificationsTitle', {
+                count: notifications.filter((n) => !n.isRead).length,
+              })}
+            </h3>
             {notifications.length === 0 ? (
-              <p className="muted-text">Bildirim bulunmuyor.</p>
+              <p className="muted-text">{t('quality.dashboard.noNotifications')}</p>
             ) : (
               <div style={{ display: 'grid', gap: '0.5rem' }}>
                 {notifications.map((n) => (
@@ -817,7 +920,7 @@ export function QualitySection({
                           await loadDashboardData();
                         }}
                       >
-                        Okundu İşaretle
+                        {t('quality.dashboard.markAsRead')}
                       </button>
                     )}
                   </div>
@@ -833,28 +936,28 @@ export function QualitySection({
           <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
             <input
               type="text"
-              placeholder="Kod veya başlık ara..."
+              placeholder={t('quality.events.searchPlaceholder')}
               value={eventSearch}
               onChange={(e) => setEventSearch(e.target.value)}
             />
             <select value={eventTypeFilter} onChange={(e) => setEventTypeFilter(e.target.value)}>
-              <option value="">Tüm Olay Türleri</option>
-              {Object.entries(EVENT_TYPE_LABELS).map(([k, v]) => (
+              <option value="">{t('quality.events.allTypes')}</option>
+              {Object.entries(EVENT_TYPE_KEYS).map(([k, key]) => (
                 <option key={k} value={k}>
-                  {v}
+                  {t(key)}
                 </option>
               ))}
             </select>
             <select value={eventStatusFilter} onChange={(e) => setEventStatusFilter(e.target.value)}>
-              <option value="">Tüm Durumlar</option>
-              {Object.entries(EVENT_STATUS_LABELS).map(([k, v]) => (
+              <option value="">{t('quality.events.allStatuses')}</option>
+              {Object.entries(EVENT_STATUS_KEYS).map(([k, key]) => (
                 <option key={k} value={k}>
-                  {v}
+                  {t(key)}
                 </option>
               ))}
             </select>
             <button type="button" className="btn-secondary" onClick={() => void loadEvents()}>
-              Filtrele
+              {t('quality.events.filter')}
             </button>
             {canWrite && (
               <button
@@ -862,7 +965,7 @@ export function QualitySection({
                 className="btn-primary"
                 onClick={() => setShowNewEventForm((prev) => !prev)}
               >
-                {showNewEventForm ? 'Formu Kapat' : '+ Yeni Kalite Olayı'}
+                {showNewEventForm ? t('quality.common.closeForm') : t('quality.events.newEvent')}
               </button>
             )}
           </div>
@@ -871,13 +974,13 @@ export function QualitySection({
             <form onSubmit={(e) => void handleCreateEvent(e)} className="form-grid ui-subcard">
               <input
                 required
-                placeholder="Olay Kodu (örn. QE-2026-001)"
+                placeholder={t('quality.events.form.codePlaceholder')}
                 value={newEventForm.eventCode}
                 onChange={(e) => setNewEventForm({ ...newEventForm, eventCode: e.target.value })}
               />
               <input
                 required
-                placeholder="Başlık"
+                placeholder={t('quality.common.titlePlaceholder')}
                 value={newEventForm.title}
                 onChange={(e) => setNewEventForm({ ...newEventForm, title: e.target.value })}
               />
@@ -885,9 +988,9 @@ export function QualitySection({
                 value={newEventForm.eventType}
                 onChange={(e) => setNewEventForm({ ...newEventForm, eventType: e.target.value as QualityEventType })}
               >
-                {Object.entries(EVENT_TYPE_LABELS).map(([k, v]) => (
+                {Object.entries(EVENT_TYPE_KEYS).map(([k, key]) => (
                   <option key={k} value={k}>
-                    {v}
+                    {t(key)}
                   </option>
                 ))}
               </select>
@@ -895,9 +998,9 @@ export function QualitySection({
                 value={newEventForm.severity}
                 onChange={(e) => setNewEventForm({ ...newEventForm, severity: e.target.value as QualitySeverity })}
               >
-                {Object.entries(SEVERITY_LABELS).map(([k, v]) => (
+                {Object.entries(SEVERITY_KEYS).map(([k, key]) => (
                   <option key={k} value={k}>
-                    Şiddet: {v}
+                    {t('quality.events.form.severityOption', { label: t(key) })}
                   </option>
                 ))}
               </select>
@@ -905,7 +1008,7 @@ export function QualitySection({
                 value={newEventForm.projectId}
                 onChange={(e) => setNewEventForm({ ...newEventForm, projectId: e.target.value })}
               >
-                <option value="">İlişkili Proje (Opsiyonel)</option>
+                <option value="">{t('quality.events.form.projectOptional')}</option>
                 {projects.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.code} - {p.title}
@@ -913,18 +1016,18 @@ export function QualitySection({
                 ))}
               </select>
               <input
-                placeholder="Etki Alanı (örn. Doku Kültürü)"
+                placeholder={t('quality.events.form.impactAreaPlaceholder')}
                 value={newEventForm.impactArea}
                 onChange={(e) => setNewEventForm({ ...newEventForm, impactArea: e.target.value })}
               />
               <textarea
                 required
-                placeholder="Olay açıklaması..."
+                placeholder={t('quality.events.form.descriptionPlaceholder')}
                 value={newEventForm.description}
                 onChange={(e) => setNewEventForm({ ...newEventForm, description: e.target.value })}
               />
               <button type="submit" className="btn-primary">
-                Kalite Olayı Oluştur
+                {t('quality.events.form.submit')}
               </button>
             </form>
           )}
@@ -932,13 +1035,13 @@ export function QualitySection({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Kod</th>
-                <th>Başlık</th>
-                <th>Tür</th>
-                <th>Şiddet</th>
-                <th>Risk</th>
-                <th>Durum</th>
-                <th>İşlem</th>
+                <th>{t('quality.common.colCode')}</th>
+                <th>{t('quality.common.colTitle')}</th>
+                <th>{t('quality.common.colType')}</th>
+                <th>{t('quality.events.colSeverity')}</th>
+                <th>{t('quality.events.colRisk')}</th>
+                <th>{t('quality.common.colStatus')}</th>
+                <th>{t('quality.common.colAction')}</th>
               </tr>
             </thead>
             <tbody>
@@ -946,17 +1049,21 @@ export function QualitySection({
                 <tr key={ev.id}>
                   <td>{ev.eventCode}</td>
                   <td>{ev.title}</td>
-                  <td>{EVENT_TYPE_LABELS[ev.eventType]}</td>
-                  <td>{SEVERITY_LABELS[ev.severity]}</td>
-                  <td>{ev.latestRiskScore !== null ? `${ev.latestRiskScore} (${ev.latestRiskLevel})` : '—'}</td>
-                  <td>{EVENT_STATUS_LABELS[ev.status]}</td>
+                  <td>{t(EVENT_TYPE_KEYS[ev.eventType])}</td>
+                  <td>{t(SEVERITY_KEYS[ev.severity])}</td>
+                  <td>
+                    {ev.latestRiskScore !== null
+                      ? `${ev.latestRiskScore} (${ev.latestRiskLevel ? t(SEVERITY_KEYS[ev.latestRiskLevel]) : '—'})`
+                      : '—'}
+                  </td>
+                  <td>{t(EVENT_STATUS_KEYS[ev.status])}</td>
                   <td>
                     <button
                       type="button"
                       className="btn-secondary"
                       onClick={() => void loadEventDetail(ev.id)}
                     >
-                      Detay
+                      {t('quality.events.detail')}
                     </button>
                   </td>
                 </tr>
@@ -971,7 +1078,7 @@ export function QualitySection({
                   {selectedEventDetail.event.eventCode} — {selectedEventDetail.event.title}
                 </h3>
                 <button type="button" className="btn-secondary" onClick={() => setSelectedEventDetail(null)}>
-                  Kapat
+                  {t('quality.common.close')}
                 </button>
               </div>
               <p style={{ margin: 0 }}>{selectedEventDetail.event.description}</p>
@@ -979,7 +1086,7 @@ export function QualitySection({
               {canWrite && (
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
                   <input
-                    placeholder="Durum geçiş notu (opsiyonel)"
+                    placeholder={t('quality.events.transitionNotesPlaceholder')}
                     value={eventTransitionNotes}
                     onChange={(e) => setEventTransitionNotes(e.target.value)}
                   />
@@ -992,7 +1099,7 @@ export function QualitySection({
                         disabled={selectedEventDetail.event.status === st}
                         onClick={() => void handleEventTransition(selectedEventDetail.event.id, st)}
                       >
-                        {EVENT_STATUS_LABELS[st]}
+                        {t(EVENT_STATUS_KEYS[st])}
                       </button>
                     )
                   )}
@@ -1000,14 +1107,14 @@ export function QualitySection({
               )}
 
               <div>
-                <h4>FMEA Risk Değerlendirmeleri ({selectedEventDetail.riskAssessments.length})</h4>
+                <h4>{t('quality.fmea.title', { count: selectedEventDetail.riskAssessments.length })}</h4>
                 {canWrite && (
                   <form
                     onSubmit={(e) => void handleAddRiskAssessment(e, selectedEventDetail.event.id)}
                     style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}
                   >
                     <label>
-                      Olasılık (1-5):
+                      {t('quality.fmea.likelihoodLabel')}
                       <input
                         type="number"
                         min={1}
@@ -1017,7 +1124,7 @@ export function QualitySection({
                       />
                     </label>
                     <label>
-                      Etki (1-5):
+                      {t('quality.fmea.impactLabel')}
                       <input
                         type="number"
                         min={1}
@@ -1027,7 +1134,7 @@ export function QualitySection({
                       />
                     </label>
                     <label>
-                      Tespit Edilebilirlik (1-5):
+                      {t('quality.fmea.detectabilityLabel')}
                       <input
                         type="number"
                         min={1}
@@ -1037,24 +1144,24 @@ export function QualitySection({
                       />
                     </label>
                     <input
-                      placeholder="Gerekçe"
+                      placeholder={t('quality.fmea.rationalePlaceholder')}
                       value={riskForm.rationale}
                       onChange={(e) => setRiskForm({ ...riskForm, rationale: e.target.value })}
                     />
                     <button type="submit" className="btn-primary">
-                      Risk Ekle
+                      {t('quality.fmea.addRisk')}
                     </button>
                   </form>
                 )}
                 {selectedEventDetail.riskAssessments.map((r) => (
                   <div key={r.id} style={{ fontSize: '0.9rem', padding: '0.35rem 0' }}>
-                    O:{r.likelihood} × E:{r.impact} × T:{r.detectability} = <strong>{r.riskScore}</strong> ({r.riskLevel}) — {r.assessedByName}
+                    {t('quality.fmea.abbrLikelihood')}:{r.likelihood} × {t('quality.fmea.abbrImpact')}:{r.impact} × {t('quality.fmea.abbrDetectability')}:{r.detectability} = <strong>{r.riskScore}</strong> ({t(SEVERITY_KEYS[r.riskLevel])}) — {r.assessedByName}
                   </div>
                 ))}
               </div>
 
               <div>
-                <h4>Kök Neden Analizleri ({selectedEventDetail.rootCauses.length})</h4>
+                <h4>{t('quality.rca.title', { count: selectedEventDetail.rootCauses.length })}</h4>
                 {canWrite && (
                   <form
                     onSubmit={(e) => void handleAddRca(e, selectedEventDetail.event.id)}
@@ -1064,19 +1171,20 @@ export function QualitySection({
                       value={rcaForm.method}
                       onChange={(e) => setRcaForm({ ...rcaForm, method: e.target.value as QualityRootCauseMethod })}
                     >
-                      <option value="5_why">5-Why (5 Neden)</option>
-                      <option value="fishbone">Balık Kılçığı (Fishbone)</option>
-                      <option value="root_cause_classification">Kök Neden Sınıflandırma</option>
-                      <option value="free_form">Serbest Form</option>
+                      {Object.entries(RCA_METHOD_KEYS).map(([k, key]) => (
+                        <option key={k} value={k}>
+                          {t(key)}
+                        </option>
+                      ))}
                     </select>
                     <input
                       required
-                      placeholder="Araştırma sorusu"
+                      placeholder={t('quality.rca.questionPlaceholder')}
                       value={rcaForm.investigationQuestion}
                       onChange={(e) => setRcaForm({ ...rcaForm, investigationQuestion: e.target.value })}
                     />
                     <input
-                      placeholder="Belirlenen kök neden"
+                      placeholder={t('quality.rca.rootCausePlaceholder')}
                       value={rcaForm.rootCause}
                       onChange={(e) => setRcaForm({ ...rcaForm, rootCause: e.target.value })}
                     />
@@ -1086,22 +1194,22 @@ export function QualitySection({
                         checked={rcaForm.completeImmediately}
                         onChange={(e) => setRcaForm({ ...rcaForm, completeImmediately: e.target.checked })}
                       />
-                      Tamamlandı olarak kilitle (değiştirilemez)
+                      {t('quality.rca.lockCompleteLabel')}
                     </label>
                     <button type="submit" className="btn-primary">
-                      Kök Neden Ekle
+                      {t('quality.rca.addRca')}
                     </button>
                   </form>
                 )}
                 {selectedEventDetail.rootCauses.map((rc) => (
                   <div key={rc.id} style={{ fontSize: '0.9rem', padding: '0.35rem 0' }}>
-                    [{rc.method}] <strong>{rc.investigationQuestion}</strong> — Kök neden: {rc.rootCause ?? '—'} ({rc.status})
+                    [{t(RCA_METHOD_KEYS[rc.method])}] <strong>{rc.investigationQuestion}</strong> — {t('quality.rca.rootCausePrefix')} {rc.rootCause ?? '—'} ({t(RCA_STATUS_KEYS[rc.status])})
                   </div>
                 ))}
               </div>
 
               <div>
-                <h4>CAPA Aksiyonları ({selectedEventDetail.capas.length})</h4>
+                <h4>{t('quality.capa.title', { count: selectedEventDetail.capas.length })}</h4>
                 {canWrite && (
                   <form
                     onSubmit={(e) => void handleAddCapa(e, selectedEventDetail.event.id)}
@@ -1109,7 +1217,7 @@ export function QualitySection({
                   >
                     <input
                       required
-                      placeholder="CAPA Kodu"
+                      placeholder={t('quality.capa.codePlaceholder')}
                       value={capaForm.capaCode}
                       onChange={(e) => setCapaForm({ ...capaForm, capaCode: e.target.value })}
                     />
@@ -1117,14 +1225,15 @@ export function QualitySection({
                       value={capaForm.actionType}
                       onChange={(e) => setCapaForm({ ...capaForm, actionType: e.target.value as QualityCapaActionType })}
                     >
-                      <option value="corrective">Düzeltici (CA)</option>
-                      <option value="preventive">Önleyici (PA)</option>
-                      <option value="containment">Sınırlandırma</option>
-                      <option value="immediate_correction">Anlık Düzeltme</option>
+                      {Object.entries(CAPA_ACTION_TYPE_KEYS).map(([k, key]) => (
+                        <option key={k} value={k}>
+                          {t(key)}
+                        </option>
+                      ))}
                     </select>
                     <input
                       required
-                      placeholder="Aksiyon açıklaması"
+                      placeholder={t('quality.capa.descriptionPlaceholder')}
                       value={capaForm.description}
                       onChange={(e) => setCapaForm({ ...capaForm, description: e.target.value })}
                     />
@@ -1135,36 +1244,36 @@ export function QualitySection({
                       onChange={(e) => setCapaForm({ ...capaForm, targetDueDate: e.target.value })}
                     />
                     <button type="submit" className="btn-primary">
-                      CAPA Ekle
+                      {t('quality.capa.addCapa')}
                     </button>
                   </form>
                 )}
                 {selectedEventDetail.capas.map((c) => (
                   <div key={c.id} className="ui-feed-row ui-toolbar-row">
                     <div>
-                      <strong>{c.capaCode}</strong> ({c.actionType}) — {c.description} · Termin: {c.targetDueDate} ·{' '}
-                      <span>{CAPA_STATUS_LABELS[c.status] ?? c.status}</span>
-                      {c.isOverdue && <span className="text-danger eln-inline-badge">(GECİKMİŞ)</span>}
+                      <strong>{c.capaCode}</strong> ({t(CAPA_ACTION_TYPE_KEYS[c.actionType])}) — {c.description} · {t('quality.capa.dueLabel')} {c.targetDueDate} ·{' '}
+                      <span>{resolveLabel(CAPA_STATUS_KEYS, c.status)}</span>
+                      {c.isOverdue && <span className="text-danger eln-inline-badge">{t('quality.capa.overdueBadge')}</span>}
                     </div>
                     {canWrite && (
                       <div style={{ display: 'flex', gap: '0.35rem' }}>
                         {c.status === 'planned' && (
                           <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'in_progress')}>
-                            Başlat
+                            {t('quality.capa.actions.start')}
                           </button>
                         )}
                         {(c.status === 'planned' || c.status === 'in_progress') && (
                           <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'completed')}>
-                            Tamamla
+                            {t('quality.common.complete')}
                           </button>
                         )}
                         {c.status === 'completed' && canApprove && (
                           <>
                             <button type="button" className="btn-primary" onClick={() => void handleCapaTransition(c.id, 'verified')}>
-                              Doğrula
+                              {t('quality.common.verify')}
                             </button>
                             <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'ineffective')}>
-                              Etkin Değil
+                              {t('quality.capaStatus.ineffective')}
                             </button>
                           </>
                         )}
@@ -1186,18 +1295,18 @@ export function QualitySection({
               checked={overdueOnly}
               onChange={(e) => setOverdueOnly(e.target.checked)}
             />
-            Sadece gecikmiş CAPA aksiyonlarını göster
+            {t('quality.capa.overdueOnlyLabel')}
           </label>
           <table className="data-table">
             <thead>
               <tr>
-                <th>CAPA Kodu</th>
-                <th>İlişkili Olay</th>
-                <th>Tür</th>
-                <th>Açıklama</th>
-                <th>Termin</th>
-                <th>Durum</th>
-                <th>İşlem</th>
+                <th>{t('quality.capa.colCode')}</th>
+                <th>{t('quality.capa.colLinkedEvent')}</th>
+                <th>{t('quality.common.colType')}</th>
+                <th>{t('quality.capa.colDescription')}</th>
+                <th>{t('quality.capa.colDueDate')}</th>
+                <th>{t('quality.common.colStatus')}</th>
+                <th>{t('quality.common.colAction')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1205,21 +1314,21 @@ export function QualitySection({
                 <tr key={c.id}>
                   <td>{c.capaCode}</td>
                   <td>{c.qualityEventCode}</td>
-                  <td>{c.actionType}</td>
+                  <td>{t(CAPA_ACTION_TYPE_KEYS[c.actionType])}</td>
                   <td>{c.description}</td>
                   <td>
-                    {c.targetDueDate} {c.isOverdue ? '(GECİKMİŞ)' : ''}
+                    {c.targetDueDate} {c.isOverdue ? t('quality.capa.overdueBadge') : ''}
                   </td>
-                  <td>{CAPA_STATUS_LABELS[c.status] ?? c.status}</td>
+                  <td>{resolveLabel(CAPA_STATUS_KEYS, c.status)}</td>
                   <td>
                     {canWrite && c.status === 'in_progress' && (
                       <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'completed')}>
-                        Tamamla
+                        {t('quality.common.complete')}
                       </button>
                     )}
                     {canApprove && c.status === 'completed' && (
                       <button type="button" className="btn-primary" onClick={() => void handleCapaTransition(c.id, 'verified')}>
-                        Doğrula
+                        {t('quality.common.verify')}
                       </button>
                     )}
                   </td>
@@ -1235,7 +1344,7 @@ export function QualitySection({
           {canWrite && (
             <div>
               <button type="button" className="btn-primary" onClick={() => setShowNewChangeForm((p) => !p)}>
-                {showNewChangeForm ? 'Formu Kapat' : '+ Yeni Değişiklik Talebi'}
+                {showNewChangeForm ? t('quality.common.closeForm') : t('quality.changes.newRequest')}
               </button>
             </div>
           )}
@@ -1244,7 +1353,7 @@ export function QualitySection({
             <form onSubmit={(e) => void handleCreateChangeControl(e)} className="form-grid ui-subcard">
               <input
                 required
-                placeholder="Değişiklik Kodu (örn. CC-2026-001)"
+                placeholder={t('quality.changes.form.codePlaceholder')}
                 value={newChangeForm.changeCode}
                 onChange={(e) => setNewChangeForm({ ...newChangeForm, changeCode: e.target.value })}
               />
@@ -1252,41 +1361,38 @@ export function QualitySection({
                 value={newChangeForm.changeType}
                 onChange={(e) => setNewChangeForm({ ...newChangeForm, changeType: e.target.value as QualityChangeControlType })}
               >
-                <option value="sop_protocol">SOP / Protokol</option>
-                <option value="equipment">Cihaz</option>
-                <option value="method">Metot</option>
-                <option value="material">Materyal</option>
-                <option value="software_system">Yazılım / Sistem</option>
-                <option value="process">Süreç</option>
-                <option value="storage_condition">Depolama Koşulu</option>
-                <option value="other">Diğer</option>
+                {Object.entries(CHANGE_TYPE_KEYS).map(([k, key]) => (
+                  <option key={k} value={k}>
+                    {t(key)}
+                  </option>
+                ))}
               </select>
               <input
                 required
-                placeholder="Başlık"
+                placeholder={t('quality.common.titlePlaceholder')}
                 value={newChangeForm.title}
                 onChange={(e) => setNewChangeForm({ ...newChangeForm, title: e.target.value })}
               />
               <textarea
                 required
-                placeholder="Gerekçe"
+                placeholder={t('quality.changes.form.justificationPlaceholder')}
                 value={newChangeForm.justification}
                 onChange={(e) => setNewChangeForm({ ...newChangeForm, justification: e.target.value })}
               />
               <textarea
                 required
-                placeholder="Mevcut Durum"
+                placeholder={t('quality.changes.form.currentStatePlaceholder')}
                 value={newChangeForm.currentState}
                 onChange={(e) => setNewChangeForm({ ...newChangeForm, currentState: e.target.value })}
               />
               <textarea
                 required
-                placeholder="Önerilen Durum"
+                placeholder={t('quality.changes.form.proposedStatePlaceholder')}
                 value={newChangeForm.proposedState}
                 onChange={(e) => setNewChangeForm({ ...newChangeForm, proposedState: e.target.value })}
               />
               <button type="submit" className="btn-primary">
-                Değişiklik Talebi Oluştur
+                {t('quality.changes.form.submit')}
               </button>
             </form>
           )}
@@ -1294,11 +1400,11 @@ export function QualitySection({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Kod</th>
-                <th>Başlık</th>
-                <th>Tür</th>
-                <th>Durum</th>
-                <th>İşlemler</th>
+                <th>{t('quality.common.colCode')}</th>
+                <th>{t('quality.common.colTitle')}</th>
+                <th>{t('quality.common.colType')}</th>
+                <th>{t('quality.common.colStatus')}</th>
+                <th>{t('quality.common.colActions')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1306,37 +1412,37 @@ export function QualitySection({
                 <tr key={cc.id}>
                   <td>{cc.changeCode}</td>
                   <td>{cc.title}</td>
-                  <td>{cc.changeType}</td>
-                  <td>{CHANGE_STATUS_LABELS[cc.status] ?? cc.status}</td>
+                  <td>{t(CHANGE_TYPE_KEYS[cc.changeType])}</td>
+                  <td>{resolveLabel(CHANGE_STATUS_KEYS, cc.status)}</td>
                   <td style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
                     {canWrite && cc.status === 'draft' && (
                       <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'submitted')}>
-                        Gönder
+                        {t('quality.changes.actions.submit')}
                       </button>
                     )}
                     {canApprove && (cc.status === 'submitted' || cc.status === 'under_review') && (
                       <>
                         <button type="button" className="btn-primary" onClick={() => void handleChangeTransition(cc.id, 'approved')}>
-                          Onayla
+                          {t('quality.common.approve')}
                         </button>
                         <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'rejected')}>
-                          Reddet
+                          {t('quality.changes.actions.reject')}
                         </button>
                       </>
                     )}
                     {canWrite && cc.status === 'approved' && (
                       <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'implementing')}>
-                        Uygula
+                        {t('quality.changes.actions.implement')}
                       </button>
                     )}
                     {canWrite && cc.status === 'implementing' && (
                       <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'verification')}>
-                        Doğrula
+                        {t('quality.common.verify')}
                       </button>
                     )}
                     {canApprove && cc.status === 'verification' && (
                       <button type="button" className="btn-primary" onClick={() => void handleChangeTransition(cc.id, 'closed')}>
-                        Kapat
+                        {t('quality.common.close')}
                       </button>
                     )}
                   </td>
@@ -1352,7 +1458,7 @@ export function QualitySection({
           {canWrite && (
             <div>
               <button type="button" className="btn-primary" onClick={() => setShowNewAuditForm((p) => !p)}>
-                {showNewAuditForm ? 'Formu Kapat' : '+ Yeni İç Denetim Planla'}
+                {showNewAuditForm ? t('quality.common.closeForm') : t('quality.audits.newAudit')}
               </button>
             </div>
           )}
@@ -1361,19 +1467,19 @@ export function QualitySection({
             <form onSubmit={(e) => void handleCreateAudit(e)} className="form-grid ui-subcard">
               <input
                 required
-                placeholder="Denetim Kodu (örn. AUD-2026-01)"
+                placeholder={t('quality.audits.form.codePlaceholder')}
                 value={newAuditForm.auditCode}
                 onChange={(e) => setNewAuditForm({ ...newAuditForm, auditCode: e.target.value })}
               />
               <input
                 required
-                placeholder="Başlık"
+                placeholder={t('quality.common.titlePlaceholder')}
                 value={newAuditForm.title}
                 onChange={(e) => setNewAuditForm({ ...newAuditForm, title: e.target.value })}
               />
               <input
                 required
-                placeholder="Kapsam"
+                placeholder={t('quality.audits.form.scopePlaceholder')}
                 value={newAuditForm.scope}
                 onChange={(e) => setNewAuditForm({ ...newAuditForm, scope: e.target.value })}
               />
@@ -1384,7 +1490,7 @@ export function QualitySection({
                 onChange={(e) => setNewAuditForm({ ...newAuditForm, plannedDate: e.target.value })}
               />
               <button type="submit" className="btn-primary">
-                Denetim Oluştur
+                {t('quality.audits.form.submit')}
               </button>
             </form>
           )}
@@ -1392,12 +1498,12 @@ export function QualitySection({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Kod</th>
-                <th>Başlık</th>
-                <th>Planlanan Tarih</th>
-                <th>Bulgu Sayısı</th>
-                <th>Durum</th>
-                <th>İşlem</th>
+                <th>{t('quality.common.colCode')}</th>
+                <th>{t('quality.common.colTitle')}</th>
+                <th>{t('quality.audits.colPlannedDate')}</th>
+                <th>{t('quality.audits.colFindingCount')}</th>
+                <th>{t('quality.common.colStatus')}</th>
+                <th>{t('quality.common.colAction')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1407,7 +1513,7 @@ export function QualitySection({
                   <td>{a.title}</td>
                   <td>{a.plannedDate}</td>
                   <td>{a.findingCount}</td>
-                  <td>{a.status}</td>
+                  <td>{t(AUDIT_STATUS_KEYS[a.status])}</td>
                   <td style={{ display: 'flex', gap: '0.35rem' }}>
                     <button
                       type="button"
@@ -1417,7 +1523,7 @@ export function QualitySection({
                         void loadAuditFindings(a.id);
                       }}
                     >
-                      Bulgular
+                      {t('quality.audits.actions.findings')}
                     </button>
                     {canApprove && a.status !== 'completed' && a.status !== 'archived' && (
                       <button
@@ -1425,14 +1531,14 @@ export function QualitySection({
                         className="btn-primary"
                         onClick={async () => {
                           await completeInternalAuditApi(a.id, {
-                            auditResult: 'Koşullu Uygun',
-                            reportSummary: 'Denetim tamamlandı ve bulgular raporlandı.',
+                            auditResult: t('quality.audits.defaultAuditResult'),
+                            reportSummary: t('quality.audits.defaultReportSummary'),
                           });
                           await loadAudits();
-                          setNotice('İç denetim tamamlandı ve kilitlendi.');
+                          setNotice(t('quality.notice.auditCompleted'));
                         }}
                       >
-                        Tamamla
+                        {t('quality.common.complete')}
                       </button>
                     )}
                   </td>
@@ -1443,18 +1549,18 @@ export function QualitySection({
 
           {selectedAuditId && (
             <div className="ui-subcard ui-card-stack">
-              <h4 style={{ margin: 0 }}>Denetim Bulguları ({auditFindings.length})</h4>
+              <h4 style={{ margin: 0 }}>{t('quality.audits.findingsTitle', { count: auditFindings.length })}</h4>
               {canWrite && (
                 <form onSubmit={(e) => void handleAddFinding(e, selectedAuditId)} style={{ display: 'grid', gap: '0.45rem' }}>
                   <input
                     required
-                    placeholder="Bulgu Kodu (örn. FND-001)"
+                    placeholder={t('quality.audits.findingForm.codePlaceholder')}
                     value={newFindingForm.findingCode}
                     onChange={(e) => setNewFindingForm({ ...newFindingForm, findingCode: e.target.value })}
                   />
                   <input
                     required
-                    placeholder="Bulgu Başlığı"
+                    placeholder={t('quality.audits.findingForm.titlePlaceholder')}
                     value={newFindingForm.title}
                     onChange={(e) => setNewFindingForm({ ...newFindingForm, title: e.target.value })}
                   />
@@ -1462,14 +1568,15 @@ export function QualitySection({
                     value={newFindingForm.severity}
                     onChange={(e) => setNewFindingForm({ ...newFindingForm, severity: e.target.value as QualityAuditFindingSeverity })}
                   >
-                    <option value="observation">Gözlem</option>
-                    <option value="minor">Minör</option>
-                    <option value="major">Majör</option>
-                    <option value="critical">Kritik</option>
+                    {Object.entries(AUDIT_FINDING_SEVERITY_KEYS).map(([k, key]) => (
+                      <option key={k} value={k}>
+                        {t(key)}
+                      </option>
+                    ))}
                   </select>
                   <textarea
                     required
-                    placeholder="Bulgu açıklaması"
+                    placeholder={t('quality.audits.findingForm.descriptionPlaceholder')}
                     value={newFindingForm.description}
                     onChange={(e) => setNewFindingForm({ ...newFindingForm, description: e.target.value })}
                   />
@@ -1479,19 +1586,19 @@ export function QualitySection({
                       checked={newFindingForm.convertToQualityEvent}
                       onChange={(e) => setNewFindingForm({ ...newFindingForm, convertToQualityEvent: e.target.checked })}
                     />
-                    Otomatik olarak Kalite Olayı oluştur
+                    {t('quality.audits.findingForm.convertToEvent')}
                   </label>
                   <button type="submit" className="btn-primary">
-                    Bulgu Ekle
+                    {t('quality.audits.findingForm.submit')}
                   </button>
                 </form>
               )}
               {auditFindings.map((f) => (
                 <div key={f.id} className="ui-feed-row">
-                  <strong>{f.findingCode}</strong> [{f.severity}] — {f.title}
+                  <strong>{f.findingCode}</strong> [{t(AUDIT_FINDING_SEVERITY_KEYS[f.severity])}] — {f.title}
                   {f.linkedQualityEventCode && (
                     <span className="link-button-info eln-inline-badge">
-                      (Olay: {f.linkedQualityEventCode})
+                      {t('quality.audits.linkedEventBadge', { code: f.linkedQualityEventCode })}
                     </span>
                   )}
                   <div className="small-text muted-text">{f.description}</div>
@@ -1507,7 +1614,7 @@ export function QualitySection({
           {canWrite && (
             <div>
               <button type="button" className="btn-primary" onClick={() => setShowNewDocForm((p) => !p)}>
-                {showNewDocForm ? 'Formu Kapat' : '+ Yeni Kontrollü Doküman'}
+                {showNewDocForm ? t('quality.common.closeForm') : t('quality.documents.newDocument')}
               </button>
             </div>
           )}
@@ -1516,13 +1623,13 @@ export function QualitySection({
             <form onSubmit={(e) => void handleCreateDoc(e)} className="form-grid ui-subcard">
               <input
                 required
-                placeholder="Doküman Kodu (örn. SOP-LAB-001)"
+                placeholder={t('quality.documents.form.codePlaceholder')}
                 value={newDocForm.documentCode}
                 onChange={(e) => setNewDocForm({ ...newDocForm, documentCode: e.target.value })}
               />
               <input
                 required
-                placeholder="Doküman Başlığı"
+                placeholder={t('quality.documents.form.titlePlaceholder')}
                 value={newDocForm.title}
                 onChange={(e) => setNewDocForm({ ...newDocForm, title: e.target.value })}
               />
@@ -1530,28 +1637,26 @@ export function QualitySection({
                 value={newDocForm.documentType}
                 onChange={(e) => setNewDocForm({ ...newDocForm, documentType: e.target.value as ControlledDocumentType })}
               >
-                <option value="sop">SOP</option>
-                <option value="work_instruction">İş Talimatı</option>
-                <option value="form">Form</option>
-                <option value="policy">Politika</option>
-                <option value="guideline">Kılavuz</option>
-                <option value="template">Şablon</option>
-                <option value="other">Diğer</option>
+                {Object.entries(DOC_TYPE_KEYS).map(([k, key]) => (
+                  <option key={k} value={k}>
+                    {t(key)}
+                  </option>
+                ))}
               </select>
               <input
                 type="date"
-                placeholder="Gözden Geçirme Tarihi"
+                placeholder={t('quality.documents.form.reviewDueDatePlaceholder')}
                 value={newDocForm.reviewDueDate}
                 onChange={(e) => setNewDocForm({ ...newDocForm, reviewDueDate: e.target.value })}
               />
               <textarea
                 required
-                placeholder="İçerik özeti"
+                placeholder={t('quality.documents.form.contentSummaryPlaceholder')}
                 value={newDocForm.contentSummary}
                 onChange={(e) => setNewDocForm({ ...newDocForm, contentSummary: e.target.value })}
               />
               <button type="submit" className="btn-primary">
-                Doküman Oluştur
+                {t('quality.documents.form.submit')}
               </button>
             </form>
           )}
@@ -1559,12 +1664,12 @@ export function QualitySection({
           <table className="data-table">
             <thead>
               <tr>
-                <th>Kod</th>
-                <th>Başlık</th>
-                <th>Tür</th>
-                <th>Güncel Versiyon</th>
-                <th>Durum</th>
-                <th>İşlem</th>
+                <th>{t('quality.common.colCode')}</th>
+                <th>{t('quality.common.colTitle')}</th>
+                <th>{t('quality.common.colType')}</th>
+                <th>{t('quality.documents.colCurrentVersion')}</th>
+                <th>{t('quality.common.colStatus')}</th>
+                <th>{t('quality.common.colAction')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1572,9 +1677,9 @@ export function QualitySection({
                 <tr key={d.id}>
                   <td>{d.documentCode}</td>
                   <td>{d.title}</td>
-                  <td>{d.documentType}</td>
+                  <td>{t(DOC_TYPE_KEYS[d.documentType])}</td>
                   <td>v{d.currentVersionNumber}</td>
-                  <td>{DOC_STATUS_LABELS[d.status] ?? d.status}</td>
+                  <td>{resolveLabel(DOC_STATUS_KEYS, d.status)}</td>
                   <td>
                     <button
                       type="button"
@@ -1584,7 +1689,7 @@ export function QualitySection({
                         void loadDocVersions(d.id);
                       }}
                     >
-                      Versiyonlar
+                      {t('quality.documents.actions.versions')}
                     </button>
                   </td>
                 </tr>
@@ -1594,30 +1699,30 @@ export function QualitySection({
 
           {selectedDocId && (
             <div className="ui-subcard ui-card-stack">
-              <h4 style={{ margin: 0 }}>Doküman Versiyon Geçmişi</h4>
+              <h4 style={{ margin: 0 }}>{t('quality.documents.versionHistoryTitle')}</h4>
               {canWrite && (
                 <form onSubmit={(e) => void handleAddDocVersion(e, selectedDocId)} style={{ display: 'grid', gap: '0.45rem' }}>
                   <input
                     required
-                    placeholder="Değişiklik açıklaması"
+                    placeholder={t('quality.documents.versionForm.changeDescriptionPlaceholder')}
                     value={newDocVerForm.changeDescription}
                     onChange={(e) => setNewDocVerForm({ ...newDocVerForm, changeDescription: e.target.value })}
                   />
                   <textarea
                     required
-                    placeholder="Yeni versiyon içerik özeti"
+                    placeholder={t('quality.documents.versionForm.contentSummaryPlaceholder')}
                     value={newDocVerForm.contentSummary}
                     onChange={(e) => setNewDocVerForm({ ...newDocVerForm, contentSummary: e.target.value })}
                   />
                   <button type="submit" className="btn-primary">
-                    Yeni Versiyon Oluştur
+                    {t('quality.documents.versionForm.submit')}
                   </button>
                 </form>
               )}
               {docVersions.map((v) => (
                 <div key={v.id} className="ui-feed-row ui-toolbar-row">
                   <div>
-                    <strong>v{v.versionNumber}</strong> — {DOC_STATUS_LABELS[v.status] ?? v.status}
+                    <strong>v{v.versionNumber}</strong> — {resolveLabel(DOC_STATUS_KEYS, v.status)}
                     <div className="small-text muted-text">{v.contentSummary}</div>
                   </div>
                   <div style={{ display: 'flex', gap: '0.35rem' }}>
@@ -1630,7 +1735,7 @@ export function QualitySection({
                           await Promise.all([loadDocVersions(selectedDocId), loadDocuments()]);
                         }}
                       >
-                        İncelemeye Gönder
+                        {t('quality.documents.actions.submitForReview')}
                       </button>
                     )}
                     {canApprove && (v.status === 'draft' || v.status === 'under_review') && (
@@ -1638,13 +1743,45 @@ export function QualitySection({
                         type="button"
                         className="btn-primary"
                         onClick={async () => {
-                          await transitionControlledDocumentVersionApi(selectedDocId, v.versionNumber, { toStatus: 'approved' });
-                          await Promise.all([loadDocVersions(selectedDocId), loadDocuments()]);
+                          try {
+                            await transitionControlledDocumentVersionApi(selectedDocId, v.versionNumber, { toStatus: 'approved' });
+                            await Promise.all([loadDocVersions(selectedDocId), loadDocuments()]);
+                          } catch (err) {
+                            if (
+                              err instanceof ApiClientError &&
+                              (err.statusCode === 428 || err.code === 'ELECTRONIC_SIGNATURE_REQUIRED')
+                            ) {
+                              setEsignDocTarget({
+                                docId: selectedDocId,
+                                versionId: v.id,
+                                versionNumber: v.versionNumber,
+                                label: `${v.titleSnapshot} (v${v.versionNumber})`,
+                                forApprove: true,
+                              });
+                              return;
+                            }
+                            setError(err instanceof Error ? err.message : t('quality.error.documentApprove'));
+                          }
                         }}
                       >
-                        Onayla
+                        {t('quality.common.approve')}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() =>
+                        setEsignDocTarget({
+                          docId: selectedDocId,
+                          versionId: v.id,
+                          versionNumber: v.versionNumber,
+                          label: `${v.titleSnapshot} (v${v.versionNumber})`,
+                          forApprove: false,
+                        })
+                      }
+                    >
+                      {t('quality.documents.actions.esign')}
+                    </button>
                     {canApprove && v.status === 'approved' && (
                       <button
                         type="button"
@@ -1654,7 +1791,7 @@ export function QualitySection({
                           await Promise.all([loadDocVersions(selectedDocId), loadDocuments()]);
                         }}
                       >
-                        Yürürlüğe Al
+                        {t('quality.documents.actions.makeEffective')}
                       </button>
                     )}
                   </div>
@@ -1664,6 +1801,27 @@ export function QualitySection({
           )}
         </div>
       )}
+
+      <ElectronicSignatureModal
+        open={Boolean(esignDocTarget)}
+        onClose={() => setEsignDocTarget(null)}
+        entityType="controlled_document_version"
+        entityId={esignDocTarget?.versionId ?? ''}
+        entityLabel={esignDocTarget?.label ?? ''}
+        defaultMeaning="approved"
+        onSubmitInline={
+          esignDocTarget?.forApprove
+            ? async (sig) => {
+                await transitionControlledDocumentVersionApi(
+                  esignDocTarget.docId,
+                  esignDocTarget.versionNumber,
+                  { toStatus: 'approved', signature: sig }
+                );
+                await Promise.all([loadDocVersions(esignDocTarget.docId), loadDocuments()]);
+              }
+            : undefined
+        }
+      />
     </section>
   );
 }

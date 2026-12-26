@@ -1,33 +1,38 @@
 import React from 'react';
 import { PlantMaterialsSection } from '../components/PlantMaterialsSection.js';
+import { useI18n } from '../i18n/index.js';
 import type { ModuleLifecycleStatus } from '../types/api.js';
 import { registerFrontendModule } from './moduleRegistry.js';
 
 let plantMaterialsRegistered = false;
 
 function LifecycleBanner({ status }: { status: ModuleLifecycleStatus }) {
+  const { t } = useI18n();
   if (status === 'enabled') return null;
 
-  const messageByStatus: Record<Exclude<ModuleLifecycleStatus, 'enabled'>, { title: string; body: string }> = {
+  const messageByStatus: Record<
+    Exclude<ModuleLifecycleStatus, 'enabled'>,
+    { title: string; body: string }
+  > = {
     disabled_readonly: {
-      title: 'Modül Salt-Okunur Devre Dışı (disabled_readonly)',
-      body: 'Bitkisel Materyal modülü bu laboratuvar için devre dışı bırakılmıştır. Geçmiş kayıtlar ve izlenebilirlik verileri görüntülenebilir; yeni kayıt oluşturma ve düzenleme işlemleri engellenmiştir.',
+      title: t('modules.lifecycle.disabled_readonly.title'),
+      body: t('modules.plant_materials.disabledBody'),
     },
     deprecated_readonly: {
-      title: 'Modül Kullanımdan Kaldırıldı (deprecated_readonly)',
-      body: 'Bu modül yalnızca geçmiş verilerin okunması için açıktır; yeni işlem başlatılamaz.',
+      title: t('modules.lifecycle.deprecated_readonly.title'),
+      body: t('modules.lifecycle.deprecated_readonly.body'),
     },
     upgrade_required: {
-      title: 'Modül Güncellemesi Gerekli (upgrade_required)',
-      body: 'Modül sürüm yükseltmesi bekliyor. Güncelleme tamamlanana kadar yazma işlemleri engellenmiştir.',
+      title: t('modules.lifecycle.upgrade_required.title'),
+      body: t('modules.lifecycle.upgrade_required.body'),
     },
     incompatible_version: {
-      title: 'Uyumsuz Modül Sürümü (incompatible_version)',
-      body: 'Kurulu modül sürümü mevcut platform sürümüyle uyumsuz. Yazma işlemleri engellenmiştir.',
+      title: t('modules.lifecycle.incompatible_version.title'),
+      body: t('modules.lifecycle.incompatible_version.body'),
     },
     uninitialized: {
-      title: 'Modül Etkinleştirilmemiş (uninitialized)',
-      body: 'Bu modül henüz laboratuvarda etkinleştirilmemiştir.',
+      title: t('modules.lifecycle.uninitialized.title'),
+      body: t('modules.lifecycle.uninitialized.body'),
     },
   };
 
@@ -48,6 +53,8 @@ export function registerPlantMaterialsModule(): void {
     tabKey: 'plant_materials',
     moduleKey: 'plant_materials',
     displayName: 'Bitkisel Materyal',
+    displayNameKey: 'modules.plant_materials.name',
+    descriptionKey: 'modules.plant_materials.desc',
     icon: 'sprout',
     route: '#/plant-materials',
     requiredPermissions: [],

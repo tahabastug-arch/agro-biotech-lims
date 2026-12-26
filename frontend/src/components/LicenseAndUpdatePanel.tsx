@@ -4,6 +4,7 @@ import {
   getLegalNotices,
   getLicenseStatus,
 } from '../api/client.js';
+import { useI18n } from '../i18n/index.js';
 import type {
   DesktopOfflineUpdateReport,
   LegalNoticesPayload,
@@ -27,6 +28,7 @@ export function LicenseAndUpdatePanel({
   isPlatformAdmin,
   onNavigateToBackups,
 }: LicenseAndUpdatePanelProps): React.JSX.Element {
+  const { t } = useI18n();
   const [licenseInfo, setLicenseInfo] = useState<OpenSourceLicenseInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export function LicenseAndUpdatePanel({
       const info = await getLicenseStatus();
       setLicenseInfo(info);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Sürüm ve lisans bilgisi alınamadı.');
+      setError(err instanceof Error ? err.message : t('admin.license.error.loadInfo'));
     } finally {
       setLoading(false);
     }
@@ -76,7 +78,7 @@ export function LicenseAndUpdatePanel({
       setUpdateReport(report);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : 'Çevrimdışı güncelleme doğrulaması başarısız oldu.'
+        err instanceof Error ? err.message : t('admin.license.error.verifyUpdate')
       );
     } finally {
       setVerifyingUpdate(false);
@@ -90,10 +92,13 @@ export function LicenseAndUpdatePanel({
     try {
       const res = await createOpsBackupApi();
       setNotice(
-        `Güncelleme öncesi tam yedek başarıyla alındı (${res.backup.id.slice(0, 8)} · ${formatBytes(res.backup.sizeBytes)}).`
+        t('admin.license.notice.backupCreated', {
+          id: res.backup.id.slice(0, 8),
+          size: formatBytes(res.backup.sizeBytes),
+        })
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Güncelleme öncesi yedekleme başarısız oldu.');
+      setError(err instanceof Error ? err.message : t('admin.license.error.backupFailed'));
     } finally {
       setCreatingBackup(false);
     }
@@ -107,7 +112,7 @@ export function LicenseAndUpdatePanel({
       setLegalData(payload);
     } catch (err) {
       setLegalError(
-        err instanceof Error ? err.message : 'Açık kaynak lisansı ve üçüncü taraf bildirimleri yüklenemedi.'
+        err instanceof Error ? err.message : t('admin.license.error.loadLegal')
       );
     } finally {
       setLegalLoading(false);
@@ -128,13 +133,13 @@ export function LicenseAndUpdatePanel({
           filename: 'LICENSE',
           mimeType: 'text/plain;charset=utf-8',
           content: legalData.licenseText,
-          downloadLabel: 'LICENSE İndir',
+          downloadLabel: t('admin.license.downloadLicenseLabel'),
         }
       : {
           filename: 'THIRD_PARTY_NOTICES.txt',
           mimeType: 'text/plain;charset=utf-8',
           content: legalData.thirdPartyNoticesText,
-          downloadLabel: 'THIRD_PARTY_NOTICES.txt İndir',
+          downloadLabel: t('admin.license.downloadNoticesLabel'),
         }
     : null;
 
@@ -167,15 +172,12 @@ export function LicenseAndUpdatePanel({
         </div>
       )}
 
-      {/* 1. Sürüm ve Açık Kaynak Lisansı Özeti */}
+      {/* 1. Version & Open-Source License Summary */}
       <div className="card ui-card-stack" data-testid="open-source-license-card">
         <div className="ui-toolbar-row">
           <div>
-            <h3 className="ui-card-title">Sürüm, Güncelleme ve Açık Kaynak Lisansı</h3>
-            <p className="section-desc">
-              Agro-Biotech LIMS, yerel-öncelikli ve koşulsuz sınırsız bir açık kaynak laboratuvar
-              bilgi yönetim sistemidir.
-            </p>
+            <h3 className="ui-card-title">{t('admin.license.summaryTitle')}</h3>
+            <p className="section-desc">{t('admin.license.summaryDesc')}</p>
           </div>
           <div className="ui-action-row">
             <span data-testid="oss-license-badge" className="badge badge-success">
@@ -187,26 +189,28 @@ export function LicenseAndUpdatePanel({
               disabled={loading}
               onClick={() => void loadInfo()}
             >
-              Yenile
+              {t('admin.license.refreshBtn')}
             </button>
           </div>
         </div>
 
-        {loading && !licenseInfo && <p className="muted-text">Sürüm bilgisi yükleniyor...</p>}
+        {loading && !licenseInfo && (
+          <p className="muted-text">{t('admin.license.loadingVersion')}</p>
+        )}
 
         <div className="ui-metrics-grid">
           <div className="metric-card">
-            <div className="metric-label">Uygulama Sürümü</div>
+            <div className="metric-label">{t('admin.license.metric.appVersion')}</div>
             <div className="metric-value metric-value-sm mono-code" data-testid="app-version-value">
               {licenseInfo?.version ?? '—'}
             </div>
             <div className="small-text muted-text">
-              Sıfır R bağımlılığı · Yerel PostgreSQL / Docker
+              {t('admin.license.metric.appVersionDesc')}
             </div>
           </div>
 
           <div className="metric-card">
-            <div className="metric-label">Açık Kaynak Lisansı</div>
+            <div className="metric-label">{t('admin.license.metric.ossLicense')}</div>
             <div className="metric-value metric-value-sm">
               {licenseInfo?.licenseName ?? 'GNU Affero General Public License v3.0'}
             </div>
@@ -217,29 +221,30 @@ export function LicenseAndUpdatePanel({
           </div>
 
           <div className="metric-card">
-            <div className="metric-label">Özellik Kapsamı</div>
-            <div className="metric-value metric-value-sm">Sınırsız Tam Erişim</div>
+            <div className="metric-label">{t('admin.license.metric.featureScope')}</div>
+            <div className="metric-value metric-value-sm">
+              {t('admin.license.metric.unlimitedAccess')}
+            </div>
             <div className="small-text muted-text">
-              Tüm modüller, 14 bilimsel disiplin, QMS/CAPA, sınırsız kullanıcı ve laboratuvar
+              {t('admin.license.metric.featureScopeDesc')}
             </div>
           </div>
         </div>
 
         <div className="ui-subtle-panel small-text">
-          Bu yazılım <strong>GNU Affero General Public License v3.0 (AGPL-3.0-only)</strong>{' '}
-          koşulları altında özgür ve açık kaynaklı olarak dağıtılmaktadır. Değiştirilmiş sürümlerin
-          ağ üzerinden sunulması hâlinde karşılık gelen kaynak kodun kullanıcılara sağlanması
-          gerekir (AGPL-3.0 Bölüm 13).
+          {t('admin.license.agplNoticePrefix')}{' '}
+          <strong>GNU Affero General Public License v3.0 (AGPL-3.0-only)</strong>{' '}
+          {t('admin.license.agplNoticeSuffix')}
         </div>
       </div>
 
-      {/* 2. Çevrimdışı Güncelleme Doğrulaması */}
+      {/* 2. Offline Update Verification */}
       <div className="card ui-card-stack" data-testid="offline-update-card">
         <div>
-          <h3 className="ui-card-title">Çevrimdışı Güncelleme Paketi Doğrulaması</h3>
+          <h3 className="ui-card-title">{t('admin.license.offlineUpdateTitle')}</h3>
           <p className="section-desc">
-            Air-gapped güncellemelerde manifest, Ed25519 <code>.sig</code> imzası, SHA-256
-            bütünlüğü ve sürüm/migration downgrade engeli ağ bağlantısı olmadan doğrulanır.
+            {t('admin.license.offlineUpdateDescPrefix')} <code>.sig</code>{' '}
+            {t('admin.license.offlineUpdateDescSuffix')}
           </p>
         </div>
 
@@ -253,8 +258,8 @@ export function LicenseAndUpdatePanel({
               onClick={() => void handleDesktopVerifyUpdate()}
             >
               {verifyingUpdate
-                ? 'Güncelleme Paketi Doğrulanıyor...'
-                : 'Çevrimdışı Güncelleme Paketini Doğrula'}
+                ? t('admin.license.verifyingUpdateBtn')
+                : t('admin.license.verifyUpdateBtn')}
             </button>
           )}
 
@@ -266,7 +271,9 @@ export function LicenseAndUpdatePanel({
               disabled={creatingBackup}
               onClick={() => void handlePreUpdateBackup()}
             >
-              {creatingBackup ? 'Tam Yedek Alınıyor...' : 'Güncelleme Öncesi Tam Yedek Al'}
+              {creatingBackup
+                ? t('admin.license.creatingBackupBtn')
+                : t('admin.license.preUpdateBackupBtn')}
             </button>
           )}
 
@@ -277,17 +284,16 @@ export function LicenseAndUpdatePanel({
               data-testid="go-to-backups-btn"
               onClick={onNavigateToBackups}
             >
-              Yedekleme Geçmişine Git →
+              {t('admin.license.goToBackupsBtn')}
             </button>
           )}
         </div>
 
         {!hasDesktopUpdateVerifier && (
           <div data-testid="web-update-cli-info" className="ui-subtle-panel small-text">
-            <strong>Web / Docker Modu Doğrulama Aracı:</strong> Sunucu kurulumlarında çevrimdışı
-            güncelleme paketini kurmadan önce aşağıdaki CLI komutuyla doğrulayın:
+            <strong>{t('admin.license.webCliTitle')}</strong> {t('admin.license.webCliDesc')}
             <pre className="ui-code-block">
-              {`node scripts/update-verify-cli.mjs verify-bundle \\\n  --manifest <manifest.json> \\\n  --sig <manifest.sig> \\\n  --artifact <paket-dosyasi> \\\n  --public-key <release-public.pem>`}
+              {`node scripts/update-verify-cli.mjs verify-bundle \\\n  --manifest <manifest.json> \\\n  --sig <manifest.sig> \\\n  --artifact <${t('admin.license.webCliArtifactPlaceholder')}> \\\n  --public-key <release-public.pem>`}
             </pre>
           </div>
         )}
@@ -300,18 +306,21 @@ export function LicenseAndUpdatePanel({
             }
           >
             <div>
-              <strong>Doğrulama Sonucu:</strong>{' '}
-              {updateReport.ok ? 'Başarılı (İmza ve SHA-256 Doğrulandı)' : 'Doğrulama Başarısız'} ·
-              Kod: <code className="mono-code">{updateReport.reasonCode}</code>
+              <strong>{t('admin.license.report.resultLabel')}</strong>{' '}
+              {updateReport.ok
+                ? t('admin.license.report.passed')
+                : t('admin.license.report.failed')}{' '}
+              · {t('admin.license.report.codeLabel')}{' '}
+              <code className="mono-code">{updateReport.reasonCode}</code>
             </div>
             {updateReport.message && <div>{updateReport.message}</div>}
             <div>
-              <strong>Sürüm:</strong>{' '}
+              <strong>{t('admin.license.report.versionLabel')}</strong>{' '}
               <code className="mono-code">{updateReport.currentVersion}</code> →{' '}
               <code className="mono-code">{updateReport.targetVersion ?? '—'}</code>
             </div>
             <div>
-              <strong>Paket:</strong>{' '}
+              <strong>{t('admin.license.report.artifactLabel')}</strong>{' '}
               <code className="mono-code">{updateReport.artifactName ?? '—'}</code> (
               <span className="tabular-nums">{formatBytes(updateReport.sizeBytes)}</span>)
             </div>
@@ -322,8 +331,7 @@ export function LicenseAndUpdatePanel({
             )}
             {updateReport.downgradeBlocked && (
               <div data-testid="downgrade-blocked-badge" className="text-danger">
-                Downgrade Engellendi: Hedef sürüm veya şema migration seviyesi mevcut kurulumdan
-                eski olduğu için paket reddedildi.
+                {t('admin.license.report.downgradeBlocked')}
               </div>
             )}
             {updateReport.warnings.length > 0 && (
@@ -337,15 +345,17 @@ export function LicenseAndUpdatePanel({
         )}
       </div>
 
-      {/* 3. GNU AGPL-3.0 Lisans Metni ve Üçüncü Taraf Bildirimleri */}
+      {/* 3. GNU AGPL-3.0 License Text and Third-Party Notices */}
       <div className="card ui-card-stack" data-testid="legal-notices-card">
         <div className="ui-toolbar-row">
           <div>
-            <h3 className="ui-card-title">Açık Kaynak Lisansı ve Üçüncü Taraf Bildirimleri</h3>
+            <h3 className="ui-card-title">{t('admin.license.legalTitle')}</h3>
             <p className="section-desc">
-              GNU AGPL-3.0 tam lisans metni (<code>LICENSE</code>) ve gömülü PostgreSQL / Node.js /
-              Electron / npm üçüncü taraf açık kaynak bildirimleri (
-              <code>THIRD_PARTY_NOTICES.txt</code>).
+              {t('admin.license.legalDescPrefix')}
+              <code>LICENSE</code>
+              {t('admin.license.legalDescMid')}
+              <code>THIRD_PARTY_NOTICES.txt</code>
+              {t('admin.license.legalDescSuffix')}
             </p>
           </div>
           <button
@@ -355,7 +365,7 @@ export function LicenseAndUpdatePanel({
             aria-expanded={legalOpen}
             onClick={handleToggleLegalSection}
           >
-            {legalOpen ? 'Gizle' : 'Belgeleri Görüntüle'}
+            {legalOpen ? t('admin.license.hideLegalBtn') : t('admin.license.showLegalBtn')}
           </button>
         </div>
 
@@ -368,7 +378,7 @@ export function LicenseAndUpdatePanel({
             )}
 
             {legalLoading && !legalData && (
-              <p className="muted-text small-text">Lisans belgeleri yükleniyor...</p>
+              <p className="muted-text small-text">{t('admin.license.loadingLegal')}</p>
             )}
 
             {legalData && (
@@ -383,7 +393,7 @@ export function LicenseAndUpdatePanel({
                       data-testid="legal-tab-license"
                       onClick={() => setLegalTab('license')}
                     >
-                      GNU AGPL-3.0 (LICENSE)
+                      {t('admin.license.legalTabLicense')}
                     </button>
                     <button
                       type="button"
@@ -393,7 +403,7 @@ export function LicenseAndUpdatePanel({
                       data-testid="legal-tab-notices"
                       onClick={() => setLegalTab('notices')}
                     >
-                      Üçüncü Taraf Bildirimleri ({legalData.packageCount})
+                      {t('admin.license.legalTabNotices', { count: legalData.packageCount })}
                     </button>
                   </div>
 

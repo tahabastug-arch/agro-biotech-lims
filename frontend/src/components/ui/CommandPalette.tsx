@@ -1,9 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ThemeMode } from '../../hooks/useTheme.js';
-import type { ResolvedModuleNavItem } from '../../modules/moduleRegistry.js';
+import { useI18n } from '../../i18n/index.js';
+import {
+  resolveModuleDescription,
+  resolveModuleDisplayName,
+  resolveSidebarGroupLabel,
+  type ResolvedModuleNavItem,
+} from '../../modules/moduleRegistry.js';
 import type { UserLabMembership } from '../../types/api.js';
-import { NavIcon, resolveSidebarGroup, SIDEBAR_GROUPS } from './SidebarNav.js';
-import { ROLE_LABELS } from './TopBar.js';
+import { NavIcon, resolveSidebarGroup } from './SidebarNav.js';
+import { getRoleLabel } from './TopBar.js';
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -16,11 +22,13 @@ export interface CommandPaletteProps {
   onSelectModule: (tabKey: string) => void;
   onSwitchLab: (labId: string) => void;
   onToggleTheme: () => void;
+  onOpenQuickScan?: () => void;
 }
 
 interface PaletteItem {
   id: string;
-  category: 'Modüller' | 'Laboratuvarlar' | 'Görünüm';
+  categoryKey: 'modules' | 'labs' | 'appearance';
+  categoryLabel: string;
   label: string;
   hint?: string;
   icon: string;
@@ -28,8 +36,6 @@ interface PaletteItem {
   isCurrent?: boolean;
   onSelect: () => void;
 }
-
-const GROUP_LABEL_BY_KEY = new Map(SIDEBAR_GROUPS.map((g) => [g.key, g.label]));
 
 export const CommandPalette: React.FC<CommandPaletteProps> = ({
   open,
@@ -42,21 +48,30 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSelectModule,
   onSwitchLab,
   onToggleTheme,
+  onOpenQuickScan,
 }) => {
+  const { locale, t } = useI18n();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const items = useMemo<PaletteItem[]>(() => {
+    const modulesCategory = t('palette.category.modules');
+    const labsCategory = t('palette.category.labs');
+    const appearanceCategory = t('palette.category.appearance');
+
     const list: PaletteItem[] = modules.map((mod) => {
-      const groupLabel = GROUP_LABEL_BY_KEY.get(resolveSidebarGroup(mod)) ?? '';
+      const displayName = resolveModuleDisplayName(mod, locale);
+      const description = resolveModuleDescription(mod, locale);
+      const groupLabel = resolveSidebarGroupLabel(resolveSidebarGroup(mod), locale);
       return {
         id: `mod:${mod.tabKey}`,
-        category: 'Modüller',
-        label: mod.displayName,
+        categoryKey: 'modules',
+        categoryLabel: modulesCategory,
+        label: displayName,
         hint: groupLabel,
         icon: mod.icon,
-        keywords: `${mod.displayName} ${mod.tabKey} ${mod.moduleKey} ${groupLabel}`,
+        keywords: `${displayName} ${description} ${mod.tabKey} ${mod.moduleKey} ${groupLabel}`,
         isCurrent: mod.tabKey === activeTabKey,
         onSelect: () => {
           onSelectModule(mod.tabKey);
@@ -69,11 +84,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       for (const m of memberships) {
         list.push({
           id: `lab:${m.labId}`,
-          category: 'Laboratuvarlar',
+          categoryKey: 'labs',
+          categoryLabel: labsCategory,
           label: `${m.labCode} — ${m.labName}`,
-          hint: ROLE_LABELS[m.role],
+          hint: getRoleLabel(m.role, t),
           icon: 'microscope',
-          keywords: `${m.labCode} ${m.labName} ${m.department} laboratuvar lab`,
+          keywords: `${m.labCode} ${m.labName} ${m.department} ${t('palette.labKeywords')}`,
           isCurrent: m.labId === activeLabId,
           onSelect: () => {
             if (m.labId !== activeLabId) {
@@ -85,16 +101,33 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       }
     }
 
+    if (onOpenQuickScan) {
+      list.push({
+        id: 'action:quick-scan',
+        categoryKey: 'appearance',
+        categoryLabel: appearanceCategory,
+        label: t('palette.quickScanLabel'),
+        hint: t('palette.quickScanHint'),
+        icon: 'microscope',
+        keywords: t('palette.quickScanKeywords'),
+        onSelect: () => {
+          onClose();
+          onOpenQuickScan();
+        },
+      });
+    }
+
     list.push({
       id: 'action:toggle-theme',
-      category: 'Görünüm',
+      categoryKey: 'appearance',
+      categoryLabel: appearanceCategory,
       label:
         theme === 'light'
-          ? 'Temayı Değiştir: Instrument Studio (Koyu)'
-          : 'Temayı Değiştir: Precision Lab (Açık)',
-      hint: theme === 'light' ? 'Koyu Mod' : 'Açık Mod',
+          ? t('palette.toggleThemeToDark')
+          : t('palette.toggleThemeToLight'),
+      hint: theme === 'light' ? t('palette.darkModeHint') : t('palette.lightModeHint'),
       icon: 'settings',
-      keywords: 'tema theme koyu dark acik light precision instrument studio',
+      keywords: t('palette.toggleThemeKeywords'),
       onSelect: () => {
         onToggleTheme();
         onClose();
@@ -108,21 +141,25 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     memberships,
     activeLabId,
     theme,
+    locale,
+    t,
     onSelectModule,
     onSwitchLab,
     onToggleTheme,
+    onOpenQuickScan,
     onClose,
   ]);
 
   const filteredItems = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('tr-TR');
+    const intlLocale = locale === 'tr' ? 'tr-TR' : 'en-US';
+    const normalized = query.trim().toLocaleLowerCase(intlLocale);
     if (!normalized) return items;
     return items.filter(
       (item) =>
-        item.label.toLocaleLowerCase('tr-TR').includes(normalized) ||
-        item.keywords.toLocaleLowerCase('tr-TR').includes(normalized)
+        item.label.toLocaleLowerCase(intlLocale).includes(normalized) ||
+        item.keywords.toLocaleLowerCase(intlLocale).includes(normalized)
     );
-  }, [items, query]);
+  }, [items, query, locale]);
 
   useEffect(() => {
     if (open) {
@@ -186,7 +223,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         className="cmd-palette-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Komut Paleti"
+        aria-label={t('palette.dialogAria')}
         data-testid="command-palette"
         onClick={(e) => e.stopPropagation()}
       >
@@ -210,16 +247,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             type="text"
             className="cmd-palette-input"
             data-testid="command-palette-input"
-            placeholder="Modül, laboratuvar veya tema ara..."
+            placeholder={t('palette.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
           <kbd className="cmd-palette-esc mono-code">ESC</kbd>
         </div>
 
-        <div className="cmd-palette-list" role="listbox" aria-label="Komut Sonuçları">
+        <div className="cmd-palette-list" role="listbox" aria-label={t('palette.resultsAria')}>
           {filteredItems.length === 0 ? (
-            <div className="cmd-palette-empty">Eşleşen modül veya komut bulunamadı.</div>
+            <div className="cmd-palette-empty">{t('palette.empty')}</div>
           ) : (
             filteredItems.map((item, idx) => {
               const isHighlighted = idx === activeIndex;
@@ -239,10 +276,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <span className="cmd-palette-item-label">{item.label}</span>
                   </span>
                   <span className="cmd-palette-item-right">
-                    {item.isCurrent && <span className="cmd-palette-current">Aktif</span>}
+                    {item.isCurrent && <span className="cmd-palette-current">{t('palette.activeBadge')}</span>}
                     {item.hint && <span className="cmd-palette-hint">{item.hint}</span>}
-                    {item.category !== 'Modüller' && (
-                      <span className="cmd-palette-cat">{item.category}</span>
+                    {item.categoryKey !== 'modules' && (
+                      <span className="cmd-palette-cat">{item.categoryLabel}</span>
                     )}
                   </span>
                 </button>
@@ -253,13 +290,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div className="cmd-palette-footer">
           <span>
-            <kbd className="mono-code">↑↓</kbd> Gezin
+            <kbd className="mono-code">↑↓</kbd> {t('palette.footerNavigate')}
           </span>
           <span>
-            <kbd className="mono-code">↵</kbd> Seç
+            <kbd className="mono-code">↵</kbd> {t('palette.footerSelect')}
           </span>
           <span>
-            <kbd className="mono-code">ESC</kbd> Kapat
+            <kbd className="mono-code">ESC</kbd> {t('palette.footerClose')}
           </span>
         </div>
       </div>

@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { formatScientificText } from '../utils/formatScientificText.js';
+import { BulkCsvImportDrawer } from './BulkCsvImportDrawer.js';
+import { LabelPrintDrawer } from './LabelPrintDrawer.js';
+import { CONTAMINATION_AGENT_KEYS, MediaRecipesPanel } from './MediaRecipesPanel.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
+import { useI18n } from '../i18n/index.js';
+import type { trPlantMaterials } from '../i18n/locales/tr/plantMaterials.js';
 import {
   archivePlantMaterialApi,
   createInVitroCultureApi,
@@ -15,6 +20,7 @@ import {
   createSyntheticSeedBatchApi,
   createSyntheticSeedTestApi,
   listDatasetsApi,
+  listMediaBatchesApi,
   fetchElnEntries,
   fetchExperiments,
   fetchMaterialStorageAlertsApi,
@@ -33,10 +39,12 @@ import {
   updateInVitroCultureApi,
 } from '../api/client.js';
 import type {
+  ContaminationAgent,
   DatasetSummaryItem,
   ElnEntryItem,
   ExperimentSummaryItem,
   LabRole,
+  MediaBatchItem,
   PedigreeTreeResponse,
   PlantMaterialDetailItem,
   PlantMaterialRelationshipType,
@@ -70,91 +78,93 @@ const WRITE_ROLES: ReadonlySet<LabRole> = new Set([
   'technician',
 ]);
 
-const MATERIAL_TYPE_LABELS: Record<string, string> = {
-  germplasm_accession: 'Germplazm Erişimi (Accession)',
-  breeding_line: 'Islah Hattı',
-  cultivar: 'Çeşit',
-  hybrid: 'Hibrit',
-  rootstock: 'Anaç',
-  donor_plant: 'Donör Bitki',
-  seed_material: 'Tohum Materyali',
-  tissue_culture_line: 'Doku Kültürü Hattı',
-  regenerant_plant: 'Rejenerant Bitki',
-  other: 'Diğer',
+type PlantMaterialsKey = keyof typeof trPlantMaterials;
+
+const MATERIAL_TYPE_KEYS: Record<string, PlantMaterialsKey> = {
+  germplasm_accession: 'plantMaterials.materialType.germplasm_accession',
+  breeding_line: 'plantMaterials.materialType.breeding_line',
+  cultivar: 'plantMaterials.materialType.cultivar',
+  hybrid: 'plantMaterials.materialType.hybrid',
+  rootstock: 'plantMaterials.materialType.rootstock',
+  donor_plant: 'plantMaterials.materialType.donor_plant',
+  seed_material: 'plantMaterials.materialType.seed_material',
+  tissue_culture_line: 'plantMaterials.materialType.tissue_culture_line',
+  regenerant_plant: 'plantMaterials.materialType.regenerant_plant',
+  other: 'plantMaterials.materialType.other',
 };
 
-const STATUS_LABELS: Record<PlantMaterialStatus, string> = {
-  active: 'Aktif',
-  in_culture: 'Kültürde',
-  regenerating: 'Rejenerasyonda',
-  stored: 'Muhafazada',
-  depleted: 'Tükendi',
-  archived: 'Arşivlendi',
+const STATUS_KEYS: Record<PlantMaterialStatus, PlantMaterialsKey> = {
+  active: 'plantMaterials.status.active',
+  in_culture: 'plantMaterials.status.in_culture',
+  regenerating: 'plantMaterials.status.regenerating',
+  stored: 'plantMaterials.status.stored',
+  depleted: 'plantMaterials.status.depleted',
+  archived: 'plantMaterials.status.archived',
 };
 
-const RELATIONSHIP_LABELS: Record<PlantMaterialRelationshipType, string> = {
-  maternal_parent: 'Ana Ebeveyn',
-  paternal_parent: 'Baba Ebeveyn',
-  cross_progeny: 'Çaprazlama Sonucu',
-  selfing_progeny: 'Kendileme Sonucu',
-  selection: 'Seleksiyon Sonucu',
-  mutation_or_transformation: 'Mutasyon / Transformasyon Sonucu',
-  tissue_culture_derived: 'Doku Kültürü Kaynaklı',
-  regeneration_derived: 'Rejenerasyon Sonucu',
-  subculture_or_propagation: 'Alt Kültür / Çoğaltma Sonucu',
+const RELATIONSHIP_KEYS: Record<PlantMaterialRelationshipType, PlantMaterialsKey> = {
+  maternal_parent: 'plantMaterials.relationship.maternal_parent',
+  paternal_parent: 'plantMaterials.relationship.paternal_parent',
+  cross_progeny: 'plantMaterials.relationship.cross_progeny',
+  selfing_progeny: 'plantMaterials.relationship.selfing_progeny',
+  selection: 'plantMaterials.relationship.selection',
+  mutation_or_transformation: 'plantMaterials.relationship.mutation_or_transformation',
+  tissue_culture_derived: 'plantMaterials.relationship.tissue_culture_derived',
+  regeneration_derived: 'plantMaterials.relationship.regeneration_derived',
+  subculture_or_propagation: 'plantMaterials.relationship.subculture_or_propagation',
 };
 
-const EXPLANT_TYPE_LABELS: Record<string, string> = {
-  immature_embryo: 'Olgunlaşmamış Embriyo',
-  mature_embryo: 'Olgun Embriyo',
-  leaf: 'Yaprak',
-  shoot_tip: 'Sürgün Ucu',
-  meristem: 'Meristem',
-  root: 'Kök',
-  hypocotyl: 'Hipokotil',
-  cotyledon: 'Kotiledon',
-  anther: 'Anter',
-  pollen: 'Polen',
-  other: 'Diğer',
+const EXPLANT_TYPE_KEYS: Record<string, PlantMaterialsKey> = {
+  immature_embryo: 'plantMaterials.explantType.immature_embryo',
+  mature_embryo: 'plantMaterials.explantType.mature_embryo',
+  leaf: 'plantMaterials.explantType.leaf',
+  shoot_tip: 'plantMaterials.explantType.shoot_tip',
+  meristem: 'plantMaterials.explantType.meristem',
+  root: 'plantMaterials.explantType.root',
+  hypocotyl: 'plantMaterials.explantType.hypocotyl',
+  cotyledon: 'plantMaterials.explantType.cotyledon',
+  anther: 'plantMaterials.explantType.anther',
+  pollen: 'plantMaterials.explantType.pollen',
+  other: 'plantMaterials.explantType.other',
 };
 
-const CULTURE_TYPE_LABELS: Record<string, string> = {
-  callus: 'Kallus Kültürü',
-  shoot: 'Sürgün Kültürü',
-  root: 'Kök Kültürü',
-  embryo: 'Embriyo Kültürü',
-  somatic_embryogenesis: 'Somatik Embriyogenez',
-  organogenesis: 'Organogenez',
-  other: 'Diğer',
+const CULTURE_TYPE_KEYS: Record<string, PlantMaterialsKey> = {
+  callus: 'plantMaterials.cultureType.callus',
+  shoot: 'plantMaterials.cultureType.shoot',
+  root: 'plantMaterials.cultureType.root',
+  embryo: 'plantMaterials.cultureType.embryo',
+  somatic_embryogenesis: 'plantMaterials.cultureType.somatic_embryogenesis',
+  organogenesis: 'plantMaterials.cultureType.organogenesis',
+  other: 'plantMaterials.cultureType.other',
 };
 
-const CULTURE_STATUS_LABELS: Record<string, string> = {
-  active: 'Aktif',
-  developing: 'Gelişimde',
-  contaminated: 'Kontamine',
-  necrotic: 'Nekrotik',
-  ready_for_regeneration: 'Rejenerasyona Hazır',
-  terminated: 'Sonlandırılmış',
-  archived: 'Arşivlenmiş',
+const CULTURE_STATUS_KEYS: Record<string, PlantMaterialsKey> = {
+  active: 'plantMaterials.cultureStatus.active',
+  developing: 'plantMaterials.cultureStatus.developing',
+  contaminated: 'plantMaterials.cultureStatus.contaminated',
+  necrotic: 'plantMaterials.cultureStatus.necrotic',
+  ready_for_regeneration: 'plantMaterials.cultureStatus.ready_for_regeneration',
+  terminated: 'plantMaterials.cultureStatus.terminated',
+  archived: 'plantMaterials.cultureStatus.archived',
 };
 
-const STORAGE_TYPE_LABELS: Record<string, string> = {
-  room_temperature: 'Oda Sıcaklığı',
-  cold_storage: 'Soğuk Saklama',
-  controlled_temperature: 'Kontrollü Sıcaklık',
-  deep_freezer: 'Derin Dondurucu',
-  cryogenic: 'Kriyojenik Saklama',
-  in_vitro_slow_growth: 'In Vitro Yavaş Büyüme',
-  other: 'Diğer',
+const STORAGE_TYPE_KEYS: Record<string, PlantMaterialsKey> = {
+  room_temperature: 'plantMaterials.storageType.room_temperature',
+  cold_storage: 'plantMaterials.storageType.cold_storage',
+  controlled_temperature: 'plantMaterials.storageType.controlled_temperature',
+  deep_freezer: 'plantMaterials.storageType.deep_freezer',
+  cryogenic: 'plantMaterials.storageType.cryogenic',
+  in_vitro_slow_growth: 'plantMaterials.storageType.in_vitro_slow_growth',
+  other: 'plantMaterials.storageType.other',
 };
 
-const PLOIDY_TEST_LABELS: Record<string, string> = {
-  chromosome_count: 'Kromozom Sayımı',
-  flow_cytometry: 'Flow Sitometri',
-  molecular_marker: 'Moleküler Belirteç Analizi',
-  pcr_verification: 'PCR Temelli Doğrulama',
-  phenotypic: 'Fenotipik Doğrulama',
-  other: 'Diğer',
+const PLOIDY_TEST_KEYS: Record<string, PlantMaterialsKey> = {
+  chromosome_count: 'plantMaterials.ploidyTest.chromosome_count',
+  flow_cytometry: 'plantMaterials.ploidyTest.flow_cytometry',
+  molecular_marker: 'plantMaterials.ploidyTest.molecular_marker',
+  pcr_verification: 'plantMaterials.ploidyTest.pcr_verification',
+  phenotypic: 'plantMaterials.ploidyTest.phenotypic',
+  other: 'plantMaterials.ploidyTest.other',
 };
 
 type DetailTab =
@@ -182,7 +192,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
   onOpenElnEntry,
   onOpenDataset,
 }) => {
+  const { t } = useI18n();
+  const translateMap = (
+    map: Record<string, PlantMaterialsKey>,
+    value: string,
+    fallback?: string
+  ): string => {
+    const key = map[value];
+    return key ? t(key) : (fallback ?? value);
+  };
+
   const canWrite = WRITE_ROLES.has(userRole) && moduleWritable;
+
+  const [sectionView, setSectionView] = useState<'materials' | 'media' | 'contamination'>('materials');
+  const [mediaBatchesList, setMediaBatchesList] = useState<MediaBatchItem[]>([]);
 
   const [items, setItems] = useState<PlantMaterialSummaryItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -215,6 +238,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
   // Create Material Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [labelDrawerOpen, setLabelDrawerOpen] = useState(false);
+  const [csvImportOpen, setCsvImportOpen] = useState(false);
   const [newCode, setNewCode] = useState('');
   const [newName, setNewName] = useState('');
   const [newType, setNewType] = useState('germplasm_accession');
@@ -253,7 +278,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
   const [lotCode, setLotCode] = useState('');
   const [lotQty, setLotQty] = useState('100');
-  const [lotUnit, setLotUnit] = useState('tohum');
+  const [lotUnit, setLotUnit] = useState(() => t('plantMaterials.seedLots.defaultUnit'));
   const [lotYear, setLotYear] = useState('');
   const [lotLocText, setLotLocText] = useState('');
   const [lotTemp, setLotTemp] = useState('4 °C');
@@ -278,9 +303,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
   const [cultExplantId, setCultExplantId] = useState('');
   const [cultType, setCultType] = useState('callus');
   const [cultMedia, setCultMedia] = useState('MS + 2,4-D');
+  const [cultMediaBatchId, setCultMediaBatchId] = useState('');
+  const [cultContamAgent, setCultContamAgent] = useState<ContaminationAgent>('none');
   const [cultPgr, setCultPgr] = useState('');
   const [cultTemp, setCultTemp] = useState('25');
-  const [cultPhoto, setCultPhoto] = useState('16/8 saat');
+  const [cultPhoto, setCultPhoto] = useState(() => t('plantMaterials.cultures.defaultPhotoperiod'));
   const [cultExpId, setCultExpId] = useState('');
   const [cultElnId, setCultElnId] = useState('');
 
@@ -294,15 +321,15 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
   const [regCultureId, setRegCultureId] = useState('');
   const [regMethod, setRegMethod] = useState('');
   const [regShoots, setRegShoots] = useState('');
-  const [regRooting, setRegRooting] = useState('Köklenmiş');
-  const [regAcclim, setRegAcclim] = useState('Sera uyumu');
+  const [regRooting, setRegRooting] = useState(() => t('plantMaterials.regenerations.defaultRooting'));
+  const [regAcclim, setRegAcclim] = useState(() => t('plantMaterials.regenerations.defaultAcclimatization'));
   const [regPloidy, setRegPloidy] = useState('');
 
   const [synCode, setSynCode] = useState('');
-  const [synMatrix, setSynMatrix] = useState('Sodyum Aljinat');
-  const [synAlg, setSynAlg] = useState('%3');
+  const [synMatrix, setSynMatrix] = useState(() => t('plantMaterials.syntheticSeeds.defaultMatrix'));
+  const [synAlg, setSynAlg] = useState(() => t('plantMaterials.syntheticSeeds.defaultAlginate'));
   const [synCacl, setSynCacl] = useState('100 mM CaCl2');
-  const [synHard, setSynHard] = useState('30 dk');
+  const [synHard, setSynHard] = useState(() => t('plantMaterials.syntheticSeeds.defaultHardening'));
   const [synTemp, setSynTemp] = useState('4 °C');
   const [synQty, setSynQty] = useState('50');
 
@@ -319,7 +346,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
   const [stTemp, setStTemp] = useState('-196');
   const [stNextCheck, setStNextCheck] = useState('');
   const [stQty, setStQty] = useState('1');
-  const [stUnit, setStUnit] = useState('tüp');
+  const [stUnit, setStUnit] = useState(() => t('plantMaterials.storage.defaultUnit'));
 
   const [plType, setPlType] = useState('flow_cytometry');
   const [plMethod, setPlMethod] = useState('');
@@ -353,11 +380,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       setTotal(res.total);
       setAlerts(alertRes.alerts);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Bitkisel materyaller yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('plantMaterials.error.loadList'));
     } finally {
       setLoading(false);
     }
-  }, [labId, search, materialTypeFilter, genotypeFilter, projectFilter, statusFilter, storageTypeFilter, page]);
+  }, [labId, search, materialTypeFilter, genotypeFilter, projectFilter, statusFilter, storageTypeFilter, page, t]);
 
   useEffect(() => {
     void loadList();
@@ -373,13 +400,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
     setDetailLoading(true);
     setError(null);
     try {
-      const [detRes, pedRes, smpRes, expRes, elnRes, dsRes] = await Promise.all([
+      const [detRes, pedRes, smpRes, expRes, elnRes, dsRes, mbRes] = await Promise.all([
         fetchPlantMaterialDetailApi(id),
         fetchPlantMaterialPedigreeApi(id, depth),
         fetchSamples({ pageSize: 100 }),
         fetchExperiments({ pageSize: 100 }),
         fetchElnEntries({ pageSize: 100 }),
         listDatasetsApi({ pageSize: 100 }),
+        listMediaBatchesApi().catch(() => ({ items: [] as MediaBatchItem[] })),
       ]);
       setDetail(detRes.material);
       setPedigree(pedRes);
@@ -387,12 +415,13 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       setExperimentsList(expRes.items);
       setElnList(elnRes.items);
       setDatasetsList(dsRes.items);
+      setMediaBatchesList(mbRes.items);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Materyal detayı yüklenemedi.');
+      setError(err instanceof Error ? err.message : t('plantMaterials.error.loadDetail'));
     } finally {
       setDetailLoading(false);
     }
-  }, [pedigreeDepth]);
+  }, [pedigreeDepth, t]);
 
   useEffect(() => {
     if (selectedId) {
@@ -445,9 +474,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
           await saveEntityFieldValuesApi('plant_material', createdMaterial.id, createFieldDrafts);
         } catch (fieldErr) {
           const msg =
-            fieldErr instanceof Error ? fieldErr.message : 'Özel alan değerleri kaydedilemedi.';
+            fieldErr instanceof Error
+              ? fieldErr.message
+              : t('plantMaterials.error.customFieldsSaveFailed');
           setError(
-            `Materyal (${createdMaterial.code}) oluşturuldu, ancak özel alan değerleri kaydedilemedi: ${msg}. Alanları düzeltip tekrar deneyin; materyal yeniden oluşturulmayacaktır.`
+            t('plantMaterials.error.createdButFieldsFailed', {
+              code: createdMaterial.code,
+              message: msg,
+            })
           );
           return;
         }
@@ -461,7 +495,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       setCreateFieldError(null);
       setSelectedId(createdMaterial.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Materyal oluşturulamadı.');
+      setError(err instanceof Error ? err.message : t('plantMaterials.error.createFailed'));
     }
   };
 
@@ -474,7 +508,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       <div className="pedigree-tree-box ui-subtle-panel ui-card-stack">
         {ancestors.length > 0 && (
           <div>
-            <div className="summary-field-label">Atalar (Kaynak Materyaller)</div>
+            <div className="summary-field-label">{t('plantMaterials.pedigree.ancestorsHeading')}</div>
             <div className="ui-action-row">
               {ancestors.map((n) => (
                 <button
@@ -485,7 +519,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                 >
                   <strong className="mono-code">{n.materialCode}</strong> — {n.name}
                   <div className="small-text muted-text">
-                    Derinlik -{n.depth} {n.genotype ? `• ${n.genotype}` : ''} {n.ploidy ? `• ${n.ploidy}` : ''}
+                    {t('plantMaterials.pedigree.depthAncestor', { depth: n.depth })}{' '}
+                    {n.genotype ? `• ${n.genotype}` : ''} {n.ploidy ? `• ${n.ploidy}` : ''}
                   </div>
                 </button>
               ))}
@@ -496,16 +531,18 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
         {root && (
           <div className="ui-notice-success pedigree-root-card">
             <strong className="mono-code">{root.materialCode}</strong> — {root.name}{' '}
-            <span className="badge badge-success">Seçili Materyal</span>
+            <span className="badge badge-success">{t('plantMaterials.pedigree.selectedBadge')}</span>
             <div className="small-text">
-              {MATERIAL_TYPE_LABELS[root.materialType] ?? root.materialType} {root.genotype ? `• Genotip: ${root.genotype}` : ''} {root.ploidy ? `• Ploidi: ${root.ploidy}` : ''}
+              {translateMap(MATERIAL_TYPE_KEYS, root.materialType)}{' '}
+              {root.genotype ? t('plantMaterials.pedigree.genotypeLabel', { genotype: root.genotype }) : ''}{' '}
+              {root.ploidy ? t('plantMaterials.pedigree.ploidyLabel', { ploidy: root.ploidy }) : ''}
             </div>
           </div>
         )}
 
         {descendants.length > 0 && (
           <div>
-            <div className="summary-field-label">Türetilen Materyaller</div>
+            <div className="summary-field-label">{t('plantMaterials.pedigree.descendantsHeading')}</div>
             <div className="ui-action-row">
               {descendants.map((n) => (
                 <button
@@ -516,7 +553,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                 >
                   <strong className="mono-code">{n.materialCode}</strong> — {n.name}
                   <div className="small-text muted-text">
-                    Derinlik +{n.depth} {n.genotype ? `• ${n.genotype}` : ''} {n.ploidy ? `• ${n.ploidy}` : ''}
+                    {t('plantMaterials.pedigree.depthDescendant', { depth: n.depth })}{' '}
+                    {n.genotype ? `• ${n.genotype}` : ''} {n.ploidy ? `• ${n.ploidy}` : ''}
                   </div>
                 </button>
               ))}
@@ -531,23 +569,43 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
     <div className="module-section">
       <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
         <div>
-          <h2 style={{ margin: 0 }}>Bitkisel Genetik Materyal ve Germplazm Yönetimi</h2>
+          <h2 style={{ margin: 0 }}>{t('plantMaterials.title')}</h2>
           <p className="muted" style={{ margin: '0.25rem 0 0' }}>
-            {formatScientificText(
-              'Germplazm erişimleri, soy ağacı, tohum partileri, eksplantlar, in vitro kültürler, rejenerantlar, sentetik tohum ve kriyojenik muhafaza'
-            )}
+            {formatScientificText(t('plantMaterials.subtitle'))}
           </p>
         </div>
-        {canWrite && (
-          <button type="button" className="primary-btn" onClick={() => setShowCreateModal(true)}>
-            + Yeni Bitkisel Materyal
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          {detail && detail.cultures.length > 0 && (
+            <button
+              type="button"
+              className="secondary-btn"
+              data-testid="plant-cultures-label-print-btn"
+              onClick={() => setLabelDrawerOpen(true)}
+            >
+              {t('plantMaterials.btn.printLabels')}
+            </button>
+          )}
+          {canWrite && (
+            <>
+              <button
+                type="button"
+                className="secondary-btn"
+                data-testid="plant-csv-import-btn"
+                onClick={() => setCsvImportOpen(true)}
+              >
+                {t('plantMaterials.btn.csvImport')}
+              </button>
+              <button type="button" className="primary-btn" onClick={() => setShowCreateModal(true)}>
+                {t('plantMaterials.btn.newMaterial')}
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {alerts.length > 0 && (
         <div className="alert-banner warning ui-notice-warning">
-          <strong>Saklama Kontrol Uyarıları ({alerts.length}):</strong>{' '}
+          <strong>{t('plantMaterials.alerts.storageTitle', { count: alerts.length })}</strong>{' '}
           {alerts.slice(0, 3).map((a) => (
             <span key={a.storageRecordId} style={{ marginRight: '1rem' }}>
               <button
@@ -560,7 +618,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
               >
                 {a.materialCode}
               </button>{' '}
-              ({a.alertSeverity === 'overdue' ? `${Math.abs(a.daysUntilDue)} gün gecikmiş` : `${a.daysUntilDue} gün kaldı`})
+              (
+              {a.alertSeverity === 'overdue'
+                ? t('plantMaterials.alerts.overdueDays', { days: Math.abs(a.daysUntilDue) })
+                : t('plantMaterials.alerts.dueInDays', { days: a.daysUntilDue })}
+              )
             </span>
           ))}
         </div>
@@ -572,65 +634,113 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
         </div>
       )}
 
+      {/* Top Section View Switcher (Phase 3B) */}
+      <div className="phase3b-top-tabs">
+        <button
+          type="button"
+          className={`detail-subtab-btn ${sectionView === 'materials' ? 'active' : ''}`}
+          data-testid="plant-tab-materials"
+          onClick={() => setSectionView('materials')}
+        >
+          {t('plantMaterials.sectionTab.materials')}
+        </button>
+        <button
+          type="button"
+          className={`detail-subtab-btn ${sectionView === 'media' ? 'active' : ''}`}
+          data-testid="plant-tab-media"
+          onClick={() => setSectionView('media')}
+        >
+          {t('plantMaterials.sectionTab.media')}
+        </button>
+        <button
+          type="button"
+          className={`detail-subtab-btn ${sectionView === 'contamination' ? 'active' : ''}`}
+          data-testid="plant-tab-contamination"
+          onClick={() => setSectionView('contamination')}
+        >
+          {t('plantMaterials.sectionTab.contamination')}
+        </button>
+      </div>
+
+      {sectionView === 'media' && (
+        <MediaRecipesPanel
+          key="media-recipes"
+          labId={labId}
+          canWrite={canWrite}
+          initialSubView="recipes"
+          onBatchesChanged={setMediaBatchesList}
+        />
+      )}
+
+      {sectionView === 'contamination' && (
+        <MediaRecipesPanel
+          key="media-contamination"
+          labId={labId}
+          canWrite={canWrite}
+          initialSubView="contamination"
+          onBatchesChanged={setMediaBatchesList}
+        />
+      )}
+
       {/* Main List View */}
-      {!selectedId && (
+      {sectionView === 'materials' && !selectedId && (
         <div className="panel">
           <div className="filter-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.6rem', marginBottom: '1rem' }}>
             <input
               type="text"
-              placeholder="Kod, ad, bilimsel ad, genotip ara..."
+              placeholder={t('plantMaterials.filter.searchPlaceholder')}
               value={search}
               onChange={(e) => { setSearch(e.target.value); setPage(1); }}
             />
             <select value={materialTypeFilter} onChange={(e) => { setMaterialTypeFilter(e.target.value); setPage(1); }}>
-              <option value="">Tüm Materyal Türleri</option>
-              {Object.entries(MATERIAL_TYPE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              <option value="">{t('plantMaterials.filter.allMaterialTypes')}</option>
+              {Object.entries(MATERIAL_TYPE_KEYS).map(([k, key]) => (
+                <option key={k} value={k}>{t(key)}</option>
               ))}
             </select>
             <input
               type="text"
-              placeholder="Genotip filtresi..."
+              placeholder={t('plantMaterials.filter.genotypePlaceholder')}
               value={genotypeFilter}
               onChange={(e) => { setGenotypeFilter(e.target.value); setPage(1); }}
             />
             <select value={projectFilter} onChange={(e) => { setProjectFilter(e.target.value); setPage(1); }}>
-              <option value="">Tüm Projeler</option>
+              <option value="">{t('plantMaterials.filter.allProjects')}</option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id}>{p.code} — {p.title}</option>
               ))}
             </select>
             <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as PlantMaterialStatus | ''); setPage(1); }}>
-              <option value="">Aktif Durumlar</option>
-              {Object.entries(STATUS_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              <option value="">{t('plantMaterials.filter.activeStatuses')}</option>
+              {Object.entries(STATUS_KEYS).map(([k, key]) => (
+                <option key={k} value={k}>{t(key)}</option>
               ))}
             </select>
             <select value={storageTypeFilter} onChange={(e) => { setStorageTypeFilter(e.target.value); setPage(1); }}>
-              <option value="">Tüm Saklama Türleri</option>
-              {Object.entries(STORAGE_TYPE_LABELS).map(([k, v]) => (
-                <option key={k} value={k}>{v}</option>
+              <option value="">{t('plantMaterials.filter.allStorageTypes')}</option>
+              {Object.entries(STORAGE_TYPE_KEYS).map(([k, key]) => (
+                <option key={k} value={k}>{t(key)}</option>
               ))}
             </select>
           </div>
 
           {loading ? (
-            <p className="muted">Yükleniyor...</p>
+            <p className="muted">{t('plantMaterials.loading')}</p>
           ) : items.length === 0 ? (
-            <p className="muted">Kayıtlı bitkisel genetik materyal bulunamadı.</p>
+            <p className="muted">{t('plantMaterials.empty')}</p>
           ) : (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Materyal Kodu</th>
-                    <th>Materyal Adı</th>
-                    <th>Tür</th>
-                    <th>Bilimsel Ad / Genotip</th>
-                    <th>Ploidi</th>
-                    <th>Proje</th>
-                    <th>İstatistikler</th>
-                    <th>Durum</th>
+                    <th>{t('plantMaterials.table.code')}</th>
+                    <th>{t('plantMaterials.table.name')}</th>
+                    <th>{t('plantMaterials.table.type')}</th>
+                    <th>{t('plantMaterials.table.scientificNameGenotype')}</th>
+                    <th>{t('plantMaterials.table.ploidy')}</th>
+                    <th>{t('plantMaterials.table.project')}</th>
+                    <th>{t('plantMaterials.table.stats')}</th>
+                    <th>{t('plantMaterials.table.status')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -638,17 +748,27 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <tr key={m.id} onClick={() => setSelectedId(m.id)} style={{ cursor: 'pointer' }}>
                       <td><strong>{m.materialCode}</strong></td>
                       <td>{m.name}</td>
-                      <td>{MATERIAL_TYPE_LABELS[m.materialType] ?? m.materialType}</td>
+                      <td>{translateMap(MATERIAL_TYPE_KEYS, m.materialType)}</td>
                       <td>
                         {m.scientificName ? formatScientificText(m.scientificName) : '-'}
-                        {m.genotype ? <div className="muted" style={{ fontSize: '0.8rem' }}>Genotip: {m.genotype}</div> : null}
+                        {m.genotype ? (
+                          <div className="muted" style={{ fontSize: '0.8rem' }}>
+                            {t('plantMaterials.table.genotypePrefix', { genotype: m.genotype })}
+                          </div>
+                        ) : null}
                       </td>
                       <td>{m.ploidy || '-'}</td>
                       <td>{m.projectCode || '-'}</td>
                       <td style={{ fontSize: '0.8rem' }}>
-                        Tohum: {m.seedLotCount} • Eksplant: {m.explantCount} • Kültür: {m.cultureCount} • Rej: {m.regenerationCount} • Sentetik: {m.syntheticSeedCount}
+                        {t('plantMaterials.table.statsSummary', {
+                          seedLots: m.seedLotCount,
+                          explants: m.explantCount,
+                          cultures: m.cultureCount,
+                          regenerations: m.regenerationCount,
+                          syntheticSeeds: m.syntheticSeedCount,
+                        })}
                       </td>
-                      <td><span className="badge">{STATUS_LABELS[m.status] ?? m.status}</span></td>
+                      <td><span className="badge">{translateMap(STATUS_KEYS, m.status)}</span></td>
                     </tr>
                   ))}
                 </tbody>
@@ -658,14 +778,19 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
           {total > pageSize && (
             <div className="pagination-bar" style={{ marginTop: '1rem' }}>
-              <span className="muted-text">Toplam {total} kayıt</span>
+              <span className="muted-text">{t('plantMaterials.pagination.total', { total })}</span>
               <div className="pagination-controls">
                 <button type="button" className="secondary-btn btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
-                  Önceki
+                  {t('plantMaterials.pagination.prev')}
                 </button>
-                <span className="muted-text">Sayfa {page} / {Math.max(1, Math.ceil(total / pageSize))}</span>
+                <span className="muted-text">
+                  {t('plantMaterials.pagination.pageInfo', {
+                    page,
+                    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+                  })}
+                </span>
                 <button type="button" className="secondary-btn btn-sm" disabled={page * pageSize >= total} onClick={() => setPage((p) => p + 1)}>
-                  Sonraki
+                  {t('plantMaterials.pagination.next')}
                 </button>
               </div>
             </div>
@@ -674,11 +799,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       )}
 
       {/* Detail View (12 Tabs) */}
-      {selectedId && (
+      {sectionView === 'materials' && selectedId && (
         <div className="panel">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
             <button type="button" className="secondary-btn" onClick={() => setSelectedId(null)}>
-              ← Materyal Listesine Dön
+              {t('plantMaterials.detail.backToList')}
             </button>
             {detail && canWrite && detail.status !== 'archived' && (
               <button
@@ -690,37 +815,43 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   await loadList();
                 }}
               >
-                Arşivle
+                {t('plantMaterials.detail.archiveBtn')}
               </button>
             )}
           </div>
 
           {detailLoading || !detail ? (
-            <p className="muted">Materyal detayı yükleniyor...</p>
+            <p className="muted">{t('plantMaterials.detail.loading')}</p>
           ) : (
             <>
               <div style={{ marginBottom: '1rem' }}>
                 <h3 style={{ margin: 0 }}>{detail.materialCode} — {detail.name}</h3>
                 <div className="muted" style={{ marginTop: '0.25rem' }}>
-                  {MATERIAL_TYPE_LABELS[detail.materialType] ?? detail.materialType} • {detail.scientificName ? formatScientificText(detail.scientificName) : 'Bilimsel ad belirtilmedi'} • Genotip: {detail.genotype || '-'} • Ploidi: {detail.ploidy || '-'} • Durum: {STATUS_LABELS[detail.status]}
+                  {translateMap(MATERIAL_TYPE_KEYS, detail.materialType)} •{' '}
+                  {detail.scientificName
+                    ? formatScientificText(detail.scientificName)
+                    : t('plantMaterials.detail.noScientificName')}{' '}
+                  • {t('plantMaterials.detail.metaGenotype', { genotype: detail.genotype || '-' })} •{' '}
+                  {t('plantMaterials.detail.metaPloidy', { ploidy: detail.ploidy || '-' })} •{' '}
+                  {t('plantMaterials.detail.metaStatus', { status: translateMap(STATUS_KEYS, detail.status) })}
                 </div>
               </div>
 
               <div className="tab-row" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '1rem' }}>
                 {(
                   [
-                    ['overview', '1. Genel Bilgiler'],
-                    ['pedigree', '2. Soy Ağacı'],
-                    ['seed_lots', `3. Tohum Partileri (${detail.seedLots.length})`],
-                    ['explants', `4. Eksplantlar (${detail.explants.length})`],
-                    ['cultures', `5. In Vitro Kültürler (${detail.cultures.length})`],
-                    ['regenerations', `6. Rejenerasyon (${detail.regenerations.length})`],
-                    ['synthetic_seeds', `7. Sentetik Tohumlar (${detail.syntheticSeedBatches.length})`],
-                    ['storage', `8. Saklama (${detail.storageRecords.length})`],
-                    ['ploidy', `9. Ploidi & Doğrulama (${detail.ploidyVerifications.length})`],
-                    ['experiments', `10. Deneyler (${detail.experimentLinks.length})`],
-                    ['eln', '11. ELN Kayıtları'],
-                    ['datasets', `12. Veri Setleri (${detail.datasetLinks.length})`],
+                    ['overview', t('plantMaterials.tab.overview')],
+                    ['pedigree', t('plantMaterials.tab.pedigree')],
+                    ['seed_lots', t('plantMaterials.tab.seedLots', { count: detail.seedLots.length })],
+                    ['explants', t('plantMaterials.tab.explants', { count: detail.explants.length })],
+                    ['cultures', t('plantMaterials.tab.cultures', { count: detail.cultures.length })],
+                    ['regenerations', t('plantMaterials.tab.regenerations', { count: detail.regenerations.length })],
+                    ['synthetic_seeds', t('plantMaterials.tab.syntheticSeeds', { count: detail.syntheticSeedBatches.length })],
+                    ['storage', t('plantMaterials.tab.storage', { count: detail.storageRecords.length })],
+                    ['ploidy', t('plantMaterials.tab.ploidy', { count: detail.ploidyVerifications.length })],
+                    ['experiments', t('plantMaterials.tab.experiments', { count: detail.experimentLinks.length })],
+                    ['eln', t('plantMaterials.tab.eln')],
+                    ['datasets', t('plantMaterials.tab.datasets', { count: detail.datasetLinks.length })],
                   ] as Array<[DetailTab, string]>
                 ).map(([tabKey, label]) => (
                   <button
@@ -738,14 +869,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
               {activeTab === 'overview' && (
                 <div style={{ display: 'grid', gap: '1rem' }}>
                   <div className="info-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
-                    <div><strong>Cins / Tür / Alt Tür:</strong> {formatScientificText([detail.genus, detail.species, detail.subspecies].filter(Boolean).join(' ')) || '-'}</div>
-                    <div><strong>Çeşit / Hat:</strong> {detail.cultivarOrLine || '-'}</div>
-                    <div><strong>Genetik Kaynak:</strong> {detail.geneticSource || '-'}</div>
-                    <div><strong>Temin Edilen Kurum/Kişi:</strong> {detail.providerInstitutionOrPerson || '-'}</div>
-                    <div><strong>Temin / Giriş Tarihi:</strong> {detail.acquisitionDate || '-'} / {detail.labEntryDate || '-'}</div>
-                    <div><strong>Sorumlu Araştırmacı:</strong> {detail.responsibleResearcherName}</div>
-                    <div><strong>Proje:</strong> {detail.projectCode ? `${detail.projectCode} — ${detail.projectTitle}` : '-'}</div>
-                    <div><strong>Açıklama:</strong> {detail.description || '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.taxonomyLabel')}</strong> {formatScientificText([detail.genus, detail.species, detail.subspecies].filter(Boolean).join(' ')) || '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.cultivarLabel')}</strong> {detail.cultivarOrLine || '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.geneticSourceLabel')}</strong> {detail.geneticSource || '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.providerLabel')}</strong> {detail.providerInstitutionOrPerson || '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.datesLabel')}</strong> {detail.acquisitionDate || '-'} / {detail.labEntryDate || '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.researcherLabel')}</strong> {detail.responsibleResearcherName}</div>
+                    <div><strong>{t('plantMaterials.overview.projectLabel')}</strong> {detail.projectCode ? `${detail.projectCode} — ${detail.projectTitle}` : '-'}</div>
+                    <div><strong>{t('plantMaterials.overview.descriptionLabel')}</strong> {detail.description || '-'}</div>
                   </div>
 
                   <TypedFieldsForm
@@ -755,7 +886,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   />
 
                   <div>
-                    <h4>İlişkili Numuneler ({detail.linkedSamples.length})</h4>
+                    <h4>{t('plantMaterials.overview.linkedSamplesHeading', { count: detail.linkedSamples.length })}</h4>
                     {detail.linkedSamples.length > 0 && (
                       <ul>
                         {detail.linkedSamples.map((ls) => (
@@ -771,14 +902,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     {canWrite && (
                       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
                         <select value={linkSampleId} onChange={(e) => setLinkSampleId(e.target.value)}>
-                          <option value="">Numune seçin...</option>
+                          <option value="">{t('plantMaterials.overview.selectSamplePlaceholder')}</option>
                           {samplesList.map((s) => (
                             <option key={s.id} value={s.id}>{s.sampleCode} — {s.name}</option>
                           ))}
                         </select>
                         <input
                           type="text"
-                          placeholder="İlişki notu..."
+                          placeholder={t('plantMaterials.overview.relationshipNotePlaceholder')}
                           value={linkSampleNote}
                           onChange={(e) => setLinkSampleNote(e.target.value)}
                         />
@@ -793,7 +924,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             await loadDetail(detail.id);
                           }}
                         >
-                          Numune Bağla
+                          {t('plantMaterials.overview.linkSampleBtn')}
                         </button>
                       </div>
                     )}
@@ -805,38 +936,38 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
               {activeTab === 'pedigree' && (
                 <div style={{ display: 'grid', gap: '1rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h4 style={{ margin: 0 }}>Görsel Soy Ağacı</h4>
+                    <h4 style={{ margin: 0 }}>{t('plantMaterials.pedigree.visualHeading')}</h4>
                     <label>
-                      Kademeli Derinlik:{' '}
+                      {t('plantMaterials.pedigree.depthLabel')}{' '}
                       <select value={pedigreeDepth} onChange={(e) => setPedigreeDepth(Number(e.target.value))}>
-                        <option value={2}>2 Seviye</option>
-                        <option value={4}>4 Seviye</option>
-                        <option value={6}>6 Seviye</option>
-                        <option value={8}>8 Seviye</option>
+                        <option value={2}>{t('plantMaterials.pedigree.depthOption', { count: 2 })}</option>
+                        <option value={4}>{t('plantMaterials.pedigree.depthOption', { count: 4 })}</option>
+                        <option value={6}>{t('plantMaterials.pedigree.depthOption', { count: 6 })}</option>
+                        <option value={8}>{t('plantMaterials.pedigree.depthOption', { count: 8 })}</option>
                       </select>
                     </label>
                   </div>
 
                   {pedigree && renderPedigreeVisual(pedigree)}
 
-                  <h4>Soy İlişkileri Listesi ({pedigree?.edges.length ?? 0})</h4>
+                  <h4>{t('plantMaterials.pedigree.relationsListHeading', { count: pedigree?.edges.length ?? 0 })}</h4>
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
-                          <th>Kaynak Materyal</th>
-                          <th>İlişki Türü</th>
-                          <th>Türetilen Materyal</th>
-                          <th>Tarih</th>
-                          <th>Deney / ELN</th>
-                          <th>Açıklama</th>
+                          <th>{t('plantMaterials.pedigree.colSource')}</th>
+                          <th>{t('plantMaterials.pedigree.colType')}</th>
+                          <th>{t('plantMaterials.pedigree.colDerived')}</th>
+                          <th>{t('plantMaterials.pedigree.colDate')}</th>
+                          <th>{t('plantMaterials.pedigree.colExperimentEln')}</th>
+                          <th>{t('plantMaterials.pedigree.colDescription')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {(pedigree?.edges ?? []).map((edge) => (
                           <tr key={edge.id}>
                             <td>{edge.sourceMaterialCode} — {edge.sourceMaterialName}</td>
-                            <td>{RELATIONSHIP_LABELS[edge.relationshipType]}</td>
+                            <td>{translateMap(RELATIONSHIP_KEYS, edge.relationshipType)}</td>
                             <td>{edge.derivedMaterialCode} — {edge.derivedMaterialName}</td>
                             <td>{edge.operationDate}</td>
                             <td>{edge.experimentCode || '-'} / {edge.elnEntryCode || '-'}</td>
@@ -849,32 +980,32 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {canWrite && (
                     <div className="ui-subcard">
-                      <h5>Yeni Soy İlişkisi Ekle (Kaynak → {detail.materialCode})</h5>
+                      <h5>{t('plantMaterials.pedigree.addHeading', { code: detail.materialCode })}</h5>
                       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                         <select value={relSourceId} onChange={(e) => setRelSourceId(e.target.value)}>
-                          <option value="">Kaynak materyal seçin...</option>
+                          <option value="">{t('plantMaterials.pedigree.selectSource')}</option>
                           {items.filter((i) => i.id !== detail.id).map((i) => (
                             <option key={i.id} value={i.id}>{i.materialCode} — {i.name}</option>
                           ))}
                         </select>
                         <select value={relType} onChange={(e) => setRelType(e.target.value as PlantMaterialRelationshipType)}>
-                          {Object.entries(RELATIONSHIP_LABELS).map(([k, v]) => (
-                            <option key={k} value={k}>{v}</option>
+                          {Object.entries(RELATIONSHIP_KEYS).map(([k, key]) => (
+                            <option key={k} value={k}>{t(key)}</option>
                           ))}
                         </select>
                         <select value={relExpId} onChange={(e) => setRelExpId(e.target.value)}>
-                          <option value="">Deney (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.common.experimentOptional')}</option>
                           {experimentsList.map((ex) => (
                             <option key={ex.id} value={ex.id}>{ex.experimentCode}</option>
                           ))}
                         </select>
                         <select value={relElnId} onChange={(e) => setRelElnId(e.target.value)}>
-                          <option value="">ELN (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.common.elnOptional')}</option>
                           {elnList.map((el) => (
                             <option key={el.id} value={el.id}>{el.entryCode}</option>
                           ))}
                         </select>
-                        <input type="text" placeholder="Açıklama" value={relDesc} onChange={(e) => setRelDesc(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.common.descriptionPlaceholder')} value={relDesc} onChange={(e) => setRelDesc(e.target.value)} />
                         <button
                           type="button"
                           className="primary-btn"
@@ -892,11 +1023,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                               setRelDesc('');
                               await loadDetail(detail.id);
                             } catch (err) {
-                              setError(err instanceof Error ? err.message : 'Soy ilişkisi eklenemedi.');
+                              setError(err instanceof Error ? err.message : t('plantMaterials.error.relationshipFailed'));
                             }
                           }}
                         >
-                          İlişki Ekle
+                          {t('plantMaterials.pedigree.addBtn')}
                         </button>
                       </div>
                     </div>
@@ -911,13 +1042,13 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Parti Kodu</th>
-                          <th>Miktar</th>
-                          <th>Üretim Yılı</th>
-                          <th>Konum / Sıcaklık</th>
-                          <th>Çimlenme (%)</th>
-                          <th>Canlılık</th>
-                          <th>İşlem</th>
+                          <th>{t('plantMaterials.seedLots.colLotCode')}</th>
+                          <th>{t('plantMaterials.seedLots.colQuantity')}</th>
+                          <th>{t('plantMaterials.seedLots.colProductionYear')}</th>
+                          <th>{t('plantMaterials.seedLots.colLocationTemp')}</th>
+                          <th>{t('plantMaterials.seedLots.colGermination')}</th>
+                          <th>{t('plantMaterials.seedLots.colViability')}</th>
+                          <th>{t('plantMaterials.seedLots.colAction')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -927,7 +1058,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             <td>{sl.quantity} {sl.unit}</td>
                             <td>{sl.productionYear ?? '-'}</td>
                             <td>{sl.storageLocationText || '-'} {sl.storageTemperature ? `(${sl.storageTemperature})` : ''}</td>
-                            <td>{sl.germinationRate !== null ? `%${sl.germinationRate}` : '-'}</td>
+                            <td>
+                              {sl.germinationRate !== null
+                                ? t('plantMaterials.common.percentValue', { value: sl.germinationRate })
+                                : '-'}
+                            </td>
                             <td>{sl.viabilityStatus}</td>
                             <td>
                               <button
@@ -938,7 +1073,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                   setSelectedLotMovements({ lotId: sl.id, lotCode: sl.lotCode, items: res.movements });
                                 }}
                               >
-                                Hareket Geçmişi
+                                {t('plantMaterials.seedLots.movementHistoryBtn')}
                               </button>
                             </td>
                           </tr>
@@ -950,14 +1085,16 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {selectedLotMovements && (
                     <div className="ui-subtle-panel">
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <strong>{selectedLotMovements.lotCode} Hareket & Çimlenme Testi Geçmişi</strong>
-                        <button type="button" className="secondary-btn" onClick={() => setSelectedLotMovements(null)}>Kapat</button>
+                        <strong>{t('plantMaterials.seedLots.movementHistoryTitle', { lotCode: selectedLotMovements.lotCode })}</strong>
+                        <button type="button" className="secondary-btn" onClick={() => setSelectedLotMovements(null)}>{t('plantMaterials.common.closeBtn')}</button>
                       </div>
                       <ul>
                         {selectedLotMovements.items.map((m) => (
                           <li key={m.id}>
                             [{m.occurredAt.slice(0, 10)}] <strong>{m.movementType}</strong>: {m.quantityBefore} → {m.quantityAfter} (Δ {m.quantityDelta})
-                            {m.germinationRateRecorded !== null ? ` • Çimlenme: %${m.germinationRateRecorded}` : ''}
+                            {m.germinationRateRecorded !== null
+                              ? t('plantMaterials.seedLots.germinationRecorded', { rate: m.germinationRateRecorded })
+                              : ''}
                             {m.notes ? ` — ${m.notes}` : ''} ({m.performedByName})
                           </li>
                         ))}
@@ -968,19 +1105,19 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                       <div className="ui-subcard">
-                        <h5>Yeni Tohum Partisi</h5>
+                        <h5>{t('plantMaterials.seedLots.newHeading')}</h5>
                         <div style={{ display: 'grid', gap: '0.4rem' }}>
-                          <input type="text" placeholder="Parti Kodu (örn. LOT-2026-01)" value={lotCode} onChange={(e) => setLotCode(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.seedLots.lotCodePlaceholder')} value={lotCode} onChange={(e) => setLotCode(e.target.value)} />
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            <input type="number" placeholder="Miktar" value={lotQty} onChange={(e) => setLotQty(e.target.value)} />
-                            <input type="text" placeholder="Birim" value={lotUnit} onChange={(e) => setLotUnit(e.target.value)} />
-                            <input type="number" placeholder="Üretim Yılı" value={lotYear} onChange={(e) => setLotYear(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.common.quantityPlaceholder')} value={lotQty} onChange={(e) => setLotQty(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.common.unitPlaceholder')} value={lotUnit} onChange={(e) => setLotUnit(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.seedLots.productionYearPlaceholder')} value={lotYear} onChange={(e) => setLotYear(e.target.value)} />
                           </div>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            <input type="text" placeholder="Depolama Konumu" value={lotLocText} onChange={(e) => setLotLocText(e.target.value)} />
-                            <input type="text" placeholder="Sıcaklık" value={lotTemp} onChange={(e) => setLotTemp(e.target.value)} />
-                            <input type="number" placeholder="Nem %" value={lotHumidity} onChange={(e) => setLotHumidity(e.target.value)} />
-                            <input type="number" placeholder="Çimlenme %" value={lotGermRate} onChange={(e) => setLotGermRate(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.seedLots.storageLocationPlaceholder')} value={lotLocText} onChange={(e) => setLotLocText(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.seedLots.temperaturePlaceholder')} value={lotTemp} onChange={(e) => setLotTemp(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.seedLots.humidityPlaceholder')} value={lotHumidity} onChange={(e) => setLotHumidity(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.seedLots.germinationPlaceholder')} value={lotGermRate} onChange={(e) => setLotGermRate(e.target.value)} />
                           </div>
                           <button
                             type="button"
@@ -990,7 +1127,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                               await createSeedLotApi(detail.id, {
                                 lotCode,
                                 initialQuantity: Number(lotQty || 0),
-                                unit: lotUnit || 'tohum',
+                                unit: lotUnit || t('plantMaterials.seedLots.defaultUnit'),
                                 productionYear: lotYear ? Number(lotYear) : null,
                                 storageLocationText: lotLocText || null,
                                 storageTemperature: lotTemp || null,
@@ -1001,34 +1138,34 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                               await loadDetail(detail.id);
                             }}
                           >
-                            Parti Oluştur
+                            {t('plantMaterials.seedLots.createBtn')}
                           </button>
                         </div>
                       </div>
 
                       <div className="ui-subcard">
-                        <h5>Tohum Hareketi / Çimlenme Testi Kaydet</h5>
+                        <h5>{t('plantMaterials.seedLots.movementHeading')}</h5>
                         <div style={{ display: 'grid', gap: '0.4rem' }}>
                           <select value={movLotId} onChange={(e) => setMovLotId(e.target.value)}>
-                            <option value="">Parti seçin...</option>
+                            <option value="">{t('plantMaterials.seedLots.selectLot')}</option>
                             {detail.seedLots.map((sl) => (
                               <option key={sl.id} value={sl.id}>{sl.lotCode} ({sl.quantity} {sl.unit})</option>
                             ))}
                           </select>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
                             <select value={movType} onChange={(e) => setMovType(e.target.value)}>
-                              <option value="usage">Kullanım (-)</option>
-                              <option value="sowing">Ekim (-)</option>
-                              <option value="transfer">Transfer (-)</option>
-                              <option value="disposal">İmha (-)</option>
-                              <option value="loss">Kayıp (-)</option>
-                              <option value="addition">Ekleme (+)</option>
-                              <option value="germination_test">Çimlenme Testi</option>
+                              <option value="usage">{t('plantMaterials.seedLots.movType.usage')}</option>
+                              <option value="sowing">{t('plantMaterials.seedLots.movType.sowing')}</option>
+                              <option value="transfer">{t('plantMaterials.seedLots.movType.transfer')}</option>
+                              <option value="disposal">{t('plantMaterials.seedLots.movType.disposal')}</option>
+                              <option value="loss">{t('plantMaterials.seedLots.movType.loss')}</option>
+                              <option value="addition">{t('plantMaterials.seedLots.movType.addition')}</option>
+                              <option value="germination_test">{t('plantMaterials.seedLots.movType.germination_test')}</option>
                             </select>
-                            <input type="number" placeholder="Miktar" value={movQty} onChange={(e) => setMovQty(e.target.value)} />
-                            <input type="number" placeholder="Çimlenme %" value={movGermRate} onChange={(e) => setMovGermRate(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.common.quantityPlaceholder')} value={movQty} onChange={(e) => setMovQty(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.seedLots.germinationPlaceholder')} value={movGermRate} onChange={(e) => setMovGermRate(e.target.value)} />
                           </div>
-                          <input type="text" placeholder="Not" value={movNotes} onChange={(e) => setMovNotes(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.seedLots.notePlaceholder')} value={movNotes} onChange={(e) => setMovNotes(e.target.value)} />
                           <button
                             type="button"
                             className="primary-btn"
@@ -1044,11 +1181,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                 setMovNotes('');
                                 await loadDetail(detail.id);
                               } catch (err) {
-                                setError(err instanceof Error ? err.message : 'Tohum hareketi kaydedilemedi.');
+                                setError(err instanceof Error ? err.message : t('plantMaterials.error.seedMovementFailed'));
                               }
                             }}
                           >
-                            Hareket Kaydet
+                            {t('plantMaterials.seedLots.recordMovementBtn')}
                           </button>
                         </div>
                       </div>
@@ -1064,20 +1201,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Eksplant Kodu</th>
-                          <th>Tür</th>
-                          <th>Tohum Partisi</th>
-                          <th>Numune</th>
-                          <th>Alınma Tarihi</th>
-                          <th>Sterilizasyon</th>
-                          <th>Deney / ELN</th>
+                          <th>{t('plantMaterials.explants.colCode')}</th>
+                          <th>{t('plantMaterials.explants.colType')}</th>
+                          <th>{t('plantMaterials.explants.colSeedLot')}</th>
+                          <th>{t('plantMaterials.explants.colSample')}</th>
+                          <th>{t('plantMaterials.explants.colCollectionDate')}</th>
+                          <th>{t('plantMaterials.explants.colSterilization')}</th>
+                          <th>{t('plantMaterials.explants.colExperimentEln')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.explants.map((ex) => (
                           <tr key={ex.id}>
                             <td><strong>{ex.explantCode}</strong></td>
-                            <td>{EXPLANT_TYPE_LABELS[ex.explantType] ?? ex.explantType}</td>
+                            <td>{translateMap(EXPLANT_TYPE_KEYS, ex.explantType)}</td>
                             <td>{ex.seedLotCode || '-'}</td>
                             <td>{ex.sampleCode || '-'}</td>
                             <td>{ex.collectionDate}</td>
@@ -1091,35 +1228,35 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {canWrite && (
                     <div className="ui-subcard">
-                      <h5>Yeni Eksplant Kaydı</h5>
+                      <h5>{t('plantMaterials.explants.newHeading')}</h5>
                       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <input type="text" placeholder="Eksplant Kodu" value={explantCode} onChange={(e) => setExplantCode(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.explants.codePlaceholder')} value={explantCode} onChange={(e) => setExplantCode(e.target.value)} />
                         <select value={explantType} onChange={(e) => setExplantType(e.target.value)}>
-                          {Object.entries(EXPLANT_TYPE_LABELS).map(([k, v]) => (
-                            <option key={k} value={k}>{v}</option>
+                          {Object.entries(EXPLANT_TYPE_KEYS).map(([k, key]) => (
+                            <option key={k} value={k}>{t(key)}</option>
                           ))}
                         </select>
                         <select value={explantSeedLotId} onChange={(e) => setExplantSeedLotId(e.target.value)}>
-                          <option value="">Tohum Partisi (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.explants.seedLotOptional')}</option>
                           {detail.seedLots.map((sl) => (
                             <option key={sl.id} value={sl.id}>{sl.lotCode}</option>
                           ))}
                         </select>
                         <select value={explantSampleId} onChange={(e) => setExplantSampleId(e.target.value)}>
-                          <option value="">Numune (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.explants.sampleOptional')}</option>
                           {samplesList.map((s) => (
                             <option key={s.id} value={s.id}>{s.sampleCode}</option>
                           ))}
                         </select>
-                        <input type="text" placeholder="Sterilizasyon yöntemi" value={explantSteril} onChange={(e) => setExplantSteril(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.explants.sterilizationPlaceholder')} value={explantSteril} onChange={(e) => setExplantSteril(e.target.value)} />
                         <select value={explantExpId} onChange={(e) => setExplantExpId(e.target.value)}>
-                          <option value="">Deney (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.common.experimentOptional')}</option>
                           {experimentsList.map((ex) => (
                             <option key={ex.id} value={ex.id}>{ex.experimentCode}</option>
                           ))}
                         </select>
                         <select value={explantElnId} onChange={(e) => setExplantElnId(e.target.value)}>
-                          <option value="">ELN (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.common.elnOptional')}</option>
                           {elnList.map((el) => (
                             <option key={el.id} value={el.id}>{el.entryCode}</option>
                           ))}
@@ -1142,7 +1279,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             await loadDetail(detail.id);
                           }}
                         >
-                          Eksplant Ekle
+                          {t('plantMaterials.explants.addBtn')}
                         </button>
                       </div>
                     </div>
@@ -1157,23 +1294,31 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Kültür Kodu</th>
-                          <th>Tip</th>
-                          <th>Önceki Kültür</th>
-                          <th>Besi Ortamı & PGR</th>
-                          <th>Alt Kültür</th>
-                          <th>Sıcaklık / Fotoperiyot</th>
-                          <th>Durum</th>
-                          <th>İşlem</th>
+                          <th>{t('plantMaterials.cultures.colCode')}</th>
+                          <th>{t('plantMaterials.cultures.colType')}</th>
+                          <th>{t('plantMaterials.cultures.colParent')}</th>
+                          <th>{t('plantMaterials.cultures.colMediaLot')}</th>
+                          <th>{t('plantMaterials.cultures.colSubculture')}</th>
+                          <th>{t('plantMaterials.cultures.colTempPhotoperiod')}</th>
+                          <th>{t('plantMaterials.cultures.colStatus')}</th>
+                          <th>{t('plantMaterials.cultures.colContaminationAgent')}</th>
+                          <th>{t('plantMaterials.cultures.colAction')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.cultures.map((c) => (
                           <tr key={c.id}>
                             <td><strong>{c.cultureCode}</strong></td>
-                            <td>{CULTURE_TYPE_LABELS[c.cultureType] ?? c.cultureType}</td>
+                            <td>{translateMap(CULTURE_TYPE_KEYS, c.cultureType)}</td>
                             <td>{c.parentCultureCode || '-'}</td>
-                            <td>{c.mediaName} {c.plantGrowthRegulators ? `(${c.plantGrowthRegulators})` : ''}</td>
+                            <td>
+                              {c.mediaName} {c.plantGrowthRegulators ? `(${c.plantGrowthRegulators})` : ''}
+                              {c.mediaBatchCode && (
+                                <div className="small-text muted mono-code">
+                                  {t('plantMaterials.cultures.lotPrefix', { code: c.mediaBatchCode })}
+                                </div>
+                              )}
+                            </td>
                             <td>{c.subcultureCount}</td>
                             <td>{c.temperatureC ?? '-'} °C / {c.photoperiod || '-'}</td>
                             <td>
@@ -1185,18 +1330,44 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                     await loadDetail(detail.id);
                                   }}
                                 >
-                                  {Object.entries(CULTURE_STATUS_LABELS).map(([k, v]) => (
-                                    <option key={k} value={k}>{v}</option>
+                                  {Object.entries(CULTURE_STATUS_KEYS).map(([k, key]) => (
+                                    <option key={k} value={k}>{t(key)}</option>
                                   ))}
                                 </select>
                               ) : (
-                                CULTURE_STATUS_LABELS[c.status] ?? c.status
+                                translateMap(CULTURE_STATUS_KEYS, c.status)
+                              )}
+                            </td>
+                            <td>
+                              {canWrite ? (
+                                <select
+                                  aria-label={t('plantMaterials.cultures.contaminationAgentAria', { code: c.cultureCode })}
+                                  value={c.contaminationAgent ?? 'none'}
+                                  onChange={async (e) => {
+                                    const nextAgent = e.target.value as ContaminationAgent;
+                                    await updateInVitroCultureApi(c.id, {
+                                      contaminationAgent: nextAgent,
+                                      status: nextAgent !== 'none' ? 'contaminated' : c.status,
+                                    });
+                                    await loadDetail(detail.id);
+                                  }}
+                                >
+                                  {Object.entries(CONTAMINATION_AGENT_KEYS).map(([k, key]) => (
+                                    <option key={k} value={k}>{t(key)}</option>
+                                  ))}
+                                </select>
+                              ) : (
+                                translateMap(
+                                  CONTAMINATION_AGENT_KEYS,
+                                  c.contaminationAgent ?? 'none',
+                                  t('plantMaterials.cultures.cleanFallback')
+                                )
                               )}
                             </td>
                             <td>
                               {canWrite && (
                                 <button type="button" className="secondary-btn" onClick={() => setSubParentId(c.id)}>
-                                  Alt Kültür Başlat
+                                  {t('plantMaterials.cultures.startSubcultureBtn')}
                                 </button>
                               )}
                             </td>
@@ -1208,11 +1379,15 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {detail.subcultureEvents.length > 0 && (
                     <div>
-                      <h5>Alt Kültür Zinciri ({detail.subcultureEvents.length})</h5>
+                      <h5>{t('plantMaterials.cultures.subcultureChainHeading', { count: detail.subcultureEvents.length })}</h5>
                       <ul>
                         {detail.subcultureEvents.map((se) => (
                           <li key={se.id}>
-                            [{se.subcultureDate}] {se.previousCultureCode} → <strong>{se.newCultureCode}</strong> (Ortam: {se.newMediaName}) {se.transferredAmount ? `• Miktar: ${se.transferredAmount}` : ''}
+                            [{se.subcultureDate}] {se.previousCultureCode} → <strong>{se.newCultureCode}</strong> (
+                            {t('plantMaterials.cultures.subcultureMediaLabel', { media: se.newMediaName })})
+                            {se.transferredAmount
+                              ? t('plantMaterials.cultures.subcultureAmountLabel', { amount: se.transferredAmount })
+                              : ''}
                           </li>
                         ))}
                       </ul>
@@ -1222,35 +1397,64 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                       <div className="ui-subcard">
-                        <h5>Yeni In Vitro Kültür Başlat</h5>
+                        <h5>{t('plantMaterials.cultures.newHeading')}</h5>
                         <div style={{ display: 'grid', gap: '0.4rem' }}>
-                          <input type="text" placeholder="Kültür Kodu" value={cultCode} onChange={(e) => setCultCode(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.cultures.codePlaceholder')} value={cultCode} onChange={(e) => setCultCode(e.target.value)} />
                           <select value={cultExplantId} onChange={(e) => setCultExplantId(e.target.value)}>
-                            <option value="">Kaynak Eksplant (opsiyonel)</option>
+                            <option value="">{t('plantMaterials.cultures.explantOptional')}</option>
                             {detail.explants.map((ex) => (
                               <option key={ex.id} value={ex.id}>{ex.explantCode}</option>
                             ))}
                           </select>
                           <select value={cultType} onChange={(e) => setCultType(e.target.value)}>
-                            {Object.entries(CULTURE_TYPE_LABELS).map(([k, v]) => (
-                              <option key={k} value={k}>{v}</option>
+                            {Object.entries(CULTURE_TYPE_KEYS).map(([k, key]) => (
+                              <option key={k} value={k}>{t(key)}</option>
                             ))}
                           </select>
-                          <input type="text" placeholder="Besi ortamı" value={cultMedia} onChange={(e) => setCultMedia(e.target.value)} />
-                          <input type="text" placeholder="Büyüme düzenleyiciler (PGR)" value={cultPgr} onChange={(e) => setCultPgr(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.cultures.mediaPlaceholder')} value={cultMedia} onChange={(e) => setCultMedia(e.target.value)} />
+                          <select
+                            aria-label={t('plantMaterials.cultures.mediaBatchAria')}
+                            data-testid="culture-media-batch-select"
+                            value={cultMediaBatchId}
+                            onChange={(e) => {
+                              setCultMediaBatchId(e.target.value);
+                              const chosen = mediaBatchesList.find((b) => b.id === e.target.value);
+                              if (chosen) {
+                                setCultMedia(chosen.recipeName);
+                              }
+                            }}
+                          >
+                            <option value="">{t('plantMaterials.cultures.mediaBatchOptional')}</option>
+                            {mediaBatchesList.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.batchCode} — {b.recipeName} ({b.preparedVolumeMl} mL)
+                              </option>
+                            ))}
+                          </select>
+                          <select
+                            aria-label={t('plantMaterials.cultures.contaminationAgentSelectAria')}
+                            data-testid="culture-contamination-agent-select"
+                            value={cultContamAgent}
+                            onChange={(e) => setCultContamAgent(e.target.value as ContaminationAgent)}
+                          >
+                            {Object.entries(CONTAMINATION_AGENT_KEYS).map(([k, key]) => (
+                              <option key={k} value={k}>{t(key)}</option>
+                            ))}
+                          </select>
+                          <input type="text" placeholder={t('plantMaterials.cultures.pgrPlaceholder')} value={cultPgr} onChange={(e) => setCultPgr(e.target.value)} />
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            <input type="number" placeholder="Sıcaklık °C" value={cultTemp} onChange={(e) => setCultTemp(e.target.value)} />
-                            <input type="text" placeholder="Fotoperiyot" value={cultPhoto} onChange={(e) => setCultPhoto(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.cultures.tempPlaceholder')} value={cultTemp} onChange={(e) => setCultTemp(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.cultures.photoperiodPlaceholder')} value={cultPhoto} onChange={(e) => setCultPhoto(e.target.value)} />
                           </div>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
                             <select value={cultExpId} onChange={(e) => setCultExpId(e.target.value)}>
-                              <option value="">Deney (opsiyonel)</option>
+                              <option value="">{t('plantMaterials.common.experimentOptional')}</option>
                               {experimentsList.map((ex) => (
                                 <option key={ex.id} value={ex.id}>{ex.experimentCode}</option>
                               ))}
                             </select>
                             <select value={cultElnId} onChange={(e) => setCultElnId(e.target.value)}>
-                              <option value="">ELN (opsiyonel)</option>
+                              <option value="">{t('plantMaterials.common.elnOptional')}</option>
                               {elnList.map((el) => (
                                 <option key={el.id} value={el.id}>{el.entryCode}</option>
                               ))}
@@ -1266,6 +1470,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                 explantId: cultExplantId || null,
                                 cultureType: cultType,
                                 mediaName: cultMedia,
+                                mediaBatchId: cultMediaBatchId || null,
+                                contaminationAgent: cultContamAgent,
                                 plantGrowthRegulators: cultPgr || null,
                                 temperatureC: cultTemp ? Number(cultTemp) : null,
                                 photoperiod: cultPhoto || null,
@@ -1273,28 +1479,35 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                 elnEntryId: cultElnId || null,
                               });
                               setCultCode('');
+                              setCultMediaBatchId('');
+                              setCultContamAgent('none');
                               await loadDetail(detail.id);
                             }}
                           >
-                            Kültür Başlat
+                            {t('plantMaterials.cultures.startBtn')}
                           </button>
                         </div>
                       </div>
 
                       <div className="ui-subcard">
-                        <h5>Alt Kültür İşlemi</h5>
+                        <h5>{t('plantMaterials.cultures.subcultureHeading')}</h5>
                         <div style={{ display: 'grid', gap: '0.4rem' }}>
                           <select value={subParentId} onChange={(e) => setSubParentId(e.target.value)}>
-                            <option value="">Önceki kültürü seçin...</option>
+                            <option value="">{t('plantMaterials.cultures.selectParentCulture')}</option>
                             {detail.cultures.map((c) => (
-                              <option key={c.id} value={c.id}>{c.cultureCode} (Alt kültür: {c.subcultureCount})</option>
+                              <option key={c.id} value={c.id}>
+                                {t('plantMaterials.cultures.parentCultureOption', {
+                                  code: c.cultureCode,
+                                  count: c.subcultureCount,
+                                })}
+                              </option>
                             ))}
                           </select>
-                          <input type="text" placeholder="Yeni Kültür Kodu" value={subNewCode} onChange={(e) => setSubNewCode(e.target.value)} />
-                          <input type="text" placeholder="Yeni Besi Ortamı" value={subNewMedia} onChange={(e) => setSubNewMedia(e.target.value)} />
-                          <input type="text" placeholder="Aktarılan Miktar" value={subAmount} onChange={(e) => setSubAmount(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.cultures.newCodePlaceholder')} value={subNewCode} onChange={(e) => setSubNewCode(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.cultures.newMediaPlaceholder')} value={subNewMedia} onChange={(e) => setSubNewMedia(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.cultures.transferredAmountPlaceholder')} value={subAmount} onChange={(e) => setSubAmount(e.target.value)} />
                           <select value={subElnId} onChange={(e) => setSubElnId(e.target.value)}>
-                            <option value="">ELN (opsiyonel)</option>
+                            <option value="">{t('plantMaterials.common.elnOptional')}</option>
                             {elnList.map((el) => (
                               <option key={el.id} value={el.id}>{el.entryCode}</option>
                             ))}
@@ -1314,7 +1527,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                               await loadDetail(detail.id);
                             }}
                           >
-                            Alt Kültür Oluştur
+                            {t('plantMaterials.cultures.createSubcultureBtn')}
                           </button>
                         </div>
                       </div>
@@ -1330,14 +1543,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Rejenerant Kodu</th>
-                          <th>Kaynak Kültür</th>
-                          <th>Bağımsız Materyal</th>
-                          <th>Tarih</th>
-                          <th>Sürgün</th>
-                          <th>Köklenme</th>
-                          <th>Aklimatizasyon</th>
-                          <th>Ploidi</th>
+                          <th>{t('plantMaterials.regenerations.colCode')}</th>
+                          <th>{t('plantMaterials.regenerations.colSourceCulture')}</th>
+                          <th>{t('plantMaterials.regenerations.colIndependentMaterial')}</th>
+                          <th>{t('plantMaterials.regenerations.colDate')}</th>
+                          <th>{t('plantMaterials.regenerations.colShoots')}</th>
+                          <th>{t('plantMaterials.regenerations.colRooting')}</th>
+                          <th>{t('plantMaterials.regenerations.colAcclimatization')}</th>
+                          <th>{t('plantMaterials.regenerations.colPloidy')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1365,20 +1578,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {canWrite && (
                     <div className="ui-subcard">
-                      <h5>Yeni Rejenerant Bitki Kaydet (Bağımsız Materyal Kimliğiyle)</h5>
+                      <h5>{t('plantMaterials.regenerations.newHeading')}</h5>
                       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                        <input type="text" placeholder="Rejenerant Kodu" value={regCode} onChange={(e) => setRegCode(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.regenerations.codePlaceholder')} value={regCode} onChange={(e) => setRegCode(e.target.value)} />
                         <select value={regCultureId} onChange={(e) => setRegCultureId(e.target.value)}>
-                          <option value="">Kaynak Kültür seçin...</option>
+                          <option value="">{t('plantMaterials.regenerations.selectSourceCulture')}</option>
                           {detail.cultures.map((c) => (
                             <option key={c.id} value={c.id}>{c.cultureCode}</option>
                           ))}
                         </select>
-                        <input type="text" placeholder="Rejenerasyon Yöntemi" value={regMethod} onChange={(e) => setRegMethod(e.target.value)} />
-                        <input type="number" placeholder="Sürgün Sayısı" value={regShoots} onChange={(e) => setRegShoots(e.target.value)} />
-                        <input type="text" placeholder="Köklenme" value={regRooting} onChange={(e) => setRegRooting(e.target.value)} />
-                        <input type="text" placeholder="Aklimatizasyon" value={regAcclim} onChange={(e) => setRegAcclim(e.target.value)} />
-                        <input type="text" placeholder="Ploidi" value={regPloidy} onChange={(e) => setRegPloidy(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.regenerations.methodPlaceholder')} value={regMethod} onChange={(e) => setRegMethod(e.target.value)} />
+                        <input type="number" placeholder={t('plantMaterials.regenerations.shootCountPlaceholder')} value={regShoots} onChange={(e) => setRegShoots(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.regenerations.rootingPlaceholder')} value={regRooting} onChange={(e) => setRegRooting(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.regenerations.acclimatizationPlaceholder')} value={regAcclim} onChange={(e) => setRegAcclim(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.regenerations.ploidyPlaceholder')} value={regPloidy} onChange={(e) => setRegPloidy(e.target.value)} />
                         <button
                           type="button"
                           className="primary-btn"
@@ -1398,7 +1611,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             await loadDetail(detail.id);
                           }}
                         >
-                          Rejenerant Kaydet
+                          {t('plantMaterials.regenerations.saveBtn')}
                         </button>
                       </div>
                     </div>
@@ -1413,13 +1626,13 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Parti Kodu</th>
-                          <th>Kapsül Matriksi</th>
-                          <th>Aljinat / CaCl2</th>
-                          <th>Saklama</th>
-                          <th>Miktar</th>
-                          <th>Canlılık / Dönüşüm</th>
-                          <th>Testler</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colBatchCode')}</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colMatrix')}</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colAlginateCacl2')}</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colStorage')}</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colQuantity')}</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colViabilityConversion')}</th>
+                          <th>{t('plantMaterials.syntheticSeeds.colTests')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1440,7 +1653,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                   setSelectedSynBatchTests({ batchId: b.id, batchCode: b.batchCode, items: res.tests });
                                 }}
                               >
-                                Test Geçmişi
+                                {t('plantMaterials.syntheticSeeds.testHistoryBtn')}
                               </button>
                             </td>
                           </tr>
@@ -1452,13 +1665,25 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {selectedSynBatchTests && (
                     <div className="ui-subtle-panel">
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <strong>{selectedSynBatchTests.batchCode} Canlılık ve Dönüşüm Test Geçmişi</strong>
-                        <button type="button" className="secondary-btn" onClick={() => setSelectedSynBatchTests(null)}>Kapat</button>
+                        <strong>
+                          {t('plantMaterials.syntheticSeeds.testHistoryTitle', {
+                            batchCode: selectedSynBatchTests.batchCode,
+                          })}
+                        </strong>
+                        <button type="button" className="secondary-btn" onClick={() => setSelectedSynBatchTests(null)}>
+                          {t('plantMaterials.common.closeBtn')}
+                        </button>
                       </div>
                       <ul>
-                        {selectedSynBatchTests.items.map((t) => (
-                          <li key={t.id}>
-                            [{t.testDate}] Canlılık: %{t.viabilityPercent ?? '-'} • Dönüşüm: %{t.conversionPercent ?? '-'} • Bütünlük: {t.capsuleIntegrity || '-'} ({t.performedByName})
+                        {selectedSynBatchTests.items.map((test) => (
+                          <li key={test.id}>
+                            [{test.testDate}]{' '}
+                            {t('plantMaterials.syntheticSeeds.testRecordLine', {
+                              viability: test.viabilityPercent ?? '-',
+                              conversion: test.conversionPercent ?? '-',
+                              integrity: test.capsuleIntegrity || '-',
+                            })}{' '}
+                            ({test.performedByName})
                           </li>
                         ))}
                       </ul>
@@ -1468,18 +1693,18 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                       <div className="ui-subcard">
-                        <h5>Yeni Sentetik Tohum Partisi</h5>
+                        <h5>{t('plantMaterials.syntheticSeeds.newHeading')}</h5>
                         <div style={{ display: 'grid', gap: '0.4rem' }}>
-                          <input type="text" placeholder="Parti Kodu" value={synCode} onChange={(e) => setSynCode(e.target.value)} />
-                          <input type="text" placeholder="Kapsül Matriksi" value={synMatrix} onChange={(e) => setSynMatrix(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.syntheticSeeds.batchCodePlaceholder')} value={synCode} onChange={(e) => setSynCode(e.target.value)} />
+                          <input type="text" placeholder={t('plantMaterials.syntheticSeeds.matrixPlaceholder')} value={synMatrix} onChange={(e) => setSynMatrix(e.target.value)} />
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            <input type="text" placeholder="Sodyum Aljinat" value={synAlg} onChange={(e) => setSynAlg(e.target.value)} />
-                            <input type="text" placeholder="CaCl2" value={synCacl} onChange={(e) => setSynCacl(e.target.value)} />
-                            <input type="text" placeholder="Sertleştirme" value={synHard} onChange={(e) => setSynHard(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.syntheticSeeds.alginatePlaceholder')} value={synAlg} onChange={(e) => setSynAlg(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.syntheticSeeds.cacl2Placeholder')} value={synCacl} onChange={(e) => setSynCacl(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.syntheticSeeds.hardeningPlaceholder')} value={synHard} onChange={(e) => setSynHard(e.target.value)} />
                           </div>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            <input type="text" placeholder="Saklama Sıcaklığı" value={synTemp} onChange={(e) => setSynTemp(e.target.value)} />
-                            <input type="number" placeholder="Parti Miktarı" value={synQty} onChange={(e) => setSynQty(e.target.value)} />
+                            <input type="text" placeholder={t('plantMaterials.syntheticSeeds.storageTempPlaceholder')} value={synTemp} onChange={(e) => setSynTemp(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.syntheticSeeds.batchQtyPlaceholder')} value={synQty} onChange={(e) => setSynQty(e.target.value)} />
                           </div>
                           <button
                             type="button"
@@ -1499,23 +1724,23 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                               await loadDetail(detail.id);
                             }}
                           >
-                            Sentetik Tohum Partisi Oluştur
+                            {t('plantMaterials.syntheticSeeds.createBtn')}
                           </button>
                         </div>
                       </div>
 
                       <div className="ui-subcard">
-                        <h5>Canlılık / Dönüşüm Testi Ekle</h5>
+                        <h5>{t('plantMaterials.syntheticSeeds.addTestHeading')}</h5>
                         <div style={{ display: 'grid', gap: '0.4rem' }}>
                           <select value={synTestBatchId} onChange={(e) => setSynTestBatchId(e.target.value)}>
-                            <option value="">Parti seçin...</option>
+                            <option value="">{t('plantMaterials.seedLots.selectLot')}</option>
                             {detail.syntheticSeedBatches.map((b) => (
                               <option key={b.id} value={b.id}>{b.batchCode}</option>
                             ))}
                           </select>
                           <div style={{ display: 'flex', gap: '0.4rem' }}>
-                            <input type="number" placeholder="Canlılık %" value={synTestViability} onChange={(e) => setSynTestViability(e.target.value)} />
-                            <input type="number" placeholder="Dönüşüm %" value={synTestConversion} onChange={(e) => setSynTestConversion(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.syntheticSeeds.viabilityPlaceholder')} value={synTestViability} onChange={(e) => setSynTestViability(e.target.value)} />
+                            <input type="number" placeholder={t('plantMaterials.syntheticSeeds.conversionPlaceholder')} value={synTestConversion} onChange={(e) => setSynTestConversion(e.target.value)} />
                           </div>
                           <button
                             type="button"
@@ -1529,7 +1754,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                               await loadDetail(detail.id);
                             }}
                           >
-                            Test Sonucu Kaydet
+                            {t('plantMaterials.syntheticSeeds.saveTestBtn')}
                           </button>
                         </div>
                       </div>
@@ -1545,24 +1770,29 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Saklama Türü</th>
-                          <th>Konum / Kriyo Hiyerarşisi</th>
-                          <th>Sıcaklık</th>
-                          <th>Miktar</th>
-                          <th>Kontrol Tarihi</th>
-                          <th>Durum</th>
-                          <th>İşlem</th>
+                          <th>{t('plantMaterials.storage.colType')}</th>
+                          <th>{t('plantMaterials.storage.colLocationCryo')}</th>
+                          <th>{t('plantMaterials.storage.colTemp')}</th>
+                          <th>{t('plantMaterials.storage.colQuantity')}</th>
+                          <th>{t('plantMaterials.storage.colCheckDate')}</th>
+                          <th>{t('plantMaterials.storage.colStatus')}</th>
+                          <th>{t('plantMaterials.storage.colAction')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.storageRecords.map((sr) => (
                           <tr key={sr.id}>
-                            <td>{STORAGE_TYPE_LABELS[sr.storageType] ?? sr.storageType}</td>
+                            <td>{translateMap(STORAGE_TYPE_KEYS, sr.storageType)}</td>
                             <td>
                               {sr.storageLocationText || '-'}
                               {sr.cryoTank ? (
                                 <div className="muted" style={{ fontSize: '0.8rem' }}>
-                                  Tank: {sr.cryoTank} / Raf: {sr.cryoRack || '-'} / Kutu: {sr.cryoBox || '-'} / Tüp: {sr.cryoTube || '-'}
+                                  {t('plantMaterials.storage.cryoHierarchy', {
+                                    tank: sr.cryoTank,
+                                    rack: sr.cryoRack || '-',
+                                    box: sr.cryoBox || '-',
+                                    tube: sr.cryoTube || '-',
+                                  })}
                                 </div>
                               ) : null}
                             </td>
@@ -1578,12 +1808,12 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                   onClick={async () => {
                                     await recordMaterialStorageMovementApi(sr.id, {
                                       movementType: 'check',
-                                      notes: 'Periyodik saklama kontrolü yapıldı',
+                                      notes: t('plantMaterials.storage.periodicCheckNote'),
                                     });
                                     await loadDetail(detail.id);
                                   }}
                                 >
-                                  Kontrol Et
+                                  {t('plantMaterials.storage.checkBtn')}
                                 </button>
                               )}
                             </td>
@@ -1595,22 +1825,22 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {canWrite && (
                     <div className="ui-subcard">
-                      <h5>Yeni Saklama / Muhafaza Kaydı</h5>
+                      <h5>{t('plantMaterials.storage.newHeading')}</h5>
                       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                         <select value={stType} onChange={(e) => setStType(e.target.value)}>
-                          {Object.entries(STORAGE_TYPE_LABELS).map(([k, v]) => (
-                            <option key={k} value={k}>{v}</option>
+                          {Object.entries(STORAGE_TYPE_KEYS).map(([k, key]) => (
+                            <option key={k} value={k}>{t(key)}</option>
                           ))}
                         </select>
-                        <input type="text" placeholder="Konum" value={stLocText} onChange={(e) => setStLocText(e.target.value)} />
-                        <input type="text" placeholder="Kriyo Tank" value={stTank} onChange={(e) => setStTank(e.target.value)} />
-                        <input type="text" placeholder="Raf" value={stRack} onChange={(e) => setStRack(e.target.value)} />
-                        <input type="text" placeholder="Kutu" value={stBox} onChange={(e) => setStBox(e.target.value)} />
-                        <input type="text" placeholder="Tüp" value={stTube} onChange={(e) => setStTube(e.target.value)} />
-                        <input type="number" placeholder="Sıcaklık °C" value={stTemp} onChange={(e) => setStTemp(e.target.value)} />
-                        <input type="date" title="Sonraki kontrol tarihi" value={stNextCheck} onChange={(e) => setStNextCheck(e.target.value)} />
-                        <input type="number" placeholder="Miktar" value={stQty} onChange={(e) => setStQty(e.target.value)} />
-                        <input type="text" placeholder="Birim" value={stUnit} onChange={(e) => setStUnit(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.storage.locationPlaceholder')} value={stLocText} onChange={(e) => setStLocText(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.storage.cryoTankPlaceholder')} value={stTank} onChange={(e) => setStTank(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.storage.rackPlaceholder')} value={stRack} onChange={(e) => setStRack(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.storage.boxPlaceholder')} value={stBox} onChange={(e) => setStBox(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.storage.tubePlaceholder')} value={stTube} onChange={(e) => setStTube(e.target.value)} />
+                        <input type="number" placeholder={t('plantMaterials.cultures.tempPlaceholder')} value={stTemp} onChange={(e) => setStTemp(e.target.value)} />
+                        <input type="date" title={t('plantMaterials.storage.nextCheckDateTitle')} value={stNextCheck} onChange={(e) => setStNextCheck(e.target.value)} />
+                        <input type="number" placeholder={t('plantMaterials.common.quantityPlaceholder')} value={stQty} onChange={(e) => setStQty(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.common.unitPlaceholder')} value={stUnit} onChange={(e) => setStUnit(e.target.value)} />
                         <button
                           type="button"
                           className="primary-btn"
@@ -1630,7 +1860,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             await loadDetail(detail.id);
                           }}
                         >
-                          Saklama Kaydı Ekle
+                          {t('plantMaterials.storage.addBtn')}
                         </button>
                       </div>
                     </div>
@@ -1645,19 +1875,19 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     <table>
                       <thead>
                         <tr>
-                          <th>Test Türü</th>
-                          <th>Tarih</th>
-                          <th>Yöntem</th>
-                          <th>Sonuç</th>
-                          <th>Ploidi</th>
-                          <th>Durum</th>
-                          <th>Veri Seti</th>
+                          <th>{t('plantMaterials.ploidy.colTestType')}</th>
+                          <th>{t('plantMaterials.ploidy.colDate')}</th>
+                          <th>{t('plantMaterials.ploidy.colMethod')}</th>
+                          <th>{t('plantMaterials.ploidy.colResult')}</th>
+                          <th>{t('plantMaterials.ploidy.colPloidy')}</th>
+                          <th>{t('plantMaterials.ploidy.colStatus')}</th>
+                          <th>{t('plantMaterials.ploidy.colDataset')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.ploidyVerifications.map((pv) => (
                           <tr key={pv.id}>
-                            <td>{PLOIDY_TEST_LABELS[pv.testType] ?? pv.testType}</td>
+                            <td>{translateMap(PLOIDY_TEST_KEYS, pv.testType)}</td>
                             <td>{pv.testDate}</td>
                             <td>{pv.methodUsed || '-'}</td>
                             <td>{pv.resultSummary}</td>
@@ -1672,18 +1902,18 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {canWrite && (
                     <div className="ui-subcard">
-                      <h5>Yeni Ploidi / Genetik Doğrulama Kaydı (Geçmiş Korunur)</h5>
+                      <h5>{t('plantMaterials.ploidy.newHeading')}</h5>
                       <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                         <select value={plType} onChange={(e) => setPlType(e.target.value)}>
-                          {Object.entries(PLOIDY_TEST_LABELS).map(([k, v]) => (
-                            <option key={k} value={k}>{v}</option>
+                          {Object.entries(PLOIDY_TEST_KEYS).map(([k, key]) => (
+                            <option key={k} value={k}>{t(key)}</option>
                           ))}
                         </select>
-                        <input type="text" placeholder="Yöntem" value={plMethod} onChange={(e) => setPlMethod(e.target.value)} />
-                        <input type="text" placeholder="Sonuç Özeti" value={plResult} onChange={(e) => setPlResult(e.target.value)} />
-                        <input type="text" placeholder="Ploidi (örn. 2n = 2x)" value={plPloidy} onChange={(e) => setPlPloidy(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.ploidy.methodPlaceholder')} value={plMethod} onChange={(e) => setPlMethod(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.ploidy.resultSummaryPlaceholder')} value={plResult} onChange={(e) => setPlResult(e.target.value)} />
+                        <input type="text" placeholder={t('plantMaterials.ploidy.ploidyPlaceholder')} value={plPloidy} onChange={(e) => setPlPloidy(e.target.value)} />
                         <select value={plDatasetId} onChange={(e) => setPlDatasetId(e.target.value)}>
-                          <option value="">Veri Seti (opsiyonel)</option>
+                          <option value="">{t('plantMaterials.ploidy.datasetOptional')}</option>
                           {datasetsList.map((d) => (
                             <option key={d.id} value={d.id}>{d.datasetCode}</option>
                           ))}
@@ -1704,7 +1934,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             await loadDetail(detail.id);
                           }}
                         >
-                          Doğrulama Kaydet
+                          {t('plantMaterials.ploidy.saveBtn')}
                         </button>
                       </div>
                     </div>
@@ -1721,19 +1951,21 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                         <button type="button" className="link-btn" onClick={() => onOpenExperiment?.(el.experimentId)}>
                           {el.experimentCode} — {el.experimentTitle}
                         </button>{' '}
-                        ({el.roleInExperiment}) {el.seedLotCode ? `• Tohum: ${el.seedLotCode}` : ''} {el.cultureCode ? `• Kültür: ${el.cultureCode}` : ''}
+                        ({el.roleInExperiment}){' '}
+                        {el.seedLotCode ? t('plantMaterials.experiments.seedLotPrefix', { code: el.seedLotCode }) : ''}{' '}
+                        {el.cultureCode ? t('plantMaterials.experiments.culturePrefix', { code: el.cultureCode }) : ''}
                       </li>
                     ))}
                   </ul>
                   {canWrite && (
                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <select value={linkExpId} onChange={(e) => setLinkExpId(e.target.value)}>
-                        <option value="">Deney seçin...</option>
+                        <option value="">{t('plantMaterials.experiments.selectExperiment')}</option>
                         {experimentsList.map((ex) => (
                           <option key={ex.id} value={ex.id}>{ex.experimentCode} — {ex.title}</option>
                         ))}
                       </select>
-                      <input type="text" placeholder="Deneydeki rolü" value={linkExpRole} onChange={(e) => setLinkExpRole(e.target.value)} />
+                      <input type="text" placeholder={t('plantMaterials.experiments.rolePlaceholder')} value={linkExpRole} onChange={(e) => setLinkExpRole(e.target.value)} />
                       <button
                         type="button"
                         className="primary-btn"
@@ -1747,7 +1979,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                           await loadDetail(detail.id);
                         }}
                       >
-                        Deneye Bağla
+                        {t('plantMaterials.experiments.linkBtn')}
                       </button>
                     </div>
                   )}
@@ -1757,14 +1989,44 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
               {/* Tab 11: ELN Records */}
               {activeTab === 'eln' && (
                 <div>
-                  <p className="muted">Soy ilişkileri, eksplantlar, kültürler, alt kültürler, rejenerasyon ve doğrulamalara bağlı ELN kayıtları:</p>
+                  <p className="muted">{t('plantMaterials.eln.intro')}</p>
                   <ul>
                     {[
-                      ...detail.ancestors.filter((a) => a.elnEntryId).map((a) => ({ id: a.elnEntryId!, code: a.elnEntryCode!, ctx: `Soy (${a.relationshipType})` })),
-                      ...detail.explants.filter((x) => x.elnEntryId).map((x) => ({ id: x.elnEntryId!, code: x.elnEntryCode!, ctx: `Eksplant (${x.explantCode})` })),
-                      ...detail.cultures.filter((c) => c.elnEntryId).map((c) => ({ id: c.elnEntryId!, code: c.elnEntryCode!, ctx: `Kültür (${c.cultureCode})` })),
-                      ...detail.regenerations.filter((r) => r.elnEntryId).map((r) => ({ id: r.elnEntryId!, code: r.elnEntryCode!, ctx: `Rejenerasyon (${r.regenerantCode})` })),
-                      ...detail.ploidyVerifications.filter((p) => p.elnEntryId).map((p) => ({ id: p.elnEntryId!, code: p.elnEntryCode!, ctx: `Ploidi (${p.testType})` })),
+                      ...detail.ancestors
+                        .filter((a) => a.elnEntryId)
+                        .map((a) => ({
+                          id: a.elnEntryId!,
+                          code: a.elnEntryCode!,
+                          ctx: t('plantMaterials.eln.ctxLineage', { type: a.relationshipType }),
+                        })),
+                      ...detail.explants
+                        .filter((x) => x.elnEntryId)
+                        .map((x) => ({
+                          id: x.elnEntryId!,
+                          code: x.elnEntryCode!,
+                          ctx: t('plantMaterials.eln.ctxExplant', { code: x.explantCode }),
+                        })),
+                      ...detail.cultures
+                        .filter((c) => c.elnEntryId)
+                        .map((c) => ({
+                          id: c.elnEntryId!,
+                          code: c.elnEntryCode!,
+                          ctx: t('plantMaterials.eln.ctxCulture', { code: c.cultureCode }),
+                        })),
+                      ...detail.regenerations
+                        .filter((r) => r.elnEntryId)
+                        .map((r) => ({
+                          id: r.elnEntryId!,
+                          code: r.elnEntryCode!,
+                          ctx: t('plantMaterials.eln.ctxRegeneration', { code: r.regenerantCode }),
+                        })),
+                      ...detail.ploidyVerifications
+                        .filter((p) => p.elnEntryId)
+                        .map((p) => ({
+                          id: p.elnEntryId!,
+                          code: p.elnEntryCode!,
+                          ctx: t('plantMaterials.eln.ctxPloidy', { type: p.testType }),
+                        })),
                     ].map((entry, idx) => (
                       <li key={`${entry.id}-${idx}`}>
                         <button type="button" className="link-btn" onClick={() => onOpenElnEntry?.(entry.id)}>
@@ -1786,19 +2048,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                         <button type="button" className="link-btn" onClick={() => onOpenDataset?.(dl.datasetId)}>
                           {dl.datasetCode} — {dl.datasetTitle}
                         </button>{' '}
-                        ({dl.datasetStatus}) {dl.cultureStage ? `• Aşama: ${dl.cultureStage}` : ''}
+                        ({dl.datasetStatus}){' '}
+                        {dl.cultureStage ? t('plantMaterials.datasets.stagePrefix', { stage: dl.cultureStage }) : ''}
                       </li>
                     ))}
                   </ul>
                   {canWrite && (
                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                       <select value={linkDsId} onChange={(e) => setLinkDsId(e.target.value)}>
-                        <option value="">Veri seti seçin...</option>
+                        <option value="">{t('plantMaterials.datasets.selectDataset')}</option>
                         {datasetsList.map((d) => (
                           <option key={d.id} value={d.id}>{d.datasetCode} — {d.title}</option>
                         ))}
                       </select>
-                      <input type="text" placeholder="Kültür aşaması" value={linkDsStage} onChange={(e) => setLinkDsStage(e.target.value)} />
+                      <input type="text" placeholder={t('plantMaterials.datasets.cultureStagePlaceholder')} value={linkDsStage} onChange={(e) => setLinkDsStage(e.target.value)} />
                       <button
                         type="button"
                         className="primary-btn"
@@ -1813,7 +2076,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                           await loadDetail(detail.id);
                         }}
                       >
-                        Veri Setine Bağla
+                        {t('plantMaterials.datasets.linkBtn')}
                       </button>
                     </div>
                   )}
@@ -1828,54 +2091,54 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       {showCreateModal && (
         <div className="modal-backdrop">
           <div className="modal-card" style={{ maxWidth: '640px', width: '95%' }}>
-            <h3>Yeni Bitkisel Genetik Materyal</h3>
+            <h3>{t('plantMaterials.createModal.title')}</h3>
             {error && <div className="error-banner" role="alert">{error}</div>}
             <form onSubmit={handleCreateMaterial} style={{ display: 'grid', gap: '0.75rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: '0.6rem' }}>
-                <input type="text" required placeholder="Materyal Kodu (örn. KH570)" value={newCode} onChange={(e) => setNewCode(e.target.value)} />
-                <input type="text" required placeholder="Materyal Adı" value={newName} onChange={(e) => setNewName(e.target.value)} />
+                <input type="text" required placeholder={t('plantMaterials.createModal.codePlaceholder')} value={newCode} onChange={(e) => setNewCode(e.target.value)} />
+                <input type="text" required placeholder={t('plantMaterials.createModal.namePlaceholder')} value={newName} onChange={(e) => setNewName(e.target.value)} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <select value={newType} onChange={(e) => setNewType(e.target.value)}>
-                  {Object.entries(MATERIAL_TYPE_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>{v}</option>
+                  {Object.entries(MATERIAL_TYPE_KEYS).map(([k, key]) => (
+                    <option key={k} value={k}>{t(key)}</option>
                   ))}
-                  <option value="__custom__">+ Özel Tür Tanımla</option>
+                  <option value="__custom__">{t('plantMaterials.createModal.customTypeOption')}</option>
                 </select>
                 {newType === '__custom__' ? (
-                  <input type="text" required placeholder="Özel tür kodu (örn. mutant_line)" value={newCustomType} onChange={(e) => setNewCustomType(e.target.value)} />
+                  <input type="text" required placeholder={t('plantMaterials.createModal.customTypePlaceholder')} value={newCustomType} onChange={(e) => setNewCustomType(e.target.value)} />
                 ) : (
-                  <input type="text" placeholder="Bilimsel Ad (örn. Zea mays L.)" value={newScientificName} onChange={(e) => setNewScientificName(e.target.value)} />
+                  <input type="text" placeholder={t('plantMaterials.createModal.scientificNamePlaceholder')} value={newScientificName} onChange={(e) => setNewScientificName(e.target.value)} />
                 )}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.6rem' }}>
-                <input type="text" placeholder="Cins" value={newGenus} onChange={(e) => setNewGenus(e.target.value)} />
-                <input type="text" placeholder="Tür" value={newSpecies} onChange={(e) => setNewSpecies(e.target.value)} />
-                <input type="text" placeholder="Çeşit / Hat" value={newCultivar} onChange={(e) => setNewCultivar(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.createModal.genusPlaceholder')} value={newGenus} onChange={(e) => setNewGenus(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.createModal.speciesPlaceholder')} value={newSpecies} onChange={(e) => setNewSpecies(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.createModal.cultivarPlaceholder')} value={newCultivar} onChange={(e) => setNewCultivar(e.target.value)} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
-                <input type="text" placeholder="Genotip" value={newGenotype} onChange={(e) => setNewGenotype(e.target.value)} />
-                <input type="text" placeholder="Ploidi (örn. 2n = 2x)" value={newPloidy} onChange={(e) => setNewPloidy(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.createModal.genotypePlaceholder')} value={newGenotype} onChange={(e) => setNewGenotype(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.ploidy.ploidyPlaceholder')} value={newPloidy} onChange={(e) => setNewPloidy(e.target.value)} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
-                <input type="text" placeholder="Genetik Kaynak" value={newSource} onChange={(e) => setNewSource(e.target.value)} />
-                <input type="text" placeholder="Temin Edilen Kurum / Kişi" value={newProvider} onChange={(e) => setNewProvider(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.createModal.geneticSourcePlaceholder')} value={newSource} onChange={(e) => setNewSource(e.target.value)} />
+                <input type="text" placeholder={t('plantMaterials.createModal.providerPlaceholder')} value={newProvider} onChange={(e) => setNewProvider(e.target.value)} />
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
                 <select value={newProjectId} onChange={(e) => setNewProjectId(e.target.value)}>
-                  <option value="">Proje (opsiyonel)</option>
+                  <option value="">{t('plantMaterials.createModal.projectOptional')}</option>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>{p.code} — {p.title}</option>
                   ))}
                 </select>
                 <select value={newSampleId} onChange={(e) => setNewSampleId(e.target.value)}>
-                  <option value="">Birincil Numune (opsiyonel)</option>
+                  <option value="">{t('plantMaterials.createModal.primarySampleOptional')}</option>
                   {samplesList.map((s) => (
                     <option key={s.id} value={s.id}>{s.sampleCode} — {s.name}</option>
                   ))}
                 </select>
               </div>
-              <textarea rows={2} placeholder="Açıklama" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
+              <textarea rows={2} placeholder={t('plantMaterials.common.descriptionPlaceholder')} value={newDesc} onChange={(e) => setNewDesc(e.target.value)} />
               <TypedFieldsForm
                 entityType="plant_material"
                 entityId={null}
@@ -1887,15 +2150,34 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                 }}
               />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
-                <button type="button" className="secondary-btn" onClick={handleCloseCreateModal}>İptal</button>
+                <button type="button" className="secondary-btn" onClick={handleCloseCreateModal}>{t('plantMaterials.common.cancelBtn')}</button>
                 <button type="submit" className="primary-btn">
-                  {pendingCreatedMaterial ? 'Özel Alanları Tekrar Kaydet' : 'Oluştur'}
+                  {pendingCreatedMaterial ? t('plantMaterials.createModal.retryFieldsBtn') : t('plantMaterials.createModal.createBtn')}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+      <LabelPrintDrawer
+        open={labelDrawerOpen}
+        onClose={() => setLabelDrawerOpen(false)}
+        targetType="in_vitro_culture"
+        targetTypeLabel={t('plantMaterials.drawer.inVitroCulturesLabel')}
+        items={(detail?.cultures ?? []).map((c) => ({
+          id: c.id,
+          code: c.cultureCode,
+          label: `${detail?.name ?? ''} — ${c.mediaName}`,
+        }))}
+      />
+
+      <BulkCsvImportDrawer
+        open={csvImportOpen}
+        onClose={() => setCsvImportOpen(false)}
+        entity="plant_materials"
+        entityLabel={t('plantMaterials.drawer.plantMaterialsLabel')}
+        onImported={() => void loadList()}
+      />
     </div>
   );
 };

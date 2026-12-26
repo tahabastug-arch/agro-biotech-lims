@@ -5,6 +5,12 @@ import type { DbPool } from '../../db/pool.js';
 import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
 import {
+  aliquotAuthorizedSample,
+  createAuthorizedSampleRelationship,
+  getAuthorizedSampleLineage,
+  poolAuthorizedSamples,
+} from './sample-lineage.service.js';
+import {
   archiveAuthorizedSample,
   createAuthorizedSample,
   getAuthorizedSampleById,
@@ -171,6 +177,9 @@ const CreateSampleBodySchema = z.object({
     .max(200, 'Saklama yeri en fazla 200 karakter olabilir.')
     .nullable()
     .optional(),
+  quantity: z.coerce.number().min(0, 'Miktar negatif olamaz.').max(1_000_000_000).nullable().optional(),
+  unitId: z.string().uuid('Geçerli bir birim kimliği (UUID) belirtilmelidir.').nullable().optional(),
+  parentSampleId: z.string().uuid('Geçerli bir ana numune kimliği (UUID) belirtilmelidir.').nullable().optional(),
   description: z
     .string()
     .trim()
@@ -203,6 +212,76 @@ const ArchiveSampleBodySchema = z
       .optional(),
   })
   .optional();
+
+const AliquotSampleBodySchema = z.object({
+  count: z.coerce.number().int().min(1, 'En az 1 alikot üretilmelidir.').max(96, 'Tek seferde en fazla 96 alikot üretilebilir.'),
+  relationshipType: z.enum(['aliquot', 'dilution', 'extract', 'split']).optional(),
+  codePrefix: z.string().trim().min(2).max(56).optional(),
+  namePrefix: z.string().trim().min(2).max(180).optional(),
+  sampleType: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_]{2,64}$/)
+    .optional(),
+  quantityPerAliquot: z.coerce.number().min(0).max(1_000_000_000).nullable().optional(),
+  unitId: z.string().uuid().nullable().optional(),
+  deductFromParent: z.boolean().optional(),
+  ratioOrVolume: z.string().trim().max(120).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  storageCondition: z.string().trim().max(160).nullable().optional(),
+  storageLocation: z.string().trim().max(200).nullable().optional(),
+  status: ActiveSampleStatusSchema.optional(),
+  responsibleResearcherId: z.string().uuid().optional(),
+  autoPlaceContainerId: z.string().uuid().nullable().optional(),
+  startRowIndex: z.coerce.number().int().min(1).max(32).optional(),
+  startColIndex: z.coerce.number().int().min(1).max(32).optional(),
+  fillOrder: z.enum(['row_major', 'col_major']).optional(),
+});
+
+const PoolSamplesBodySchema = z.object({
+  sourceSampleIds: z
+    .array(z.string().uuid('Geçerli bir kaynak numune UUID belirtilmelidir.'))
+    .min(2, 'Havuzlama için en az 2 kaynak numune seçilmelidir.')
+    .max(96),
+  sampleCode: z
+    .string()
+    .trim()
+    .min(2)
+    .max(64)
+    .regex(/^[A-Za-z0-9._/-]{2,64}$/),
+  name: z.string().trim().min(2).max(200),
+  sampleType: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9_]{2,64}$/)
+    .optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  quantity: z.coerce.number().min(0).max(1_000_000_000).nullable().optional(),
+  unitId: z.string().uuid().nullable().optional(),
+  ratioOrVolume: z.string().trim().max(120).nullable().optional(),
+  sourceContributions: z.record(z.string().uuid(), z.string().trim().max(120)).optional(),
+  storageCondition: z.string().trim().max(160).nullable().optional(),
+  storageLocation: z.string().trim().max(200).nullable().optional(),
+  status: ActiveSampleStatusSchema.optional(),
+  responsibleResearcherId: z.string().uuid().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+  autoPlaceContainerId: z.string().uuid().nullable().optional(),
+  rowIndex: z.coerce.number().int().min(1).max(32).optional(),
+  colIndex: z.coerce.number().int().min(1).max(32).optional(),
+});
+
+const LineageQuerySchema = z.object({
+  maxDepth: z.coerce.number().int().min(1).max(10).optional(),
+});
+
+const CreateRelationshipBodySchema = z.object({
+  childSampleId: z.string().uuid('Geçerli bir alt numune kimliği (UUID) belirtilmelidir.'),
+  relationshipType: z.enum(['aliquot', 'dilution', 'extract', 'pool_input', 'split']),
+  ratioOrVolume: z.string().trim().max(120).nullable().optional(),
+  notes: z.string().trim().max(2000).nullable().optional(),
+});
 
 export async function registerSampleRoutes(
   app: FastifyInstance,
@@ -383,6 +462,154 @@ export async function registerSampleRoutes(
       });
 
       return reply.code(200).send({ sample });
+    }
+  );
+
+  app.post('/samples/pool', { preHandler: [requireAuth] }, async (request, reply) => {
+    const sessionContext = request.sessionContext;
+    if (!sessionContext) {
+      throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+    }
+
+    const parsedBody = PoolSamplesBodySchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        parsedBody.error.issues[0]?.message ?? 'Geçersiz havuzlama (pool) verisi.'
+      );
+    }
+
+    const result = await poolAuthorizedSamples(pool, {
+      sessionTokenHash: sessionContext.tokenHash,
+      userId: sessionContext.user.id,
+      labId: sessionContext.activeLab.id,
+      userRole: sessionContext.activeLab.role,
+      ipAddress: request.ip,
+      input: parsedBody.data,
+    });
+
+    return reply.code(201).send(result);
+  });
+
+  app.post(
+    '/samples/:id/aliquot',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = SampleIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedParams.error.issues[0]?.message ?? 'Geçersiz numune kimliği.'
+        );
+      }
+
+      const parsedBody = AliquotSampleBodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedBody.error.issues[0]?.message ?? 'Geçersiz alikotlama verisi.'
+        );
+      }
+
+      const result = await aliquotAuthorizedSample(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        userRole: sessionContext.activeLab.role,
+        sampleId: parsedParams.data.id,
+        ipAddress: request.ip,
+        input: parsedBody.data,
+      });
+
+      return reply.code(201).send(result);
+    }
+  );
+
+  app.get(
+    '/samples/:id/lineage',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = SampleIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedParams.error.issues[0]?.message ?? 'Geçersiz numune kimliği.'
+        );
+      }
+
+      const parsedQuery = LineageQuerySchema.safeParse(request.query);
+      if (!parsedQuery.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedQuery.error.issues[0]?.message ?? 'Geçersiz soy ağacı sorgu parametresi.'
+        );
+      }
+
+      const lineage = await getAuthorizedSampleLineage(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        sampleId: parsedParams.data.id,
+        maxDepth: parsedQuery.data.maxDepth,
+      });
+
+      return reply.code(200).send(lineage);
+    }
+  );
+
+  app.post(
+    '/samples/:id/relationships',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = SampleIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedParams.error.issues[0]?.message ?? 'Geçersiz numune kimliği.'
+        );
+      }
+
+      const parsedBody = CreateRelationshipBodySchema.safeParse(request.body);
+      if (!parsedBody.success) {
+        throw new AppError(
+          400,
+          'VALIDATION_ERROR',
+          parsedBody.error.issues[0]?.message ?? 'Geçersiz soy ağacı ilişkisi verisi.'
+        );
+      }
+
+      const relationship = await createAuthorizedSampleRelationship(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        userRole: sessionContext.activeLab.role,
+        parentSampleId: parsedParams.data.id,
+        ipAddress: request.ip,
+        input: parsedBody.data,
+      });
+
+      return reply.code(201).send({ relationship });
     }
   );
 }

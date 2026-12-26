@@ -1,5 +1,6 @@
 import React, { useId, useState } from 'react';
 import { createProjectApi, updateProjectApi } from '../api/client.js';
+import { useI18n, type TranslationKey } from '../i18n/index.js';
 import type {
   AuthSessionPayload,
   LabDisciplineItem,
@@ -27,12 +28,12 @@ export interface ProjectsSectionProps {
   onProjectSaved: (project: ProjectSummaryItem, isNew: boolean) => Promise<void> | void;
 }
 
-const STATUS_LABELS: Record<ProjectStatus, string> = {
-  planning: 'Planlama',
-  active: 'Aktif Yürütülüyor',
-  on_hold: 'Askıda',
-  completed: 'Tamamlandı',
-  archived: 'Arşivlendi',
+const STATUS_KEYS: Record<ProjectStatus, TranslationKey> = {
+  planning: 'projects.status.planning',
+  active: 'projects.status.active',
+  on_hold: 'projects.status.on_hold',
+  completed: 'projects.status.completed',
+  archived: 'projects.status.archived',
 };
 
 interface ProjectFormState {
@@ -92,6 +93,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
   onProjectSaved,
 }) => {
   const formId = useId();
+  const { t } = useI18n();
   const canManageProjects =
     session.activeLab.role === 'lab_admin' ||
     session.activeLab.role === 'principal_investigator';
@@ -133,19 +135,19 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
     const trimmedResearchArea = form.researchArea.trim();
 
     if (!editingProject && trimmedCode.length < 3) {
-      setFormError('Proje kodu en az 3 karakter olmalıdır.');
+      setFormError(t('projects.validation.codeMin'));
       return;
     }
     if (trimmedTitle.length < 3) {
-      setFormError('Proje adı en az 3 karakter olmalıdır.');
+      setFormError(t('projects.validation.titleMin'));
       return;
     }
     if (trimmedResearchArea.length < 2) {
-      setFormError('Araştırma alanı en az 2 karakter olmalıdır.');
+      setFormError(t('projects.validation.areaMin'));
       return;
     }
     if (form.startDate && form.targetEndDate && form.targetEndDate < form.startDate) {
-      setFormError('Hedef bitiş tarihi başlangıç tarihinden önce olamaz.');
+      setFormError(t('projects.validation.dateOrder'));
       return;
     }
 
@@ -164,7 +166,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
         });
         setDrawerOpen(false);
         setEditingProject(null);
-        setSuccessMessage(`"${res.project.code}" projesi güncellendi.`);
+        setSuccessMessage(t('projects.updatedSuccess', { code: res.project.code }));
         await onProjectSaved(res.project, false);
       } else {
         const res = await createProjectApi({
@@ -179,12 +181,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
           summary: form.summary.trim() || null,
         });
         setDrawerOpen(false);
-        setSuccessMessage(`"${res.project.code}" araştırma projesi oluşturuldu.`);
+        setSuccessMessage(t('projects.createdSuccess', { code: res.project.code }));
         await onProjectSaved(res.project, true);
       }
     } catch (err) {
       setFormError(
-        err instanceof Error ? err.message : 'Proje kaydedilirken bir hata oluştu.'
+        err instanceof Error ? err.message : t('projects.saveError')
       );
     } finally {
       setSubmitting(false);
@@ -197,17 +199,14 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
     <section className="projects-section">
       <div className="section-header">
         <div>
-          <h3>Erişim Yetkiniz Olan Araştırma Projeleri ({projects.length})</h3>
-          <p className="section-subtitle">
-            Yalnızca aktif laboratuvarınızda görmeye yetkili olduğunuz projeler
-            listelenmektedir.
-          </p>
+          <h3>{t('projects.sectionTitle', { count: projects.length })}</h3>
+          <p className="section-subtitle">{t('projects.sectionSubtitle')}</p>
         </div>
 
         <div className="filter-bar">
           <input
             type="search"
-            placeholder="Proje kodu, başlık veya araştırma alanı ara..."
+            placeholder={t('projects.searchPlaceholder')}
             value={searchText}
             onChange={(e) => onSearchTextChange(e.target.value)}
             className="search-input"
@@ -218,12 +217,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
             onChange={(e) => onStatusFilterChange(e.target.value as ProjectStatus | '')}
             className="status-select"
           >
-            <option value="">Tüm Durumlar</option>
-            <option value="active">Aktif Yürütülüyor</option>
-            <option value="planning">Planlama</option>
-            <option value="on_hold">Askıda</option>
-            <option value="completed">Tamamlandı</option>
-            <option value="archived">Arşivlendi</option>
+            <option value="">{t('projects.allStatuses')}</option>
+            <option value="active">{t('projects.status.active')}</option>
+            <option value="planning">{t('projects.status.planning')}</option>
+            <option value="on_hold">{t('projects.status.on_hold')}</option>
+            <option value="completed">{t('projects.status.completed')}</option>
+            <option value="archived">{t('projects.status.archived')}</option>
           </select>
 
           {canManageProjects && (
@@ -233,7 +232,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               data-testid="new-project-btn"
               onClick={openCreateDrawer}
             >
-              + Yeni Proje
+              {t('projects.newProjectBtn')}
             </button>
           )}
         </div>
@@ -245,7 +244,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
           <button
             type="button"
             className="banner-close-btn"
-            aria-label="Bildirimi kapat"
+            aria-label={t('common.dismissNotification')}
             onClick={() => setSuccessMessage(null)}
           >
             ✕
@@ -260,13 +259,11 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
       )}
 
       {loadingProjects ? (
-        <div className="empty-state">Projeler yükleniyor...</div>
+        <div className="empty-state">{t('projects.loading')}</div>
       ) : projects.length === 0 ? (
         <div className="empty-state empty-state-cta" data-testid="projects-empty-state">
           <p className="empty-state-message">
-            {hasActiveFilter
-              ? 'Seçilen filtreye uygun araştırma projesi bulunamadı.'
-              : 'Bu laboratuvar bağlamında henüz kayıtlı bir araştırma projesi bulunmuyor.'}
+            {hasActiveFilter ? t('projects.emptyFiltered') : t('projects.emptyDefault')}
           </p>
           <div className="ui-action-row" style={{ justifyContent: 'center', marginTop: '0.85rem' }}>
             {hasActiveFilter && (
@@ -278,7 +275,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                   onStatusFilterChange('');
                 }}
               >
-                Filtreleri Temizle
+                {t('projects.clearFiltersBtn')}
               </button>
             )}
             {canManageProjects && (
@@ -288,7 +285,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                 data-testid="empty-create-project-btn"
                 onClick={openCreateDrawer}
               >
-                + İlk Araştırma Projesini Oluştur
+                {t('projects.createFirstBtn')}
               </button>
             )}
           </div>
@@ -301,12 +298,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                 <span className="project-code">{project.code}</span>
                 <div className="project-badges">
                   <span className={`badge status-${project.status}`}>
-                    {STATUS_LABELS[project.status]}
+                    {t(STATUS_KEYS[project.status])}
                   </span>
                   <span className={`badge access-${project.accessLevel}`}>
                     {project.accessLevel === 'restricted'
-                      ? 'Kısıtlı Proje Ekibi'
-                      : 'Laboratuvar Geneli'}
+                      ? t('projects.access.restricted')
+                      : t('projects.access.lab_members')}
                   </span>
                 </div>
               </div>
@@ -318,19 +315,19 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
 
               <dl className="project-meta-grid">
                 <div>
-                  <dt>Hedef Tür / Konu</dt>
-                  <dd>{project.cropSpecies ?? 'Belirtilmedi'}</dd>
+                  <dt>{t('projects.meta.cropSpecies')}</dt>
+                  <dd>{project.cropSpecies ?? t('common.notSpecified')}</dd>
                 </div>
                 <div>
-                  <dt>Araştırma Alanı</dt>
+                  <dt>{t('projects.meta.researchArea')}</dt>
                   <dd>{project.researchArea}</dd>
                 </div>
                 <div>
-                  <dt>Proje Yürütücüsü (PI)</dt>
+                  <dt>{t('projects.meta.leadResearcher')}</dt>
                   <dd>{project.leadResearcher.fullName}</dd>
                 </div>
                 <div>
-                  <dt>Takvim</dt>
+                  <dt>{t('projects.meta.schedule')}</dt>
                   <dd>
                     {project.startDate ?? '—'} → {project.targetEndDate ?? '—'}
                   </dd>
@@ -343,14 +340,14 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                   className="secondary-btn"
                   onClick={() => onViewProjectExperiments(project.id)}
                 >
-                  Proje Deneylerini Görüntüle →
+                  {t('projects.viewExperimentsBtn')}
                 </button>
                 <button
                   type="button"
                   className="secondary-btn"
                   onClick={() => onViewProjectSamples(project.id)}
                 >
-                  Proje Numunelerini Görüntüle →
+                  {t('projects.viewSamplesBtn')}
                 </button>
                 <button
                   type="button"
@@ -359,8 +356,8 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                   onClick={() => onToggleDisciplines(project.id)}
                 >
                   {expandedDisciplinesProjectId === project.id
-                    ? 'Disiplinleri Gizle'
-                    : 'Disiplinler'}
+                    ? t('projects.hideDisciplinesBtn')
+                    : t('projects.showDisciplinesBtn')}
                 </button>
                 {canManageProjects && (
                   <button
@@ -368,7 +365,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                     className="secondary-btn"
                     onClick={() => openEditDrawer(project)}
                   >
-                    Düzenle
+                    {t('common.edit')}
                   </button>
                 )}
               </div>
@@ -390,11 +387,14 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
         open={drawerOpen}
         onClose={closeDrawer}
         size="lg"
-        title={editingProject ? 'Araştırma Projesini Düzenle' : 'Yeni Araştırma Projesi'}
+        title={editingProject ? t('projects.drawerEditTitle') : t('projects.drawerCreateTitle')}
         subtitle={
           editingProject
             ? `${editingProject.code} • ${session.activeLab.name}`
-            : `Aktif Laboratuvar: ${session.activeLab.name} (${session.activeLab.code})`
+            : t('projects.drawerCreateSubtitle', {
+                labName: session.activeLab.name,
+                labCode: session.activeLab.code,
+              })
         }
         footer={
           <>
@@ -404,7 +404,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               disabled={submitting}
               onClick={closeDrawer}
             >
-              İptal
+              {t('common.cancel')}
             </button>
             <button
               type="submit"
@@ -414,10 +414,10 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               disabled={submitting}
             >
               {submitting
-                ? 'Kaydediliyor...'
+                ? t('common.saving')
                 : editingProject
-                  ? 'Değişiklikleri Kaydet'
-                  : 'Projeyi Oluştur'}
+                  ? t('projects.submitEdit')
+                  : t('projects.submitCreate')}
             </button>
           </>
         }
@@ -430,7 +430,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
 
         <form id={formId} onSubmit={(e) => void handleSubmit(e)} className="form-grid">
           <div className="field-group">
-            <label htmlFor={`${formId}-code`}>Proje Kodu *</label>
+            <label htmlFor={`${formId}-code`}>{t('projects.codeLabel')}</label>
             <input
               id={`${formId}-code`}
               data-testid="project-code-input"
@@ -441,12 +441,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               disabled={Boolean(editingProject)}
               value={form.code}
               onChange={(e) => setForm((prev) => ({ ...prev, code: e.target.value }))}
-              placeholder="Örn: PRJ-2026-WHEAT-01"
+              placeholder={t('projects.codePlaceholder')}
             />
           </div>
 
           <div className="field-group">
-            <label htmlFor={`${formId}-status`}>Proje Durumu *</label>
+            <label htmlFor={`${formId}-status`}>{t('projects.statusLabel')}</label>
             <select
               id={`${formId}-status`}
               data-testid="project-status-select"
@@ -455,16 +455,16 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                 setForm((prev) => ({ ...prev, status: e.target.value as ProjectStatus }))
               }
             >
-              <option value="planning">Planlama</option>
-              <option value="active">Aktif Yürütülüyor</option>
-              <option value="on_hold">Askıda</option>
-              <option value="completed">Tamamlandı</option>
-              <option value="archived">Arşivlendi</option>
+              <option value="planning">{t('projects.status.planning')}</option>
+              <option value="active">{t('projects.status.active')}</option>
+              <option value="on_hold">{t('projects.status.on_hold')}</option>
+              <option value="completed">{t('projects.status.completed')}</option>
+              <option value="archived">{t('projects.status.archived')}</option>
             </select>
           </div>
 
           <div className="field-group ui-detail-span-full">
-            <label htmlFor={`${formId}-title`}>Proje Adı *</label>
+            <label htmlFor={`${formId}-title`}>{t('projects.titleLabel')}</label>
             <input
               id={`${formId}-title`}
               data-testid="project-title-input"
@@ -474,12 +474,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               maxLength={240}
               value={form.title}
               onChange={(e) => setForm((prev) => ({ ...prev, title: e.target.value }))}
-              placeholder="Örn: Kuraklığa Dayanıklı Buğday Hattı Geliştirme"
+              placeholder={t('projects.titlePlaceholder')}
             />
           </div>
 
           <div className="field-group">
-            <label htmlFor={`${formId}-area`}>Araştırma Alanı *</label>
+            <label htmlFor={`${formId}-area`}>{t('projects.researchAreaLabel')}</label>
             <input
               id={`${formId}-area`}
               data-testid="project-research-area-input"
@@ -489,12 +489,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               maxLength={200}
               value={form.researchArea}
               onChange={(e) => setForm((prev) => ({ ...prev, researchArea: e.target.value }))}
-              placeholder="Örn: Bitki Biyoteknolojisi"
+              placeholder={t('projects.researchAreaPlaceholder')}
             />
           </div>
 
           <div className="field-group">
-            <label htmlFor={`${formId}-crop`}>Hedef Tür / Konu</label>
+            <label htmlFor={`${formId}-crop`}>{t('projects.cropLabel')}</label>
             <input
               id={`${formId}-crop`}
               data-testid="project-crop-input"
@@ -502,12 +502,12 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               maxLength={200}
               value={form.cropSpecies}
               onChange={(e) => setForm((prev) => ({ ...prev, cropSpecies: e.target.value }))}
-              placeholder="Örn: Triticum aestivum"
+              placeholder={t('projects.cropPlaceholder')}
             />
           </div>
 
           <div className="field-group ui-detail-span-full">
-            <label htmlFor={`${formId}-access`}>Erişim / Görünürlük Düzeyi *</label>
+            <label htmlFor={`${formId}-access`}>{t('projects.accessLabel')}</label>
             <select
               id={`${formId}-access`}
               data-testid="project-access-select"
@@ -516,17 +516,13 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                 setForm((prev) => ({ ...prev, accessLevel: e.target.value as ProjectAccessLevel }))
               }
             >
-              <option value="lab_members">
-                Laboratuvar Geneli — Aktif laboratuvar üyeleri görüntüleyebilir
-              </option>
-              <option value="restricted">
-                Kısıtlı Proje Ekibi — Yalnızca atanan proje üyeleri ve yöneticiler
-              </option>
+              <option value="lab_members">{t('projects.accessOption.lab_members')}</option>
+              <option value="restricted">{t('projects.accessOption.restricted')}</option>
             </select>
           </div>
 
           <div className="field-group">
-            <label htmlFor={`${formId}-start`}>Başlangıç Tarihi</label>
+            <label htmlFor={`${formId}-start`}>{t('projects.startDateLabel')}</label>
             <input
               id={`${formId}-start`}
               data-testid="project-start-date-input"
@@ -537,7 +533,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
           </div>
 
           <div className="field-group">
-            <label htmlFor={`${formId}-end`}>Hedef Bitiş Tarihi</label>
+            <label htmlFor={`${formId}-end`}>{t('projects.endDateLabel')}</label>
             <input
               id={`${formId}-end`}
               data-testid="project-end-date-input"
@@ -548,7 +544,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
           </div>
 
           <div className="field-group ui-detail-span-full">
-            <label htmlFor={`${formId}-summary`}>Açıklama / Proje Özeti</label>
+            <label htmlFor={`${formId}-summary`}>{t('projects.summaryLabel')}</label>
             <textarea
               id={`${formId}-summary`}
               data-testid="project-summary-input"
@@ -556,7 +552,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
               maxLength={4000}
               value={form.summary}
               onChange={(e) => setForm((prev) => ({ ...prev, summary: e.target.value }))}
-              placeholder="Araştırma hedefleri, kapsam ve temel metodoloji özeti..."
+              placeholder={t('projects.summaryPlaceholder')}
             />
           </div>
         </form>
