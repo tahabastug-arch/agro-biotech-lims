@@ -91,14 +91,17 @@ describe('Y17 Deployment Acceptance & Smoke Tests (Migrations, Bootstrap, API, S
   });
 
   it('runs API smoke tests: health, login, CSRF enforcement, file upload/version/download/archive, and diagnostics metrics', async () => {
+    const pkgJson = JSON.parse(
+      await fs.readFile(new URL('../../package.json', import.meta.url), 'utf8')
+    ) as { version: string };
     const verEndpointRes = await app.inject({ method: 'GET', url: '/api/v1/version' });
     expect(verEndpointRes.statusCode).toBe(200);
-    expect(verEndpointRes.json().version).toBe('1.0.0');
+    expect(verEndpointRes.json().version).toBe(pkgJson.version);
     expect(verEndpointRes.json().gitCommit).toBeNull();
 
     const liveRes = await app.inject({ method: 'GET', url: '/api/v1/health/live' });
     expect(liveRes.statusCode).toBe(200);
-    expect(liveRes.json().version).toBe('1.0.0');
+    expect(liveRes.json().version).toBe(pkgJson.version);
 
     const readyRes = await app.inject({ method: 'GET', url: '/api/v1/health/ready' });
     expect(readyRes.statusCode).toBe(200);

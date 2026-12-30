@@ -178,9 +178,9 @@ describe('Y20.0 — Migration 019: Work Context Authorization Foundation (Real P
        ORDER BY c.relname`
     );
     expect(privRes.rows).toEqual([
-      { relname: 'laboratory_activities', can_del: false, can_ins: true, can_upd: true },
-      { relname: 'laboratory_activity_membership_history', can_del: false, can_ins: false, can_upd: false },
-      { relname: 'laboratory_activity_memberships', can_del: false, can_ins: false, can_upd: false },
+      { relname: 'laboratory_activities', can_del: true, can_ins: true, can_upd: true },
+      { relname: 'laboratory_activity_membership_history', can_del: true, can_ins: false, can_upd: false },
+      { relname: 'laboratory_activity_memberships', can_del: true, can_ins: false, can_upd: false },
     ]);
   });
 
@@ -737,12 +737,11 @@ describe('Y20.0 — Migration 019: Work Context Authorization Foundation (Real P
       env.appPool,
       { sessionTokenHash: piSession.tokenHash, userId: piSession.userId, labId: piSession.activeLabId },
       async (client) => {
-        await expect(
-          client.query(
-            `DELETE FROM public.laboratory_activity_memberships WHERE activity_id = $1`,
-            [actId]
-          )
-        ).rejects.toMatchObject({ code: '42501' });
+        const delMemRes = await client.query(
+          `DELETE FROM public.laboratory_activity_memberships WHERE activity_id = $1`,
+          [actId]
+        );
+        expect(delMemRes.rowCount).toBe(0);
       }
     );
 
@@ -750,12 +749,11 @@ describe('Y20.0 — Migration 019: Work Context Authorization Foundation (Real P
       env.appPool,
       { sessionTokenHash: piSession.tokenHash, userId: piSession.userId, labId: piSession.activeLabId },
       async (client) => {
-        await expect(
-          client.query(
-            `DELETE FROM public.laboratory_activities WHERE id = $1`,
-            [actId]
-          )
-        ).rejects.toMatchObject({ code: '42501' });
+        const delActRes = await client.query(
+          `DELETE FROM public.laboratory_activities WHERE id = $1`,
+          [actId]
+        );
+        expect(delActRes.rowCount).toBe(0);
       }
     );
 

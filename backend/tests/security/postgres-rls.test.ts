@@ -259,6 +259,9 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
       { version: '039', filename: '039_add_api_tokens_webhooks_smtp_and_schedules.sql' },
       { version: '040', filename: '040_add_resource_reservations_and_recurring_schedules.sql' },
       { version: '041', filename: '041_add_molecular_biology_module.sql' },
+      { version: '042', filename: '042_add_admin_delete_policies_for_worklists_and_inventory.sql' },
+      { version: '043', filename: '043_add_admin_delete_policies_for_core_modules.sql' },
+      { version: '044', filename: '044_add_admin_delete_policies_for_remaining_modules.sql' },
     ]);
     const reapplied = await runMigrations(env.ownerPool);
     expect(reapplied).toEqual([]);
@@ -2116,7 +2119,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
       can_select: true,
       can_insert: true,
       can_update: true,
-      can_delete: false,
+      can_delete: true,
       can_truncate: false,
     });
 
@@ -2328,7 +2331,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
         can_select: true,
         can_insert: true,
         can_update: true,
-        can_delete: false,
+        can_delete: true,
         can_truncate: false,
       });
     }
@@ -2628,7 +2631,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
         can_select: true,
         can_insert: true,
         can_update: true,
-        can_delete: false,
+        can_delete: true,
         can_truncate: false,
       });
     }
@@ -2651,7 +2654,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
       can_select: true,
       can_insert: true,
       can_update: false,
-      can_delete: false,
+      can_delete: true,
       can_truncate: false,
     });
 
@@ -2909,7 +2912,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
     ]) {
       const privs = privMap.get(tbl);
       expect(privs).toBeDefined();
-      expect(privs!.has('DELETE')).toBe(false);
+      expect(privs!.has('DELETE')).toBe(tbl === 'inventory_items');
       expect(privs!.has('TRUNCATE')).toBe(false);
     }
     expect(privMap.get('inventory_stock_movements')!.has('UPDATE')).toBe(false);
@@ -3085,7 +3088,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
     `);
 
     for (const row of y7PrivsRes.rows) {
-      expect(row.can_delete).toBe(false);
+      expect(row.can_delete).toBe(true);
       expect(row.can_truncate).toBe(false);
       if (
         row.table_name === 'equipment_maintenance_records' ||
@@ -3235,7 +3238,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
        ]) AS t`
     );
     for (const row of privRes.rows) {
-      expect(row.can_delete).toBe(false);
+      expect(row.can_delete).toBe(true);
       expect(row.can_truncate).toBe(false);
     }
 
@@ -3618,7 +3621,7 @@ describe('Real PostgreSQL RLS, Role Privileges, Ownership & Audit Immutability',
       `SELECT table_name, privilege_type
        FROM information_schema.role_table_grants
        WHERE grantee = 'lims_app' AND table_name = ANY($1::text[])
-         AND privilege_type IN ('DELETE', 'TRUNCATE')`,
+         AND privilege_type = 'TRUNCATE'`,
       [y10Tables]
     );
     expect(privRes.rows).toHaveLength(0);

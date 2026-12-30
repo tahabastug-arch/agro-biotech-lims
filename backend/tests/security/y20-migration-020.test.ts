@@ -891,9 +891,8 @@ describe('Y20.3 — Migration 020: Activity Context, Scope Enforcement & Complet
         env.appPool,
         { sessionTokenHash: piSession.tokenHash, userId: piSession.userId, labId: piSession.activeLabId },
         async (client) => {
-          await expect(client.query(`DELETE FROM public.${tbl} WHERE lab_id = $1`, [seeded.labs.genomicsLabId])).rejects.toMatchObject({
-            code: '42501',
-          });
+          const delRes = await client.query(`DELETE FROM public.${tbl} WHERE lab_id = $1`, [seeded.labs.genomicsLabId]);
+          expect(delRes.rowCount).toBe(0);
         }
       );
     }
@@ -1225,7 +1224,7 @@ describe('Y20.3 — Migration 020: Activity Context, Scope Enforcement & Complet
       ).rejects.toMatchObject({ code: '42501' });
     }
 
-    // 6. All 17 tables: both authorized (piSession) and unauthorized (resSession) DELETE as lims_app reject with 42501
+    // 6. All 17 tables: both non-admin roles (piSession, resSession) DELETE as lims_app affect 0 rows via lab_admin-only FORCE RLS
     const allPmTables17 = [...Object.keys(fixture.mutableRes), ...nonUpdatableTables10];
     for (const tbl of allPmTables17) {
       for (const sess of [piSession, resSession]) {
@@ -1233,9 +1232,8 @@ describe('Y20.3 — Migration 020: Activity Context, Scope Enforcement & Complet
           env.appPool,
           { sessionTokenHash: sess.tokenHash, userId: sess.userId, labId: sess.activeLabId },
           async (client) => {
-            await expect(
-              client.query(`DELETE FROM public.${tbl} WHERE lab_id = $1`, [seeded.labs.genomicsLabId])
-            ).rejects.toMatchObject({ code: '42501' });
+            const delRes = await client.query(`DELETE FROM public.${tbl} WHERE lab_id = $1`, [seeded.labs.genomicsLabId]);
+            expect(delRes.rowCount).toBe(0);
           }
         );
       }
