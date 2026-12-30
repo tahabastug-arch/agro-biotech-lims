@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react';
-import { createProjectApi, updateProjectApi } from '../api/client.js';
+import { createProjectApi, deleteProjectApi, updateProjectApi } from '../api/client.js';
 import { useI18n, type TranslationKey } from '../i18n/index.js';
 import type {
   AuthSessionPayload,
@@ -9,7 +9,10 @@ import type {
   ProjectSummaryItem,
 } from '../types/api.js';
 import { DisciplineAssignmentPanel } from './DisciplineAssignmentPanel.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiSelect } from './ui/UiSelect.js';
+import { supportsSvgDom } from '../utils/domEnv.js';
 
 export interface ProjectsSectionProps {
   session: AuthSessionPayload;
@@ -26,6 +29,7 @@ export interface ProjectsSectionProps {
   onViewProjectExperiments: (projectId: string) => void;
   onViewProjectSamples: (projectId: string) => void;
   onProjectSaved: (project: ProjectSummaryItem, isNew: boolean) => Promise<void> | void;
+  onProjectDeleted?: (projectId: string) => Promise<void> | void;
 }
 
 const STATUS_KEYS: Record<ProjectStatus, TranslationKey> = {
@@ -91,19 +95,36 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
   onViewProjectExperiments,
   onViewProjectSamples,
   onProjectSaved,
+  onProjectDeleted,
 }) => {
   const formId = useId();
   const { t } = useI18n();
+  const isAdmin = session.activeLab.role === 'lab_admin';
   const canManageProjects =
-    session.activeLab.role === 'lab_admin' ||
-    session.activeLab.role === 'principal_investigator';
+    isAdmin || session.activeLab.role === 'principal_investigator';
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingProject, setEditingProject] = useState<ProjectSummaryItem | null>(null);
+  const [deletingProject, setDeletingProject] = useState<ProjectSummaryItem | null>(null);
+  const [unarchivingProjectId, setUnarchivingProjectId] = useState<string | null>(null);
   const [form, setForm] = useState<ProjectFormState>(() => createEmptyProjectForm());
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const handleUnarchiveProject = async (project: ProjectSummaryItem) => {
+    setUnarchivingProjectId(project.id);
+    setFormError(null);
+    try {
+      const res = await updateProjectApi(project.id, { status: 'active' });
+      await onProjectSaved(res.project, false);
+      setSuccessMessage(t('adminCrud.feedback.unarchived', { label: `${project.code} — ${project.title}` }));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+    } finally {
+      setUnarchivingProjectId(null);
+    }
+  };
 
   const openCreateDrawer = () => {
     setEditingProject(null);
@@ -199,7 +220,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
     <section className="projects-section">
       <div className="section-header">
         <div>
-          <h3>{t('projects.sectionTitle', { count: projects.length })}</h3>
+          <h2 className="section-title">{t('projects.sectionTitle', { count: projects.length })}</h2>
           <p className="section-subtitle">{t('projects.sectionSubtitle')}</p>
         </div>
 
@@ -212,18 +233,21 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
             className="search-input"
           />
 
-          <select
+          <UiSelect
             value={statusFilter}
-            onChange={(e) => onStatusFilterChange(e.target.value as ProjectStatus | '')}
+            onValueChange={(val) => onStatusFilterChange(val as ProjectStatus | '')}
             className="status-select"
-          >
-            <option value="">{t('projects.allStatuses')}</option>
-            <option value="active">{t('projects.status.active')}</option>
-            <option value="planning">{t('projects.status.planning')}</option>
-            <option value="on_hold">{t('projects.status.on_hold')}</option>
-            <option value="completed">{t('projects.status.completed')}</option>
-            <option value="archived">{t('projects.status.archived')}</option>
-          </select>
+            testId="projects-status-filter"
+            ariaLabel={t('projects.allStatuses')}
+            options={[
+              { value: '', label: t('projects.allStatuses') },
+              { value: 'active', label: t('projects.status.active') },
+              { value: 'planning', label: t('projects.status.planning') },
+              { value: 'on_hold', label: t('projects.status.on_hold') },
+              { value: 'completed', label: t('projects.status.completed') },
+              { value: 'archived', label: t('projects.status.archived') },
+            ]}
+          />
 
           {canManageProjects && (
             <button
@@ -239,7 +263,7 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
       </div>
 
       {successMessage && (
-        <div className="success-banner" role="status" style={{ marginBottom: '0.85rem' }}>
+        <div className="success-banner projects-success-banner" role="status">
           <span>{successMessage}</span>
           <button
             type="button"
@@ -262,10 +286,26 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
         <div className="empty-state">{t('projects.loading')}</div>
       ) : projects.length === 0 ? (
         <div className="empty-state empty-state-cta" data-testid="projects-empty-state">
+          {supportsSvgDom() && (
+            <div className="empty-state-icon" aria-hidden="true">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M2 4.25A1.25 1.25 0 0 1 3.25 3h3l1.4 1.5h5.1A1.25 1.25 0 0 1 14 5.75v6A1.25 1.25 0 0 1 12.75 13h-9.5A1.25 1.25 0 0 1 2 11.75v-7.5Z" />
+              </svg>
+            </div>
+          )}
           <p className="empty-state-message">
             {hasActiveFilter ? t('projects.emptyFiltered') : t('projects.emptyDefault')}
           </p>
-          <div className="ui-action-row" style={{ justifyContent: 'center', marginTop: '0.85rem' }}>
+          <div className="ui-action-row projects-empty-actions">
             {hasActiveFilter && (
               <button
                 type="button"
@@ -363,9 +403,31 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
                   <button
                     type="button"
                     className="secondary-btn"
+                    data-testid={`project-edit-btn-${project.id}`}
                     onClick={() => openEditDrawer(project)}
                   >
                     {t('common.edit')}
+                  </button>
+                )}
+                {isAdmin && project.status === 'archived' && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    data-testid={`project-unarchive-btn-${project.id}`}
+                    disabled={unarchivingProjectId === project.id}
+                    onClick={() => void handleUnarchiveProject(project)}
+                  >
+                    {t('adminCrud.actions.unarchive')}
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="ui-btn-danger"
+                    data-testid={`project-delete-btn-${project.id}`}
+                    onClick={() => setDeletingProject(project)}
+                  >
+                    {t('adminCrud.actions.delete')}
                   </button>
                 )}
               </div>
@@ -557,6 +619,36 @@ export const ProjectsSection: React.FC<ProjectsSectionProps> = ({
           </div>
         </form>
       </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deletingProject)}
+        onClose={() => setDeletingProject(null)}
+        itemLabel={deletingProject ? `${deletingProject.code} — ${deletingProject.title}` : ''}
+        testIdPrefix="project"
+        onConfirmDelete={async (force) => {
+          if (!deletingProject) return;
+          const target = deletingProject;
+          await deleteProjectApi(target.id, { force });
+          setSuccessMessage(t('adminCrud.feedback.deleted', { label: `${target.code} — ${target.title}` }));
+          if (onProjectDeleted) {
+            await onProjectDeleted(target.id);
+          } else {
+            await onProjectSaved(target, false);
+          }
+        }}
+        onArchiveInstead={
+          deletingProject && deletingProject.status !== 'archived'
+            ? async () => {
+                const target = deletingProject;
+                const res = await updateProjectApi(target.id, { status: 'archived' });
+                await onProjectSaved(res.project, false);
+                setSuccessMessage(
+                  t('adminCrud.feedback.archived', { label: `${target.code} — ${target.title}` })
+                );
+              }
+            : undefined
+        }
+      />
     </section>
   );
 };

@@ -3,12 +3,16 @@ import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { BulkCsvImportDrawer } from './BulkCsvImportDrawer.js';
 import { LabelPrintDrawer } from './LabelPrintDrawer.js';
 import { StoragePlateMapPanel } from './StoragePlateMapPanel.js';
+import { AnimatedNumber } from './ui/AnimatedNumber.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiSelect } from './ui/UiSelect.js';
 import {
+  ApiClientError,
   archiveInventoryItemApi,
   createInventoryItemApi,
   createInventoryLotApi,
   createStorageLocationApi,
+  deleteInventoryItemApi,
   fetchElnEntries,
   fetchExperiments,
   fetchProjects,
@@ -109,6 +113,7 @@ export function InventorySection({
       second: '2-digit',
     });
   const canWrite = activeLab.role !== 'viewer';
+  const isAdmin = activeLab.role === 'lab_admin';
 
   const [subView, setSubView] = useState<'items' | 'movements' | 'locations' | 'containers'>('items');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -229,6 +234,9 @@ export function InventorySection({
   const [reversalReason, setReversalReason] = useState('');
   const [labelDrawerOpen, setLabelDrawerOpen] = useState(false);
   const [csvImportOpen, setCsvImportOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<InventoryItemSummary | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteDependencyError, setDeleteDependencyError] = useState<string | null>(null);
 
   const loadAlertsAndRefs = useCallback(async () => {
     try {
@@ -447,9 +455,40 @@ export function InventorySection({
       await archiveInventoryItemApi(itemId);
       setSuccessMsg(t('inventory.success.itemArchived'));
       setSelectedItem(null);
+      setDeleteTarget(null);
+      setDeleteDependencyError(null);
       await refreshAll();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : t('inventory.error.archiveItem'));
+    }
+  };
+
+  const handleDeleteItem = async () => {
+    if (!deleteTarget) return;
+    setDeleteSubmitting(true);
+    setDeleteDependencyError(null);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      const res = await deleteInventoryItemApi(deleteTarget.id);
+      setDeleteTarget(null);
+      if (selectedItem?.id === deleteTarget.id) {
+        setSelectedItem(null);
+      }
+      setSuccessMsg(t('inventory.success.itemDeleted', { code: res.itemCode }));
+      await refreshAll();
+    } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        (err.statusCode === 409 || err.code === 'INVENTORY_ITEM_HAS_DEPENDENCIES')
+      ) {
+        setDeleteDependencyError(err.message);
+        return;
+      }
+      setErrorMsg(err instanceof Error ? err.message : t('inventory.error.deleteItem'));
+      setDeleteTarget(null);
+    } finally {
+      setDeleteSubmitting(false);
     }
   };
 
@@ -665,16 +704,16 @@ export function InventorySection({
   const selectedLotInMovement = movementModalItem?.lots.find((l) => l.id === movementForm.lotId);
 
   return (
-    <section className="section-stack">
-      <div className="section-topbar">
+    <section className="module-section inventory-section">
+      <div className="section-header">
         <div>
           <h2 className="section-title">{t('inventory.title')}</h2>
-          <p className="section-desc">
+          <p className="section-subtitle">
             {t('inventory.subtitlePrefix')} <strong>{activeLab.name}</strong> ({activeLab.code}){' '}
             {t('inventory.subtitleSuffix')}
           </p>
         </div>
-        <div className="ui-action-row">
+        <div className="section-actions">
           <button
             type="button"
             className="btn-secondary"
@@ -736,7 +775,9 @@ export function InventorySection({
             }}
           >
             <span className="metric-label">{t('inventory.alerts.criticalItems')}</span>
-            <strong className="metric-value tabular-nums">{alerts.criticalItems.length}</strong>
+            <strong className="metric-value tabular-nums">
+              <AnimatedNumber value={alerts.criticalItems.length} />
+            </strong>
           </button>
           <button
             type="button"
@@ -750,7 +791,9 @@ export function InventorySection({
             <span className="metric-label">
               {t('inventory.alerts.expiringSoonLots', { days: alerts.expiringWindowDays })}
             </span>
-            <strong className="metric-value tabular-nums">{alerts.expiringSoonLots.length}</strong>
+            <strong className="metric-value tabular-nums">
+              <AnimatedNumber value={alerts.expiringSoonLots.length} />
+            </strong>
           </button>
           <button
             type="button"
@@ -761,7 +804,9 @@ export function InventorySection({
             }}
           >
             <span className="metric-label">{t('inventory.alerts.expiredLots')}</span>
-            <strong className="metric-value tabular-nums">{alerts.expiredLots.length}</strong>
+            <strong className="metric-value tabular-nums">
+              <AnimatedNumber value={alerts.expiredLots.length} />
+            </strong>
           </button>
           <button
             type="button"
@@ -773,37 +818,39 @@ export function InventorySection({
             }}
           >
             <span className="metric-label">{t('inventory.alerts.depletedLots')}</span>
-            <strong className="metric-value tabular-nums">{alerts.depletedLots.length}</strong>
+            <strong className="metric-value tabular-nums">
+              <AnimatedNumber value={alerts.depletedLots.length} />
+            </strong>
           </button>
         </div>
       ) : null}
 
       {/* Alt Sekmeler */}
-      <div className="ui-tab-strip">
+      <div className="tab-row">
         <button
           type="button"
-          className={`ui-tab-pill ${subView === 'items' ? 'active' : ''}`}
+          className={`tab-btn ${subView === 'items' ? 'active' : ''}`}
           onClick={() => setSubView('items')}
         >
           {t('inventory.tabs.items', { count: totalItems })}
         </button>
         <button
           type="button"
-          className={`ui-tab-pill ${subView === 'movements' ? 'active' : ''}`}
+          className={`tab-btn ${subView === 'movements' ? 'active' : ''}`}
           onClick={() => setSubView('movements')}
         >
           {t('inventory.tabs.movements')}
         </button>
         <button
           type="button"
-          className={`ui-tab-pill ${subView === 'locations' ? 'active' : ''}`}
+          className={`tab-btn ${subView === 'locations' ? 'active' : ''}`}
           onClick={() => setSubView('locations')}
         >
           {t('inventory.tabs.locations', { count: locations.length })}
         </button>
         <button
           type="button"
-          className={`ui-tab-pill ${subView === 'containers' ? 'active' : ''}`}
+          className={`tab-btn ${subView === 'containers' ? 'active' : ''}`}
           onClick={() => setSubView('containers')}
           data-testid="inventory-tab-containers"
         >
@@ -835,40 +882,47 @@ export function InventorySection({
                 setPage(1);
               }}
             />
-            <select
+            <UiSelect
               className="ui-select"
+              testId="inventory-material-type-filter"
+              ariaLabel={t('inventory.filters.allMaterialTypes')}
               value={materialTypeFilter}
-              onChange={(e) => {
-                setMaterialTypeFilter(e.target.value as InventoryMaterialType | '');
+              onValueChange={(val) => {
+                setMaterialTypeFilter(val as InventoryMaterialType | '');
                 setPage(1);
               }}
-            >
-              <option value="">{t('inventory.filters.allMaterialTypes')}</option>
-              {(Object.keys(MATERIAL_TYPE_KEYS) as InventoryMaterialType[]).map((materialType) => (
-                <option key={materialType} value={materialType}>
-                  {t(MATERIAL_TYPE_KEYS[materialType])}
-                </option>
-              ))}
-            </select>
-            <select
+              options={[
+                { value: '', label: t('inventory.filters.allMaterialTypes') },
+                ...(Object.keys(MATERIAL_TYPE_KEYS) as InventoryMaterialType[]).map(
+                  (materialType) => ({
+                    value: materialType,
+                    label: t(MATERIAL_TYPE_KEYS[materialType]),
+                  })
+                ),
+              ]}
+            />
+            <UiSelect
               className="ui-select"
+              testId="inventory-sort-filter"
+              ariaLabel={t('inventory.sort.nameAsc')}
               value={`${sortBy}:${sortDir}`}
-              onChange={(e) => {
-                const [sb, sd] = e.target.value.split(':') as [
+              onValueChange={(val) => {
+                const [sb, sd] = val.split(':') as [
                   'name' | 'itemCode' | 'totalQuantity' | 'createdAt',
                   'asc' | 'desc',
                 ];
                 setSortBy(sb);
                 setSortDir(sd);
               }}
-            >
-              <option value="name:asc">{t('inventory.sort.nameAsc')}</option>
-              <option value="name:desc">{t('inventory.sort.nameDesc')}</option>
-              <option value="itemCode:asc">{t('inventory.sort.itemCodeAsc')}</option>
-              <option value="totalQuantity:asc">{t('inventory.sort.quantityAsc')}</option>
-              <option value="totalQuantity:desc">{t('inventory.sort.quantityDesc')}</option>
-              <option value="createdAt:desc">{t('inventory.sort.newest')}</option>
-            </select>
+              options={[
+                { value: 'name:asc', label: t('inventory.sort.nameAsc') },
+                { value: 'name:desc', label: t('inventory.sort.nameDesc') },
+                { value: 'itemCode:asc', label: t('inventory.sort.itemCodeAsc') },
+                { value: 'totalQuantity:asc', label: t('inventory.sort.quantityAsc') },
+                { value: 'totalQuantity:desc', label: t('inventory.sort.quantityDesc') },
+                { value: 'createdAt:desc', label: t('inventory.sort.newest') },
+              ]}
+            />
             <div className="filter-checkbox-group">
               <label className="filter-checkbox-label">
                 <input
@@ -911,19 +965,19 @@ export function InventorySection({
           ) : items.length === 0 ? (
             <p className="muted-text">{t('inventory.items.empty')}</p>
           ) : (
-            <div className="table-responsive">
+            <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>{t('inventory.items.col.itemCode')}</th>
                     <th>{t('inventory.items.col.itemName')}</th>
                     <th>{t('inventory.items.col.typeCategory')}</th>
-                    <th>{t('inventory.items.col.totalQuantity')}</th>
-                    <th>{t('inventory.items.col.criticalLevel')}</th>
-                    <th>{t('inventory.items.col.activeLots')}</th>
-                    <th>{t('inventory.items.col.nearestExpiry')}</th>
+                    <th className="col-numeric">{t('inventory.items.col.totalQuantity')}</th>
+                    <th className="col-numeric">{t('inventory.items.col.criticalLevel')}</th>
+                    <th className="col-numeric">{t('inventory.items.col.activeLots')}</th>
+                    <th className="col-numeric">{t('inventory.items.col.nearestExpiry')}</th>
                     <th>{t('inventory.items.col.alerts')}</th>
-                    <th>{t('inventory.items.col.actions')}</th>
+                    <th className="col-actions">{t('inventory.items.col.actions')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -932,7 +986,7 @@ export function InventorySection({
                       <td>
                         <code className="mono-code">{item.itemCode}</code>
                       </td>
-                      <td>
+                      <td className="inventory-cell-text">
                         <strong>{item.name}</strong>
                         {item.casNumber ? (
                           <div className="muted-text small-text">
@@ -940,22 +994,22 @@ export function InventorySection({
                           </div>
                         ) : null}
                       </td>
-                      <td>
+                      <td className="inventory-cell-text">
                         <div>{t(MATERIAL_TYPE_KEYS[item.materialType])}</div>
                         <div className="muted-text small-text">
                           {item.category}
                         </div>
                       </td>
-                      <td className="tabular-nums">
+                      <td className="col-numeric">
                         <strong>
                           {item.totalCurrentQuantity} {item.baseUnit}
                         </strong>
                       </td>
-                      <td className="tabular-nums">
+                      <td className="col-numeric">
                         {item.criticalStockLevel} {item.baseUnit}
                       </td>
-                      <td className="tabular-nums">{item.activeLotCount}</td>
-                      <td className="tabular-nums">{formatDate(item.nearestExpirationDate)}</td>
+                      <td className="col-numeric">{item.activeLotCount}</td>
+                      <td className="col-numeric">{formatDate(item.nearestExpirationDate)}</td>
                       <td>
                         <div className="ui-action-row">
                           {item.isBelowCritical ? (
@@ -978,8 +1032,8 @@ export function InventorySection({
                           ) : null}
                         </div>
                       </td>
-                      <td>
-                        <div className="ui-action-row">
+                      <td className="col-actions">
+                        <div className="inventory-row-actions">
                           <button
                             type="button"
                             className="btn-secondary btn-sm"
@@ -988,12 +1042,35 @@ export function InventorySection({
                             {t('inventory.items.actionDetail')}
                           </button>
                           {canWrite ? (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                onClick={() => void handleOpenMovementModal(item.id)}
+                              >
+                                {t('inventory.items.actionMovement')}
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                data-testid={`inventory-edit-btn-${item.itemCode}`}
+                                onClick={() => handleOpenEditItem(item)}
+                              >
+                                {t('inventory.items.actionEdit')}
+                              </button>
+                            </>
+                          ) : null}
+                          {isAdmin ? (
                             <button
                               type="button"
-                              className="btn-secondary btn-sm"
-                              onClick={() => void handleOpenMovementModal(item.id)}
+                              className="ui-btn-danger-outline btn-sm"
+                              data-testid={`inventory-delete-btn-${item.itemCode}`}
+                              onClick={() => {
+                                setDeleteDependencyError(null);
+                                setDeleteTarget(item);
+                              }}
                             >
-                              {t('inventory.items.actionMovement')}
+                              {t('inventory.items.actionDelete')}
                             </button>
                           ) : null}
                         </div>
@@ -1039,39 +1116,39 @@ export function InventorySection({
           ) : movements.length === 0 ? (
             <p className="muted-text">{t('inventory.movements.empty')}</p>
           ) : (
-            <div className="table-responsive">
+            <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>{t('inventory.movements.col.date')}</th>
+                    <th className="col-numeric">{t('inventory.movements.col.date')}</th>
                     <th>{t('inventory.movements.col.item')}</th>
                     <th>{t('inventory.movements.col.lot')}</th>
                     <th>{t('inventory.movements.col.type')}</th>
-                    <th>{t('inventory.movements.col.quantity')}</th>
-                    <th>{t('inventory.movements.col.beforeAfter')}</th>
+                    <th className="col-numeric">{t('inventory.movements.col.quantity')}</th>
+                    <th className="col-numeric">{t('inventory.movements.col.beforeAfter')}</th>
                     <th>{t('inventory.movements.col.experimentEln')}</th>
                     <th>{t('inventory.movements.col.performedBy')}</th>
-                    <th>{t('inventory.movements.col.action')}</th>
+                    <th className="col-actions">{t('inventory.movements.col.action')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {movements.map((m) => (
                     <tr key={m.id}>
-                      <td>{formatDateTime(m.occurredAt)}</td>
-                      <td>
-                        <code>{m.itemCode}</code> — {m.itemName}
+                      <td className="col-numeric">{formatDateTime(m.occurredAt)}</td>
+                      <td className="inventory-cell-text">
+                        <code className="mono-code">{m.itemCode}</code> — {m.itemName}
                       </td>
                       <td>
-                        <code>{m.lotNumber}</code>
+                        <code className="mono-code">{m.lotNumber}</code>
                       </td>
                       <td>{t(MOVEMENT_TYPE_KEYS[m.movementType])}</td>
-                      <td>
+                      <td className="col-numeric">
                         <strong className={m.direction === 1 ? 'text-success tabular-nums' : 'text-danger tabular-nums'}>
                           {m.direction === 1 ? '+' : '-'}
                           {m.quantity} {m.unit}
                         </strong>
                       </td>
-                      <td>
+                      <td className="col-numeric">
                         {m.quantityBefore} → {m.quantityAfter} {m.unit}
                       </td>
                       <td>
@@ -1100,7 +1177,7 @@ export function InventorySection({
                         {!m.experimentId && !m.elnEntryId ? '—' : null}
                       </td>
                       <td>{m.performedByName}</td>
-                      <td>
+                      <td className="col-actions">
                         {canWrite && !m.isReversed && m.movementType !== 'reversal' ? (
                           <button
                             type="button"
@@ -1155,7 +1232,7 @@ export function InventorySection({
 
       {/* 3. Depolama Konumları */}
       {subView === 'locations' ? (
-        <div className="table-responsive">
+        <div className="table-wrap">
           <table className="data-table">
             <thead>
               <tr>
@@ -1163,7 +1240,7 @@ export function InventorySection({
                 <th>{t('inventory.locations.col.name')}</th>
                 <th>{t('inventory.locations.col.type')}</th>
                 <th>{t('inventory.locations.col.parent')}</th>
-                <th>{t('inventory.locations.col.temperature')}</th>
+                <th className="col-numeric">{t('inventory.locations.col.temperature')}</th>
                 <th>{t('inventory.locations.col.status')}</th>
               </tr>
             </thead>
@@ -1173,10 +1250,10 @@ export function InventorySection({
                   <td>
                     <code className="mono-code">{loc.locationCode}</code>
                   </td>
-                  <td>{loc.name}</td>
+                  <td className="inventory-cell-text">{loc.name}</td>
                   <td>{t(LOCATION_TYPE_KEYS[loc.locationType])}</td>
-                  <td>{loc.parentLocationName ?? '—'}</td>
-                  <td>{loc.temperatureCondition ?? '—'}</td>
+                  <td className="inventory-cell-text">{loc.parentLocationName ?? '—'}</td>
+                  <td className="col-numeric">{loc.temperatureCondition ?? '—'}</td>
                   <td>
                     <span className={`badge ${loc.isActive ? 'badge-success' : ''}`}>
                       {loc.isActive
@@ -1240,7 +1317,7 @@ export function InventorySection({
             <div className="drawer-section-stack">
 
                 {canWrite ? (
-                  <div className="action-row" style={{ marginBottom: '1rem' }}>
+                  <div className="action-row inventory-detail-block">
                     <button
                       type="button"
                       className="btn-primary btn-sm"
@@ -1271,11 +1348,24 @@ export function InventorySection({
                         {t('inventory.detail.actionArchive')}
                       </button>
                     ) : null}
+                    {isAdmin ? (
+                      <button
+                        type="button"
+                        className="ui-btn-danger-outline btn-sm"
+                        data-testid="inventory-detail-delete-btn"
+                        onClick={() => {
+                          setDeleteDependencyError(null);
+                          setDeleteTarget(selectedItem);
+                        }}
+                      >
+                        {t('inventory.detail.actionDelete')}
+                      </button>
+                    ) : null}
                   </div>
                 ) : null}
 
                 {/* Genel Ürün Bilgileri */}
-                <div className="detail-grid" style={{ marginBottom: '1rem' }}>
+                <div className="detail-grid inventory-detail-block">
                   <div>
                     <strong>{t('inventory.detail.manufacturerSupplier')}</strong>{' '}
                     {selectedItem.manufacturer ?? '—'} / {selectedItem.supplier ?? '—'}
@@ -1307,42 +1397,42 @@ export function InventorySection({
                 {selectedItem.lots.length === 0 ? (
                   <p className="muted">{t('inventory.detail.lotsEmpty')}</p>
                 ) : (
-                  <div className="table-wrap" style={{ marginBottom: '1rem' }}>
+                  <div className="table-wrap inventory-detail-block">
                     <table className="data-table">
                       <thead>
                         <tr>
                           <th>{t('inventory.detail.lotsCol.lotNo')}</th>
-                          <th>{t('inventory.detail.lotsCol.currentInitial')}</th>
-                          <th>{t('inventory.detail.lotsCol.expiry')}</th>
+                          <th className="col-numeric">{t('inventory.detail.lotsCol.currentInitial')}</th>
+                          <th className="col-numeric">{t('inventory.detail.lotsCol.expiry')}</th>
                           <th>{t('inventory.detail.lotsCol.location')}</th>
                           <th>{t('inventory.detail.lotsCol.status')}</th>
-                          <th>{t('inventory.detail.lotsCol.actions')}</th>
+                          <th className="col-actions">{t('inventory.detail.lotsCol.actions')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {selectedItem.lots.map((lot) => (
                           <tr key={lot.id}>
                             <td>
-                              <code>{lot.lotNumber}</code>
+                              <code className="mono-code">{lot.lotNumber}</code>
                             </td>
-                            <td>
+                            <td className="col-numeric">
                               <strong>
                                 {lot.currentQuantity} / {lot.initialQuantity} {lot.unit}
                               </strong>
                             </td>
-                            <td>
+                            <td className="col-numeric">
                               {formatDate(lot.expirationDate)}
                               {lot.isExpired ? (
-                                <span className="badge badge-danger" style={{ marginLeft: '0.4rem' }}>
+                                <span className="badge badge-danger inventory-lot-badge">
                                   {t('inventory.detail.lotExpiredBadge')}
                                 </span>
                               ) : lot.isExpiringSoon ? (
-                                <span className="badge badge-warn" style={{ marginLeft: '0.4rem' }}>
+                                <span className="badge badge-warning inventory-lot-badge">
                                   {t('inventory.detail.lotExpiringSoonBadge')}
                                 </span>
                               ) : null}
                             </td>
-                            <td>
+                            <td className="inventory-cell-text">
                               {lot.storageLocationName
                                 ? `${lot.storageLocationCode} — ${lot.storageLocationName}`
                                 : '—'}
@@ -1350,8 +1440,8 @@ export function InventorySection({
                             <td>
                               <span className="badge">{t(LOT_STATUS_KEYS[lot.status])}</span>
                             </td>
-                            <td>
-                              <div className="action-row">
+                            <td className="col-actions">
+                              <div className="inventory-row-actions">
                                 <button
                                   type="button"
                                   className="btn-secondary btn-sm"
@@ -1406,7 +1496,7 @@ export function InventorySection({
                 )}
 
                 {/* İlişkili Deneyler & ELN */}
-                <div className="detail-grid" style={{ marginBottom: '1rem' }}>
+                <div className="detail-grid inventory-detail-block">
                   <div>
                     <h4>
                       {t('inventory.detail.linkedExperimentsTitle', {
@@ -1474,32 +1564,32 @@ export function InventorySection({
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>{t('inventory.movements.col.date')}</th>
+                          <th className="col-numeric">{t('inventory.movements.col.date')}</th>
                           <th>{t('inventory.movements.col.lot')}</th>
                           <th>{t('inventory.detail.recentCol.type')}</th>
-                          <th>{t('inventory.movements.col.quantity')}</th>
-                          <th>{t('inventory.movements.col.beforeAfter')}</th>
+                          <th className="col-numeric">{t('inventory.movements.col.quantity')}</th>
+                          <th className="col-numeric">{t('inventory.movements.col.beforeAfter')}</th>
                           <th>{t('inventory.detail.recentCol.user')}</th>
-                          <th>{t('inventory.movements.col.action')}</th>
+                          <th className="col-actions">{t('inventory.movements.col.action')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {selectedItem.recentMovements.map((m) => (
                           <tr key={m.id}>
-                            <td>{formatDateTime(m.occurredAt)}</td>
+                            <td className="col-numeric">{formatDateTime(m.occurredAt)}</td>
                             <td>
-                              <code>{m.lotNumber}</code>
+                              <code className="mono-code">{m.lotNumber}</code>
                             </td>
                             <td>{t(MOVEMENT_TYPE_KEYS[m.movementType])}</td>
-                            <td>
+                            <td className="col-numeric">
                               {m.direction === 1 ? '+' : '-'}
                               {m.quantity} {m.unit}
                             </td>
-                            <td>
+                            <td className="col-numeric">
                               {m.quantityBefore} → {m.quantityAfter} {m.unit}
                             </td>
                             <td>{m.performedByName}</td>
-                            <td>
+                            <td className="col-actions">
                               {canWrite && !m.isReversed && m.movementType !== 'reversal' ? (
                                 <button
                                   type="button"
@@ -1709,7 +1799,7 @@ export function InventorySection({
                   onChange={(e) => setItemForm({ ...itemForm, storageConditions: e.target.value })}
                 />
               </div>
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.itemForm.hazardInfo')}</label>
                 <textarea
                   rows={2}
@@ -1717,7 +1807,7 @@ export function InventorySection({
                   onChange={(e) => setItemForm({ ...itemForm, hazardInfo: e.target.value })}
                 />
               </div>
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.itemForm.description')}</label>
                 <textarea
                   rows={2}
@@ -1840,7 +1930,7 @@ export function InventorySection({
                   onChange={(e) => setLotForm({ ...lotForm, documentReference: e.target.value })}
                 />
               </div>
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.lotForm.notes')}</label>
                 <textarea
                   rows={2}
@@ -1918,7 +2008,7 @@ export function InventorySection({
               </div>
 
               {selectedLotInMovement ? (
-                <div className="alert-banner alert-info" style={{ gridColumn: '1 / -1' }}>
+                <div className="alert-banner alert-info inventory-field-full">
                   {t('inventory.movementForm.currentLotQtyPrefix')}{' '}
                   <strong>
                     {selectedLotInMovement.currentQuantity} {selectedLotInMovement.unit}
@@ -2050,7 +2140,7 @@ export function InventorySection({
                   ))}
                 </select>
               </div>
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.movementForm.notes')}</label>
                 <textarea
                   rows={2}
@@ -2085,7 +2175,7 @@ export function InventorySection({
           }
         >
             <form id="inv-move-lot-form" onSubmit={(e) => void handleMoveLot(e)} className="form-grid">
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.moveLot.targetLocation')}</label>
                 <select
                   value={moveToLocationId}
@@ -2101,7 +2191,7 @@ export function InventorySection({
                     ))}
                 </select>
               </div>
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.moveLot.reason')}</label>
                 <input
                   value={moveReason}
@@ -2190,7 +2280,7 @@ export function InventorySection({
                   ))}
                 </select>
               </div>
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.locationForm.temperature')}</label>
                 <input
                   value={locationForm.temperatureCondition}
@@ -2227,7 +2317,7 @@ export function InventorySection({
               })}
             </p>
             <form onSubmit={(e) => void handleReverseMovement(e)} className="form-grid">
-              <div className="field-group" style={{ gridColumn: '1 / -1' }}>
+              <div className="field-group inventory-field-full">
                 <label>{t('inventory.reversal.reasonLabel')}</label>
                 <textarea
                   required
@@ -2236,7 +2326,7 @@ export function InventorySection({
                   onChange={(e) => setReversalReason(e.target.value)}
                 />
               </div>
-              <div className="action-row" style={{ gridColumn: '1 / -1' }}>
+              <div className="action-row inventory-field-full">
                 <button type="submit" className="btn-primary">
                   {t('inventory.reversal.submit')}
                 </button>
@@ -2264,6 +2354,69 @@ export function InventorySection({
         entityLabel={t('inventory.drawer.csvImportEntity')}
         onImported={() => void loadItems()}
       />
+
+      {deleteTarget ? (
+        <Drawer
+          open
+          onClose={() => {
+            setDeleteTarget(null);
+            setDeleteDependencyError(null);
+          }}
+          size="md"
+          title={t('inventory.deleteDrawer.title')}
+          subtitle={t('inventory.deleteDrawer.subtitle')}
+          footer={
+            <div className="drawer-footer-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteDependencyError(null);
+                }}
+              >
+                {t('inventory.common.cancel')}
+              </button>
+              {deleteTarget.status === 'active' &&
+              (deleteTarget.activeLotCount > 0 || Boolean(deleteDependencyError)) ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  data-testid="inventory-delete-archive-fallback-btn"
+                  onClick={() => void handleArchiveItem(deleteTarget.id)}
+                >
+                  {t('inventory.deleteDrawer.archiveInsteadBtn')}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="ui-btn-danger"
+                data-testid="inventory-delete-confirm-btn"
+                disabled={deleteSubmitting}
+                onClick={() => void handleDeleteItem()}
+              >
+                {deleteSubmitting
+                  ? t('inventory.deleteDrawer.deletingBtn')
+                  : t('inventory.deleteDrawer.confirmDeleteBtn')}
+              </button>
+            </div>
+          }
+        >
+          <div className="drawer-section-stack">
+            <p>
+              {t('inventory.deleteDrawer.confirmText', {
+                code: deleteTarget.itemCode,
+                name: deleteTarget.name,
+              })}
+            </p>
+            {(deleteTarget.activeLotCount > 0 || deleteDependencyError) ? (
+              <div className="warning-banner" role="alert" data-testid="inventory-delete-warning">
+                {deleteDependencyError ?? t('inventory.deleteDrawer.hasLotsWarning')}
+              </div>
+            ) : null}
+          </div>
+        </Drawer>
+      ) : null}
     </section>
   );
 }

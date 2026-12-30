@@ -64,7 +64,7 @@ export const UnitSelector: React.FC<UnitSelectorProps> = ({
   }, [allUnits, dimensionId, dimensionKey, search]);
 
   return (
-    <div style={{ display: 'flex', gap: '0.35rem', alignItems: 'center' }}>
+    <div className="unit-selector-row">
       {searchable && (
         <input
           type="search"
@@ -72,8 +72,7 @@ export const UnitSelector: React.FC<UnitSelectorProps> = ({
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           disabled={disabled}
-          className="search-input"
-          style={{ maxWidth: '130px' }}
+          className="search-input unit-selector-search"
         />
       )}
       <select

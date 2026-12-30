@@ -47,6 +47,8 @@ export const trInventory = {
   'inventory.error.saveItem': 'Stok kalemi kaydedilemedi.',
   'inventory.success.itemArchived': 'Stok kalemi arşivlendi.',
   'inventory.error.archiveItem': 'Arşivleme başarısız.',
+  'inventory.success.itemDeleted': 'Stok kalemi silindi: {code}',
+  'inventory.error.deleteItem': 'Stok kalemi silinemedi.',
   'inventory.success.lotCreated': 'Yeni lot kaydedildi.',
   'inventory.error.saveLot': 'Lot kaydedilemedi.',
   'inventory.error.createItemFirst': 'Önce bir stok kalemi oluşturmalısınız.',
@@ -122,6 +124,8 @@ export const trInventory = {
   'inventory.badge.normal': 'Normal',
   'inventory.items.actionDetail': 'Detay',
   'inventory.items.actionMovement': 'Hareket',
+  'inventory.items.actionEdit': 'Düzenle',
+  'inventory.items.actionDelete': 'Sil',
 
   // Inventory — Pagination
   'inventory.pagination.previous': 'Önceki',
@@ -162,6 +166,16 @@ export const trInventory = {
   'inventory.detail.actionAddLot': '+ Yeni Lot Ekle',
   'inventory.detail.actionEdit': 'Düzenle',
   'inventory.detail.actionArchive': 'Arşivle',
+  'inventory.detail.actionDelete': 'Sil',
+  'inventory.deleteDrawer.title': 'Stok Kalemini Sil',
+  'inventory.deleteDrawer.subtitle': 'Kalıcı silme işlemi denetim günlüğüne kaydedilir ve geri alınamaz.',
+  'inventory.deleteDrawer.confirmText':
+    '"{code} — {name}" stok kalemini kalıcı olarak silmek istediğinize emin misiniz?',
+  'inventory.deleteDrawer.hasLotsWarning':
+    'Bu stok kalemine bağlı lot veya hareket kaydı bulunuyor. Denetim izini korumak için kalıcı silme yerine "Arşivle" seçeneğini kullanabilirsiniz.',
+  'inventory.deleteDrawer.archiveInsteadBtn': 'Bunun Yerine Arşivle',
+  'inventory.deleteDrawer.confirmDeleteBtn': 'Kalıcı Olarak Sil',
+  'inventory.deleteDrawer.deletingBtn': 'Siliniyor...',
   'inventory.detail.manufacturerSupplier': 'Üretici / Tedarikçi:',
   'inventory.detail.catalogCas': 'Katalog No / CAS:',
   'inventory.detail.formulaMw': 'Formül / Molekül Ağırlığı:',

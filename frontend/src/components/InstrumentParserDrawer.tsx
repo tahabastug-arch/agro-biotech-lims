@@ -20,6 +20,7 @@ import type {
   ParserFormat,
 } from '../types/api.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiDropzone } from './ui/UiDropzone.js';
 
 export interface InstrumentParserDrawerProps {
   open: boolean;
@@ -74,7 +75,6 @@ export const InstrumentParserDrawer: React.FC<InstrumentParserDrawerProps> = ({
   const [selectedSource, setSelectedSource] = useState<string>('');
   const [rawContent, setRawContent] = useState('');
   const [fileName, setFileName] = useState('cihaz_ciktisi.csv');
-  const [dragActive, setDragActive] = useState(false);
   const [preview, setPreview] = useState<InstrumentImportPreviewResponse | null>(null);
   const [commitResult, setCommitResult] = useState<InstrumentImportCommitResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -156,22 +156,6 @@ export const InstrumentParserDrawer: React.FC<InstrumentParserDrawerProps> = ({
     setPreview(null);
     setCommitResult(null);
     setError(null);
-  };
-
-  const handleFileInput = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      await handleReadFile(file);
-    }
-  };
-
-  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setDragActive(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      await handleReadFile(file);
-    }
   };
 
   const handlePreview = async () => {
@@ -581,26 +565,23 @@ export const InstrumentParserDrawer: React.FC<InstrumentParserDrawerProps> = ({
             <span className="muted-text small-text">{t('parser.step2Hint')}</span>
           </div>
 
-          <div
-            className={`parser-dropzone${dragActive ? ' active' : ''}`}
-            data-testid="parser-dropzone"
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragActive(true);
+          <UiDropzone
+            dropzoneTestId="parser-dropzone"
+            inputTestId="parser-file-input"
+            inputAriaLabel={t('parser.dropzoneText')}
+            inputAccept=".csv,.tsv,.txt,.json,.dat"
+            accept={{
+              'text/csv': ['.csv'],
+              'text/tab-separated-values': ['.tsv'],
+              'text/plain': ['.txt', '.dat', '.tsv'],
+              'application/json': ['.json'],
             }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={(e) => void handleDrop(e)}
-          >
-            <p style={{ margin: 0 }}>{t('parser.dropzoneText')}</p>
-            <div className="phase2-inline-form" style={{ justifyContent: 'center' }}>
-              <input
-                type="file"
-                accept=".csv,.tsv,.txt,.json,.dat"
-                data-testid="parser-file-input"
-                onChange={(e) => void handleFileInput(e)}
-              />
-            </div>
-          </div>
+            title={t('parser.dropzoneText')}
+            hint=".csv, .tsv, .txt, .json, .dat"
+            selectedFileName={rawContent ? fileName : null}
+            disabled={submitting}
+            onFileSelect={(file) => handleReadFile(file)}
+          />
 
           <div className="phase2-form-grid">
             <label>
@@ -653,7 +634,7 @@ export const InstrumentParserDrawer: React.FC<InstrumentParserDrawerProps> = ({
               </div>
             </div>
 
-            <p className="muted-text small-text" style={{ margin: 0 }}>
+            <p className="muted-text small-text parser-sha-text">
               SHA-256: <code className="mono-code">{preview.fileSha256}</code>
             </p>
 

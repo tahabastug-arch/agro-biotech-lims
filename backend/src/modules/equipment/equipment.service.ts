@@ -920,6 +920,267 @@ export async function archiveAuthorizedEquipment(
   );
 }
 
+export async function unarchiveAuthorizedEquipment(
+  pool: DbPool,
+  actor: EquipmentWriteActorParams,
+  equipmentId: string
+): Promise<EquipmentSummaryItem> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_EQUIPMENT_UNARCHIVE',
+      'Arşivlenmiş cihazı yalnızca laboratuvar yöneticisi (lab_admin) arşivden çıkarabilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      const res = await client.query<{ id: string }>(
+        `UPDATE public.equipment
+         SET is_archived = false, archived_at = NULL, status = 'active'
+         WHERE id = $1 AND lab_id = $2
+         RETURNING id`,
+        [equipmentId, actor.labId]
+      );
+      if (res.rowCount === 0) {
+        throw new AppError(404, 'EQUIPMENT_NOT_FOUND', 'Cihaz bulunamadı.');
+      }
+      const item = (await fetchEquipmentSummaryById(client, actor.labId, equipmentId))!;
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'equipment.unarchived',
+        entityType: 'equipment',
+        entityId: item.id,
+        ipAddress: actor.ipAddress,
+        metadata: { equipmentCode: item.equipmentCode },
+      });
+      return item;
+    }
+  );
+}
+
+export async function deleteAuthorizedEquipment(
+  pool: DbPool,
+  actor: EquipmentWriteActorParams,
+  equipmentId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; equipmentCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_EQUIPMENT_DELETE',
+      'Cihaz kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const existingRes = await client.query<{
+          id: string;
+          equipment_code: string;
+          name: string;
+          is_archived: boolean;
+        }>(
+          `SELECT id, equipment_code, name, is_archived
+           FROM public.equipment
+           WHERE id = $1 AND lab_id = $2
+           FOR UPDATE`,
+          [equipmentId, actor.labId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'EQUIPMENT_NOT_FOUND', 'Silinecek cihaz bulunamadı.');
+        }
+
+        const depRes = await client.query<{
+          reservations: number;
+          maintenance: number;
+          calibrations: number;
+          usage_logs: number;
+          bookable_resources: number;
+          quality_events: number;
+          plant_links: number;
+        }>(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.equipment_reservations WHERE equipment_id = $1 AND lab_id = $2) AS reservations,
+             (SELECT COUNT(*)::int FROM public.equipment_maintenance_records WHERE equipment_id = $1 AND lab_id = $2) AS maintenance,
+             (SELECT COUNT(*)::int FROM public.equipment_calibration_records WHERE equipment_id = $1 AND lab_id = $2) AS calibrations,
+             (SELECT COUNT(*)::int FROM public.equipment_usage_logs WHERE equipment_id = $1 AND lab_id = $2) AS usage_logs,
+             (SELECT COUNT(*)::int FROM public.bookable_resources WHERE equipment_id = $1 AND lab_id = $2) AS bookable_resources,
+             (SELECT COUNT(*)::int FROM public.quality_events WHERE equipment_id = $1 AND lab_id = $2) AS quality_events,
+             (SELECT COUNT(*)::int FROM public.plant_material_equipment_links WHERE equipment_id = $1 AND lab_id = $2) AS plant_links`,
+          [equipmentId, actor.labId]
+        );
+        const c = depRes.rows[0] ?? {
+          reservations: 0,
+          maintenance: 0,
+          calibrations: 0,
+          usage_logs: 0,
+          bookable_resources: 0,
+          quality_events: 0,
+          plant_links: 0,
+        };
+        const dependencies: Record<string, number> = {};
+        if (c.reservations > 0) dependencies.reservations = c.reservations;
+        if (c.maintenance > 0) dependencies.maintenanceRecords = c.maintenance;
+        if (c.calibrations > 0) dependencies.calibrationRecords = c.calibrations;
+        if (c.usage_logs > 0) dependencies.usageLogs = c.usage_logs;
+        if (c.bookable_resources > 0) dependencies.bookableResources = c.bookable_resources;
+        if (c.quality_events > 0) dependencies.qualityEvents = c.quality_events;
+        if (c.plant_links > 0) dependencies.plantMaterialLinks = c.plant_links;
+
+        const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+        if (totalDependencies > 0 && !options?.force) {
+          throw new AppError(
+            409,
+            'EQUIPMENT_HAS_DEPENDENCIES',
+            `Bu cihaza bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(', ')}). Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın veya cihazı arşivleyin.`,
+            {
+              totalDependencies,
+              dependencies,
+              canForceDelete: true,
+              canArchive: !existing.is_archived,
+            }
+          );
+        }
+
+        if (options?.force) {
+          await client.query(
+            `UPDATE public.quality_events SET equipment_id = NULL WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.bookable_resources SET equipment_id = NULL WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.in_vitro_cultures
+             SET equipment_id = CASE WHEN equipment_id = $1 THEN NULL ELSE equipment_id END,
+                 equipment_usage_log_id = CASE WHEN equipment_usage_log_id IN (SELECT id FROM public.equipment_usage_logs WHERE equipment_id = $1 AND lab_id = $2) THEN NULL ELSE equipment_usage_log_id END
+             WHERE lab_id = $2 AND (equipment_id = $1 OR equipment_usage_log_id IN (SELECT id FROM public.equipment_usage_logs WHERE equipment_id = $1 AND lab_id = $2))`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.synthetic_seed_batches SET equipment_usage_log_id = NULL
+             WHERE lab_id = $2 AND equipment_usage_log_id IN (SELECT id FROM public.equipment_usage_logs WHERE equipment_id = $1 AND lab_id = $2)`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.dataset_observations SET equipment_usage_log_id = NULL
+             WHERE lab_id = $2 AND equipment_usage_log_id IN (SELECT id FROM public.equipment_usage_logs WHERE equipment_id = $1 AND lab_id = $2)`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.plant_material_equipment_links WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.equipment_usage_logs WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.equipment_reservations WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.equipment_calibration_records WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.equipment_maintenance_records WHERE equipment_id = $1 AND lab_id = $2`,
+            [equipmentId, actor.labId]
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.equipment WHERE id = $1 AND lab_id = $2`,
+          [equipmentId, actor.labId]
+        );
+
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'equipment.deleted',
+          entityType: 'equipment',
+          entityId: existing.id,
+          ipAddress: actor.ipAddress,
+          metadata: {
+            equipmentCode: existing.equipment_code,
+            name: existing.name,
+            force: Boolean(options?.force),
+            cleanedDependencies: dependencies,
+          },
+        });
+
+        return {
+          deletedId: existing.id,
+          equipmentCode: existing.equipment_code,
+          cleanedDependencies: dependencies,
+        };
+      }
+    );
+  } catch (error) {
+    mapPgError(error);
+  }
+}
+
+export async function deleteAuthorizedReservation(
+  pool: DbPool,
+  actor: EquipmentWriteActorParams,
+  reservationId: string
+): Promise<{ deletedId: string }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_RESERVATION_DELETE',
+      'Cihaz rezervasyonunu kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const existingRes = await client.query<{ id: string; equipment_id: string }>(
+          `SELECT id, equipment_id FROM public.equipment_reservations WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+          [reservationId, actor.labId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'RESERVATION_NOT_FOUND', 'Silinecek cihaz rezervasyonu bulunamadı.');
+        }
+        await client.query(
+          `UPDATE public.equipment_usage_logs SET reservation_id = NULL WHERE reservation_id = $1 AND lab_id = $2`,
+          [reservationId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.equipment_reservations WHERE id = $1 AND lab_id = $2`,
+          [reservationId, actor.labId]
+        );
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'equipment.reservation.deleted',
+          entityType: 'equipment_reservation',
+          entityId: existing.id,
+          ipAddress: actor.ipAddress,
+          metadata: { equipmentId: existing.equipment_id },
+        });
+        return { deletedId: existing.id };
+      }
+    );
+  } catch (error) {
+    mapPgError(error);
+  }
+}
+
 // ============================================================================
 // Reservations
 // ============================================================================

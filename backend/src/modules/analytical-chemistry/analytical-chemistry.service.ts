@@ -1429,3 +1429,573 @@ export async function getAnalyticalResultProvenance(pool: DbPool, actor: Analyti
     }
   );
 }
+
+export async function updateAnalyticalMethod(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  methodId: string,
+  input: {
+    name?: string;
+    technique?: string;
+    analyteName?: string;
+    matrixType?: string | null;
+    lodValue?: number | null;
+    loqValue?: number | null;
+    linearRangeMin?: number | null;
+    linearRangeMax?: number | null;
+    acceptanceRsdMax?: number | null;
+    recoveryMinPercent?: number | null;
+    recoveryMaxPercent?: number | null;
+    sopReference?: string | null;
+    notes?: string | null;
+    status?: 'active' | 'draft' | 'archived';
+  }
+) {
+  assertNotViewer(actor);
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, 'analytical_chemistry');
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+      if (input.name !== undefined) {
+        sets.push(`name = $${idx++}`);
+        values.push(input.name.trim());
+      }
+      if (input.technique !== undefined) {
+        sets.push(`technique = $${idx++}`);
+        values.push(input.technique);
+      }
+      if (input.analyteName !== undefined) {
+        sets.push(`analyte_name = $${idx++}`);
+        values.push(input.analyteName.trim());
+      }
+      if (input.matrixType !== undefined) {
+        sets.push(`matrix_type = $${idx++}`);
+        values.push(input.matrixType?.trim() || null);
+      }
+      if (input.lodValue !== undefined) {
+        sets.push(`lod_value = $${idx++}`);
+        values.push(input.lodValue);
+      }
+      if (input.loqValue !== undefined) {
+        sets.push(`loq_value = $${idx++}`);
+        values.push(input.loqValue);
+      }
+      if (input.linearRangeMin !== undefined) {
+        sets.push(`linear_range_min = $${idx++}`);
+        values.push(input.linearRangeMin);
+      }
+      if (input.linearRangeMax !== undefined) {
+        sets.push(`linear_range_max = $${idx++}`);
+        values.push(input.linearRangeMax);
+      }
+      if (input.acceptanceRsdMax !== undefined) {
+        sets.push(`acceptance_rsd_max = $${idx++}`);
+        values.push(input.acceptanceRsdMax);
+      }
+      if (input.recoveryMinPercent !== undefined) {
+        sets.push(`recovery_min_percent = $${idx++}`);
+        values.push(input.recoveryMinPercent);
+      }
+      if (input.recoveryMaxPercent !== undefined) {
+        sets.push(`recovery_max_percent = $${idx++}`);
+        values.push(input.recoveryMaxPercent);
+      }
+      if (input.sopReference !== undefined) {
+        sets.push(`sop_reference = $${idx++}`);
+        values.push(input.sopReference?.trim() || null);
+      }
+      if (input.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        values.push(input.notes?.trim() || null);
+      }
+      if (input.status !== undefined) {
+        sets.push(`status = $${idx++}`);
+        values.push(input.status);
+      }
+
+      if (sets.length === 0) {
+        const list = await listAnalyticalMethods(pool, actor);
+        const found = list.find((m) => m.id === methodId);
+        if (!found) throw new AppError(404, 'ANALYTICAL_METHOD_NOT_FOUND', 'Analitik metot bulunamadı.');
+        return found;
+      }
+
+      sets.push(`updated_at = now()`);
+      values.push(methodId, actor.labId);
+      const res = await client.query<{ id: string }>(
+        `UPDATE public.analytical_methods SET ${sets.join(', ')} WHERE id = $${idx++} AND lab_id = $${idx++} RETURNING id`,
+        values
+      );
+      if (res.rowCount === 0) {
+        throw new AppError(404, 'ANALYTICAL_METHOD_NOT_FOUND', 'Analitik metot bulunamadı.');
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'analytical_chemistry.method.updated',
+        entityType: 'analytical_method',
+        entityId: methodId,
+        ipAddress: actor.ipAddress ?? null,
+      });
+
+      const list = await listAnalyticalMethods(pool, actor);
+      return list.find((m) => m.id === methodId)!;
+    }
+  );
+}
+
+export async function unarchiveAnalyticalMethod(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  methodId: string
+) {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ANALYTICAL_UNARCHIVE',
+      'Arşivlenmiş analitik metodu yalnızca laboratuvar yöneticisi (lab_admin) arşivden çıkarabilir.'
+    );
+  }
+  return updateAnalyticalMethod(pool, actor, methodId, { status: 'active' });
+}
+
+export async function deleteAnalyticalMethod(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  methodId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; methodCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ANALYTICAL_DELETE',
+      'Analitik metodu kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, 'analytical_chemistry');
+
+      const existingRes = await client.query<{ id: string; method_code: string; name: string; status: string }>(
+        `SELECT id, method_code, name, status FROM public.analytical_methods WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [methodId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ANALYTICAL_METHOD_NOT_FOUND', 'Silinecek analitik metot bulunamadı.');
+      }
+
+      const signedRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.electronic_signatures es
+         WHERE es.lab_id = $2
+           AND (
+             (es.entity_type = 'coa_report' AND es.entity_id IN (SELECT id FROM public.analytical_runs WHERE analytical_method_id = $1 AND lab_id = $2))
+             OR (es.entity_type = 'analytical_result' AND es.entity_id IN (
+               SELECT res.id FROM public.analytical_results res
+               JOIN public.analytical_runs r ON r.id = res.run_id AND r.lab_id = res.lab_id
+               WHERE r.analytical_method_id = $1 AND r.lab_id = $2
+             ))
+           )`,
+        [methodId, actor.labId]
+      );
+      const signedCount = signedRes.rows[0]?.cnt ?? 0;
+      if (signedCount > 0) {
+        throw new AppError(
+          409,
+          'ANALYTICAL_METHOD_HAS_SIGNED_RECORDS',
+          'Bu metoda bağlı çalıştırma veya sonuçlarda kriptografik e-imzalı yasal kayıt bulunduğu için metot kalıcı olarak silinemez. Bunun yerine metodu arşivleyin.',
+          {
+            totalDependencies: signedCount,
+            dependencies: { signedRecords: signedCount },
+            canForceDelete: false,
+            canArchive: existing.status !== 'archived',
+            signed: true,
+          }
+        );
+      }
+
+      const depRes = await client.query<{ runs: number; calibrations: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.analytical_runs WHERE analytical_method_id = $1 AND lab_id = $2) AS runs,
+           (SELECT COUNT(*)::int FROM public.analytical_calibrations WHERE analytical_method_id = $1 AND lab_id = $2) AS calibrations`,
+        [methodId, actor.labId]
+      );
+      const c = depRes.rows[0] ?? { runs: 0, calibrations: 0 };
+      const dependencies: Record<string, number> = {};
+      if (c.runs > 0) dependencies.runs = c.runs;
+      if (c.calibrations > 0) dependencies.calibrations = c.calibrations;
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'ANALYTICAL_METHOD_HAS_DEPENDENCIES',
+          `Bu metoda bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın veya metodu arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      if (totalDependencies > 0) {
+        await client.query(
+          `DELETE FROM public.analytical_qc_records
+           WHERE lab_id = $2 AND run_id IN (SELECT id FROM public.analytical_runs WHERE analytical_method_id = $1 AND lab_id = $2)`,
+          [methodId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.analytical_results
+           WHERE lab_id = $2 AND run_id IN (SELECT id FROM public.analytical_runs WHERE analytical_method_id = $1 AND lab_id = $2)`,
+          [methodId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.analytical_runs WHERE analytical_method_id = $1 AND lab_id = $2`,
+          [methodId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.analytical_calibrations WHERE analytical_method_id = $1 AND lab_id = $2`,
+          [methodId, actor.labId]
+        );
+      }
+
+      await client.query(
+        `DELETE FROM public.analytical_methods WHERE id = $1 AND lab_id = $2`,
+        [methodId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'analytical_chemistry.method.deleted',
+        entityType: 'analytical_method',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { methodCode: existing.method_code, name: existing.name, force: Boolean(options?.force), cleanedDependencies: dependencies },
+      });
+
+      return { deletedId: existing.id, methodCode: existing.method_code, cleanedDependencies: dependencies };
+    }
+  );
+}
+
+export async function updateAnalyticalRun(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  runId: string,
+  input: {
+    runCode?: string;
+    injectionSequence?: number | null;
+    dilutionFactor?: number;
+    status?: string;
+    notes?: string | null;
+  }
+) {
+  assertNotViewer(actor);
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, 'analytical_chemistry');
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+      if (input.runCode !== undefined) {
+        sets.push(`run_code = $${idx++}`);
+        values.push(input.runCode.trim());
+      }
+      if (input.injectionSequence !== undefined) {
+        sets.push(`injection_sequence = $${idx++}`);
+        values.push(input.injectionSequence);
+      }
+      if (input.dilutionFactor !== undefined) {
+        sets.push(`dilution_factor = $${idx++}`);
+        values.push(input.dilutionFactor);
+      }
+      if (input.status !== undefined) {
+        sets.push(`status = $${idx++}`);
+        values.push(input.status);
+      }
+      if (input.notes !== undefined) {
+        sets.push(`notes = $${idx++}`);
+        values.push(input.notes?.trim() || null);
+      }
+
+      if (sets.length > 0) {
+        sets.push(`updated_at = now()`);
+        values.push(runId, actor.labId);
+        const res = await client.query<{ id: string }>(
+          `UPDATE public.analytical_runs SET ${sets.join(', ')} WHERE id = $${idx++} AND lab_id = $${idx++} RETURNING id`,
+          values
+        );
+        if (res.rowCount === 0) {
+          throw new AppError(404, 'ANALYTICAL_RUN_NOT_FOUND', 'Analitik çalıştırma bulunamadı.');
+        }
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'analytical_chemistry.run.updated',
+        entityType: 'analytical_run',
+        entityId: runId,
+        ipAddress: actor.ipAddress ?? null,
+      });
+
+      const list = await listAnalyticalRuns(pool, actor);
+      const found = list.find((r) => r.id === runId);
+      if (!found) throw new AppError(404, 'ANALYTICAL_RUN_NOT_FOUND', 'Analitik çalıştırma bulunamadı.');
+      return found;
+    }
+  );
+}
+
+export async function deleteAnalyticalRun(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  runId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; runCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ANALYTICAL_DELETE',
+      'Analitik çalıştırmayı kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, 'analytical_chemistry');
+
+      const existingRes = await client.query<{ id: string; run_code: string }>(
+        `SELECT id, run_code FROM public.analytical_runs WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [runId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ANALYTICAL_RUN_NOT_FOUND', 'Silinecek analitik çalıştırma bulunamadı.');
+      }
+
+      const signedRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.electronic_signatures es
+         WHERE es.lab_id = $2
+           AND (
+             (es.entity_type = 'coa_report' AND es.entity_id = $1)
+             OR (es.entity_type = 'analytical_result' AND es.entity_id IN (
+               SELECT id FROM public.analytical_results WHERE run_id = $1 AND lab_id = $2
+             ))
+           )`,
+        [runId, actor.labId]
+      );
+      const signedCount = signedRes.rows[0]?.cnt ?? 0;
+      if (signedCount > 0) {
+        throw new AppError(
+          409,
+          'ANALYTICAL_RUN_SIGNED_IMMUTABLE',
+          'Bu çalıştırmaya bağlı kriptografik e-imzalı sonuç veya CoA raporu bulunduğu için kalıcı olarak silinemez.',
+          {
+            totalDependencies: signedCount,
+            dependencies: { signedRecords: signedCount },
+            canForceDelete: false,
+            canArchive: false,
+            signed: true,
+          }
+        );
+      }
+
+      const depRes = await client.query<{ results: number; qc_records: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.analytical_results WHERE run_id = $1 AND lab_id = $2) AS results,
+           (SELECT COUNT(*)::int FROM public.analytical_qc_records WHERE run_id = $1 AND lab_id = $2) AS qc_records`,
+        [runId, actor.labId]
+      );
+      const c = depRes.rows[0] ?? { results: 0, qc_records: 0 };
+      const dependencies: Record<string, number> = {};
+      if (c.results > 0) dependencies.results = c.results;
+      if (c.qc_records > 0) dependencies.qcRecords = c.qc_records;
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'ANALYTICAL_RUN_HAS_DEPENDENCIES',
+          `Bu çalıştırmaya bağlı ${totalDependencies} sonuç/QC kaydı bulunuyor. Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+
+      await client.query(`DELETE FROM public.analytical_qc_records WHERE run_id = $1 AND lab_id = $2`, [runId, actor.labId]);
+      await client.query(`DELETE FROM public.analytical_results WHERE run_id = $1 AND lab_id = $2`, [runId, actor.labId]);
+      await client.query(`DELETE FROM public.analytical_runs WHERE id = $1 AND lab_id = $2`, [runId, actor.labId]);
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'analytical_chemistry.run.deleted',
+        entityType: 'analytical_run',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { runCode: existing.run_code, force: Boolean(options?.force), cleanedDependencies: dependencies },
+      });
+
+      return { deletedId: existing.id, runCode: existing.run_code, cleanedDependencies: dependencies };
+    }
+  );
+}
+
+export async function reopenAnalyticalResult(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  resultId: string
+) {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ANALYTICAL_REOPEN',
+      'Onaylanmış analitik sonucu yalnızca laboratuvar yöneticisi (lab_admin) taslağa geri alabilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, 'analytical_chemistry');
+
+      const existingRes = await client.query<{ id: string; run_id: string; approval_status: string }>(
+        `SELECT id, run_id, approval_status FROM public.analytical_results WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [resultId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ANALYTICAL_RESULT_NOT_FOUND', 'Analitik sonuç bulunamadı.');
+      }
+
+      const signedRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.electronic_signatures es
+         WHERE es.lab_id = $3
+           AND (
+             (es.entity_type = 'analytical_result' AND es.entity_id = $1)
+             OR (es.entity_type = 'coa_report' AND es.entity_id = $2)
+           )`,
+        [resultId, existing.run_id, actor.labId]
+      );
+      if ((signedRes.rows[0]?.cnt ?? 0) > 0) {
+        throw new AppError(
+          409,
+          'SIGNED_ANALYTICAL_RESULT_IMMUTABLE',
+          'Kriptografik e-imzalı analitik sonuç taslağa geri alınamaz.',
+          { canForceDelete: false, canArchive: false, signed: true }
+        );
+      }
+
+      await client.query(
+        `UPDATE public.analytical_results
+         SET approval_status = 'draft', approved_by_user_id = NULL, approved_at = NULL, updated_at = now()
+         WHERE id = $1 AND lab_id = $2`,
+        [resultId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'analytical_chemistry.result.reopened',
+        entityType: 'analytical_result',
+        entityId: resultId,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { previousStatus: existing.approval_status, newStatus: 'draft' },
+      });
+
+      const list = await listAnalyticalResults(pool, actor);
+      return list.find((r) => r.id === resultId)!;
+    }
+  );
+}
+
+export async function deleteAnalyticalResult(
+  pool: DbPool,
+  actor: AnalyticalActor,
+  resultId: string
+): Promise<{ deletedId: string }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ANALYTICAL_DELETE',
+      'Analitik sonucu kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, 'analytical_chemistry');
+
+      const existingRes = await client.query<{ id: string; run_id: string; analyte_name: string }>(
+        `SELECT id, run_id, analyte_name FROM public.analytical_results WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [resultId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ANALYTICAL_RESULT_NOT_FOUND', 'Silinecek analitik sonuç bulunamadı.');
+      }
+
+      const signedRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.electronic_signatures es
+         WHERE es.lab_id = $3
+           AND (
+             (es.entity_type = 'analytical_result' AND es.entity_id = $1)
+             OR (es.entity_type = 'coa_report' AND es.entity_id = $2)
+           )`,
+        [resultId, existing.run_id, actor.labId]
+      );
+      if ((signedRes.rows[0]?.cnt ?? 0) > 0) {
+        throw new AppError(
+          409,
+          'SIGNED_ANALYTICAL_RESULT_IMMUTABLE',
+          'Kriptografik e-imzalı analitik sonuç kalıcı olarak silinemez.',
+          { canForceDelete: false, canArchive: false, signed: true }
+        );
+      }
+
+      await client.query(
+        `DELETE FROM public.analytical_results WHERE id = $1 AND lab_id = $2`,
+        [resultId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'analytical_chemistry.result.deleted',
+        entityType: 'analytical_result',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { runId: existing.run_id, analyteName: existing.analyte_name },
+      });
+
+      return { deletedId: existing.id };
+    }
+  );
+}

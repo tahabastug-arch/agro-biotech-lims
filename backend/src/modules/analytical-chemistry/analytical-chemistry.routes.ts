@@ -15,6 +15,9 @@ import {
   createCalibration,
   createQcRecord,
   createSamplePreparation,
+  deleteAnalyticalMethod,
+  deleteAnalyticalResult,
+  deleteAnalyticalRun,
   getAnalyticalResultProvenance,
   listAnalyticalMethods,
   listAnalyticalResults,
@@ -23,6 +26,10 @@ import {
   listQcRecords,
   listSamplePreparations,
   recordAnalyticalResult,
+  reopenAnalyticalResult,
+  unarchiveAnalyticalMethod,
+  updateAnalyticalMethod,
+  updateAnalyticalRun,
   updateDraftAnalyticalResult,
   verifyCalibration,
 } from './analytical-chemistry.service.js';
@@ -199,6 +206,41 @@ export async function registerAnalyticalChemistryRoutes(
     return { method };
   });
 
+  app.post('/analytical-chemistry/methods/:id/unarchive', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const method = await unarchiveAnalyticalMethod(opts.pool, actorFrom(request), id);
+    return { method };
+  });
+
+  app.patch('/analytical-chemistry/methods/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = z.object({
+      name: z.string().trim().min(1).max(200).optional(),
+      technique: TechniqueEnum.optional(),
+      analyteName: z.string().trim().min(1).max(160).optional(),
+      matrixType: z.string().trim().max(120).nullable().optional(),
+      lodValue: z.number().min(0).nullable().optional(),
+      loqValue: z.number().min(0).nullable().optional(),
+      linearRangeMin: z.number().nullable().optional(),
+      linearRangeMax: z.number().nullable().optional(),
+      acceptanceRsdMax: z.number().min(0).nullable().optional(),
+      recoveryMinPercent: z.number().min(0).nullable().optional(),
+      recoveryMaxPercent: z.number().min(0).nullable().optional(),
+      sopReference: z.string().trim().max(240).nullable().optional(),
+      notes: z.string().trim().max(4000).nullable().optional(),
+      status: z.enum(['active', 'draft', 'archived']).optional(),
+    }).parse(request.body);
+    const method = await updateAnalyticalMethod(opts.pool, actorFrom(request), id, body);
+    return { method };
+  });
+
+  app.delete('/analytical-chemistry/methods/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAnalyticalMethod(opts.pool, actorFrom(request), id, { force });
+  });
+
   app.get('/analytical-chemistry/preparations', { preHandler: [requireAuth] }, async (request) => {
     const { sampleId } = z.object({ sampleId: z.string().uuid().optional() }).parse(request.query);
     const preparations = await listSamplePreparations(opts.pool, actorFrom(request), sampleId);
@@ -238,6 +280,26 @@ export async function registerAnalyticalChemistryRoutes(
     const body = CreateRunSchema.parse(request.body);
     const run = await createAnalyticalRun(opts.pool, actorFrom(request), body);
     return reply.code(201).send({ run });
+  });
+
+  app.patch('/analytical-chemistry/runs/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const body = z.object({
+      runCode: z.string().trim().min(1).max(64).optional(),
+      injectionSequence: z.number().int().min(1).nullable().optional(),
+      dilutionFactor: z.number().positive().optional(),
+      status: z.enum(['scheduled', 'in_progress', 'completed', 'aborted', 'failed']).optional(),
+      notes: z.string().trim().max(4000).nullable().optional(),
+    }).parse(request.body);
+    const run = await updateAnalyticalRun(opts.pool, actorFrom(request), id, body);
+    return { run };
+  });
+
+  app.delete('/analytical-chemistry/runs/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAnalyticalRun(opts.pool, actorFrom(request), id, { force });
   });
 
   app.get('/analytical-chemistry/runs/:id/coa.pdf', { preHandler: [requireAuth] }, async (request, reply) => {
@@ -312,6 +374,17 @@ export async function registerAnalyticalChemistryRoutes(
       signature: body?.signature ?? null,
     });
     return { result };
+  });
+
+  app.post('/analytical-chemistry/results/:id/reopen', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    const result = await reopenAnalyticalResult(opts.pool, actorFrom(request), id);
+    return { result };
+  });
+
+  app.delete('/analytical-chemistry/results/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = IdParamSchema.parse(request.params);
+    return deleteAnalyticalResult(opts.pool, actorFrom(request), id);
   });
 
   app.get('/analytical-chemistry/qc', { preHandler: [requireAuth] }, async (request) => {

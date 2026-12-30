@@ -5,6 +5,7 @@ import {
   RecurringReservationDrawer,
   ResourceReservationsPanel,
 } from './ResourceReservationsPanel.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { Drawer } from './ui/Drawer.js';
 import { useI18n, type TranslationKey } from '../i18n/index.js';
 import {
@@ -16,6 +17,8 @@ import {
   createEquipmentMaintenanceApi,
   createEquipmentReservationApi,
   completeEquipmentUsageApi,
+  deleteEquipmentApi,
+  deleteEquipmentReservationApi,
   downloadReservationsCalendarIcsApi,
   fetchElnEntries,
   fetchExperiments,
@@ -30,6 +33,7 @@ import {
   rejectEquipmentReservationApi,
   startEquipmentUsageApi,
   triggerBrowserDownload,
+  unarchiveEquipmentApi,
   updateEquipmentApi,
 } from '../api/client.js';
 import type {
@@ -146,6 +150,12 @@ export function EquipmentSection({
     activeLab.role === 'lab_admin' || activeLab.role === 'principal_investigator';
   const canArchive =
     activeLab.role === 'lab_admin' || activeLab.role === 'principal_investigator';
+  const isLabAdmin = activeLab.role === 'lab_admin';
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'equipment'; id: string; label: string; isArchived: boolean }
+    | { kind: 'reservation'; id: string; label: string }
+    | null
+  >(null);
 
   const [items, setItems] = useState<EquipmentSummaryItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -824,7 +834,7 @@ export function EquipmentSection({
       {alerts && alertCount > 0 && (
         <div className="alert-warning">
           <strong>{t('equipment.alerts.title')}</strong>
-          <div className="ui-action-row small-text" style={{ marginTop: '0.25rem' }}>
+          <div className="ui-action-row small-text eq-alerts-row">
             {alerts.overdueMaintenance.length > 0 && (
               <span className="text-danger">
                 {t('equipment.alerts.overdueMaintenance', {
@@ -1197,6 +1207,42 @@ export function EquipmentSection({
                   {t('equipment.detail.btnArchive')}
                 </button>
               )}
+              {isLabAdmin && detailEquipment.isArchived && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  data-testid="equipment-unarchive-btn"
+                  onClick={() => {
+                    setActionError(null);
+                    void unarchiveEquipmentApi(detailEquipment.id)
+                      .then(async () => {
+                        setActionMessage(t('adminCrud.feedback.unarchived', { label: detailEquipment.equipmentCode }));
+                        await loadListAndAlerts();
+                        await openDetail(detailEquipment.id);
+                      })
+                      .catch((err) => setActionError(err instanceof Error ? err.message : t('api.error.requestFailed')));
+                  }}
+                >
+                  {t('adminCrud.actions.unarchive')}
+                </button>
+              )}
+              {isLabAdmin && (
+                <button
+                  type="button"
+                  className="ui-btn-danger"
+                  data-testid="equipment-delete-btn"
+                  onClick={() =>
+                    setDeleteTarget({
+                      kind: 'equipment',
+                      id: detailEquipment.id,
+                      label: `${detailEquipment.equipmentCode} — ${detailEquipment.name}`,
+                      isArchived: detailEquipment.isArchived,
+                    })
+                  }
+                >
+                  {t('adminCrud.actions.delete')}
+                </button>
+              )}
             </div>
 
             {actionMessage && (
@@ -1253,7 +1299,7 @@ export function EquipmentSection({
             </div>
 
             {detailLoading ? (
-              <div className="text-center text-muted" style={{ padding: '2rem 0' }}>
+              <div className="text-center text-muted eq-detail-loading">
                 {t('equipment.loading')}
               </div>
             ) : detailTab === 'info' ? (
@@ -1302,7 +1348,7 @@ export function EquipmentSection({
                 </div>
               </div>
             ) : detailTab === 'calendar' ? (
-              <div className="section-stack" style={{ marginTop: '1rem' }}>
+              <div className="section-stack eq-tab-panel">
                 <div className="ui-toolbar-row">
                   <div className="ui-action-row">
                     {(['daily', 'weekly', 'monthly'] as const).map((v) => (
@@ -1324,8 +1370,7 @@ export function EquipmentSection({
                     type="date"
                     value={calendarAnchorDate}
                     onChange={(e) => setCalendarAnchorDate(e.target.value)}
-                    className="ui-input ui-input-sm"
-                    style={{ width: 'auto' }}
+                    className="ui-input ui-input-sm eq-date-auto"
                   />
                 </div>
                 <div className="ui-list-stack">
@@ -1379,6 +1424,22 @@ export function EquipmentSection({
                             {t('equipment.btn.cancelReservation')}
                           </button>
                         )}
+                        {isLabAdmin && (
+                          <button
+                            type="button"
+                            className="ui-btn-danger"
+                            data-testid={`equipment-reservation-delete-${r.id}`}
+                            onClick={() =>
+                              setDeleteTarget({
+                                kind: 'reservation',
+                                id: r.id,
+                                label: r.purpose,
+                              })
+                            }
+                          >
+                            {t('adminCrud.actions.delete')}
+                          </button>
+                        )}
                       </div>
                     </div>
                     );
@@ -1389,7 +1450,7 @@ export function EquipmentSection({
                 </div>
               </div>
             ) : detailTab === 'maintenance' ? (
-              <div className="ui-list-stack" style={{ marginTop: '1rem' }}>
+              <div className="ui-list-stack eq-tab-panel">
                 {detailEquipment.maintenanceRecords.map((m) => (
                   <div key={m.id} className="ui-subcard small-text">
                     <div className="ui-toolbar-row">
@@ -1441,7 +1502,7 @@ export function EquipmentSection({
                 )}
               </div>
             ) : detailTab === 'calibration' ? (
-              <div className="ui-list-stack" style={{ marginTop: '1rem' }}>
+              <div className="ui-list-stack eq-tab-panel">
                 {detailEquipment.calibrationRecords.map((c) => (
                   <div key={c.id} className="ui-subcard small-text">
                     <div className="ui-toolbar-row">
@@ -1466,7 +1527,7 @@ export function EquipmentSection({
                 )}
               </div>
             ) : (
-              <div className="ui-list-stack" style={{ marginTop: '1rem' }}>
+              <div className="ui-list-stack eq-tab-panel">
                 {detailEquipment.usageLogs.map((u) => (
                   <div key={u.id} className="ui-subcard small-text">
                     <div className="ui-toolbar-row">
@@ -1646,8 +1707,7 @@ export function EquipmentSection({
                   placeholder={t('equipment.form.calibrationIntervalPlaceholder')}
                   value={eqForm.calibrationIntervalDays}
                   onChange={(e) => setEqForm({ ...eqForm, calibrationIntervalDays: e.target.value })}
-                  className="ui-input"
-                  style={{ maxWidth: '220px' }}
+                  className="ui-input eq-calibration-interval-input"
                 />
               )}
             </div>
@@ -2156,6 +2216,35 @@ export function EquipmentSection({
           }}
         />
       )}
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget?.label ?? ''}
+        testIdPrefix="equipment"
+        onConfirmDelete={async (force) => {
+          if (!deleteTarget) return;
+          if (deleteTarget.kind === 'equipment') {
+            await deleteEquipmentApi(deleteTarget.id, force);
+            setActionMessage(t('adminCrud.feedback.deleted', { label: deleteTarget.label }));
+            setDetailEquipment(null);
+            await loadListAndAlerts();
+          } else {
+            await deleteEquipmentReservationApi(deleteTarget.id);
+            setActionMessage(t('adminCrud.feedback.deleted', { label: deleteTarget.label }));
+            if (detailEquipment) await openDetail(detailEquipment.id);
+          }
+        }}
+        onArchiveInstead={
+          deleteTarget?.kind === 'equipment' && !deleteTarget.isArchived
+            ? async () => {
+                await archiveEquipmentApi(deleteTarget.id);
+                setActionMessage(t('adminCrud.feedback.archived', { label: deleteTarget.label }));
+                await loadListAndAlerts();
+                if (detailEquipment?.id === deleteTarget.id) await openDetail(deleteTarget.id);
+              }
+            : undefined
+        }
+      />
         </>
       )}
     </div>

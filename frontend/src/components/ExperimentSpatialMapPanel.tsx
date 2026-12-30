@@ -54,16 +54,7 @@ const CELL_STATUS_KEYS: Record<SpatialCellStatus, TranslationKey> = {
   lost: 'spatialMap.cellStatus.lost',
 };
 
-const GROUP_COLOR_TOKENS = [
-  'var(--chart-series-1)',
-  'var(--chart-series-2)',
-  'var(--chart-series-3)',
-  'var(--chart-series-4)',
-  'var(--chart-series-5)',
-  'var(--chart-series-6)',
-  'var(--chart-series-7)',
-  'var(--chart-series-8)',
-];
+const GROUP_SERIES_COUNT = 8;
 
 function rowToAlpha(rowIndex: number): string {
   if (rowIndex <= 26) return String.fromCharCode(64 + rowIndex);
@@ -204,10 +195,10 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
       .catch(() => setPlantMaterials([]));
   }, [canWrite, experiment.id]);
 
-  const groupColorMap = useMemo(() => {
-    const map = new Map<string, string>();
+  const groupSeriesMap = useMemo(() => {
+    const map = new Map<string, number>();
     experiment.groups.forEach((g, idx) => {
-      map.set(g.id, GROUP_COLOR_TOKENS[idx % GROUP_COLOR_TOKENS.length]!);
+      map.set(g.id, (idx % GROUP_SERIES_COUNT) + 1);
     });
     return map;
   }, [experiment.groups]);
@@ -447,7 +438,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
               aria-label={t('spatialMap.toolbar.randSeedAria')}
               data-testid="randomize-seed-input"
               placeholder={t('spatialMap.toolbar.randSeedPlaceholder')}
-              style={{ width: '150px' }}
+              className="spatial-seed-input"
               value={randSeed}
               onChange={(e) => setRandSeed(e.target.value)}
             />
@@ -476,8 +467,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
           {experiment.groups.map((g) => (
             <span key={g.id} className="spatial-legend-chip">
               <span
-                className="spatial-legend-swatch"
-                style={{ backgroundColor: groupColorMap.get(g.id) ?? 'var(--accent)' }}
+                className={`spatial-legend-swatch spatial-series-${groupSeriesMap.get(g.id) ?? 1}`}
               />
               <strong className="mono-code">{g.groupCode}</strong> {g.name}
             </span>
@@ -489,11 +479,11 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
         <p className="muted">{t('spatialMap.loading')}</p>
       ) : layoutDetail ? (
         <>
-          <div className="small-text muted" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem' }}>
+          <div className="small-text muted spatial-meta-bar">
             <span><strong>{t('spatialMap.meta.environment')}</strong> {t(ENV_TYPE_KEYS[layoutDetail.environmentType])}</span>
             <span><strong>{t('spatialMap.meta.design')}</strong> {t(DESIGN_TYPE_KEYS[layoutDetail.designType])}</span>
-            <span><strong>{t('spatialMap.meta.blocks')}</strong> {layoutDetail.blockCount}</span>
-            <span><strong>{t('spatialMap.meta.occupancy')}</strong> {layoutDetail.assignedCellCount} / {layoutDetail.totalSlots}</span>
+            <span className="tabular-nums"><strong>{t('spatialMap.meta.blocks')}</strong> {layoutDetail.blockCount}</span>
+            <span className="tabular-nums"><strong>{t('spatialMap.meta.occupancy')}</strong> {layoutDetail.assignedCellCount} / {layoutDetail.totalSlots}</span>
             {layoutDetail.randomizationSeed && (
               <span><strong>{t('spatialMap.meta.seed')}</strong> <code className="mono-code">{layoutDetail.randomizationSeed}</code></span>
             )}
@@ -523,9 +513,10 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
                         const colIndex = ci + 1;
                         const cell = cellMap.get(`${rowIndex}:${colIndex}`);
                         const coord = cell?.cellLabel || `${rowToAlpha(rowIndex)}${colIndex}`;
-                        const groupColor = cell?.experimentGroupId
-                          ? groupColorMap.get(cell.experimentGroupId) ?? 'var(--accent)'
+                        const groupSeries = cell?.experimentGroupId
+                          ? groupSeriesMap.get(cell.experimentGroupId) ?? 1
                           : undefined;
+                        const seriesClass = groupSeries ? `spatial-series-${groupSeries}` : '';
                         const isSelected =
                           selectedCellCoord?.rowIndex === rowIndex &&
                           selectedCellCoord?.colIndex === colIndex;
@@ -533,22 +524,17 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
                           <td key={colIndex}>
                             <button
                               type="button"
-                              className={`spatial-cell-btn status-${cell?.status ?? 'empty'} ${isSelected ? 'selected' : ''}`}
+                              className={`spatial-cell-btn status-${cell?.status ?? 'empty'} ${seriesClass} ${isSelected ? 'selected' : ''}`}
                               data-testid={`spatial-cell-${coord}`}
-                              style={
-                                groupColor
-                                  ? { borderLeftWidth: '4px', borderLeftColor: groupColor }
-                                  : undefined
-                              }
                               onClick={() => openCellDrawer(rowIndex, colIndex)}
                             >
                               <div className="spatial-cell-top">
-                                <span className="spatial-cell-coord">{coord}</span>
+                                <span className="spatial-cell-coord mono-code">{coord}</span>
                                 <span className="spatial-cell-status-dot">
                                   {t(CELL_STATUS_KEYS[cell?.status ?? 'empty'])}
                                 </span>
                               </div>
-                              <div className="spatial-cell-group" style={groupColor ? { color: groupColor } : undefined}>
+                              <div className={`spatial-cell-group ${seriesClass}`}>
                                 {cell?.groupCode
                                   ? `${cell.groupCode} · ${cell.groupName}`
                                   : t('spatialMap.grid.unassignedGroup')}
@@ -574,7 +560,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
         </>
       ) : (
         <div className="ui-subcard">
-          <p className="muted" style={{ margin: 0 }}>
+          <p className="muted spatial-empty-text">
             {t('spatialMap.empty.base')}
             {canWrite ? ` ${t('spatialMap.empty.writeHint')}` : ''}
           </p>
@@ -589,7 +575,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
         subtitle={t('spatialMap.create.subtitle')}
         size="md"
         footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+          <div className="spatial-drawer-footer">
             <button type="button" className="secondary-btn" onClick={() => setCreateOpen(false)}>
               {t('spatialMap.create.cancelBtn')}
             </button>
@@ -607,7 +593,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
           </div>
         }
       >
-        <form id="create-spatial-layout-form" onSubmit={(e) => void handleCreateLayout(e)} style={{ display: 'grid', gap: '0.75rem' }}>
+        <form id="create-spatial-layout-form" onSubmit={(e) => void handleCreateLayout(e)} className="spatial-drawer-form">
           <label>
             {t('spatialMap.create.codeLabel')}
             <input
@@ -630,7 +616,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
               onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
             />
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <div className="spatial-form-grid-2">
             <label>
               {t('spatialMap.create.envTypeLabel')}
               <select
@@ -662,7 +648,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
               </select>
             </label>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+          <div className="spatial-form-grid-3">
             <label>
               {t('spatialMap.create.rowsLabel')}
               <input
@@ -732,7 +718,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
         size="md"
         footer={
           canWrite ? (
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+            <div className="spatial-drawer-footer">
               <button type="button" className="secondary-btn" onClick={() => setSelectedCellCoord(null)}>
                 {t('spatialMap.cell.closeBtn')}
               </button>
@@ -761,10 +747,10 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
           ) : undefined
         }
       >
-        <div className="phase3b-top-tabs" style={{ marginBottom: '0.75rem' }}>
+        <div className="tab-row spatial-drawer-tabs">
           <button
             type="button"
-            className={`detail-subtab-btn ${cellDrawerTab === 'assign' ? 'active' : ''}`}
+            className={`tab-btn ${cellDrawerTab === 'assign' ? 'active' : ''}`}
             data-testid="cell-drawer-tab-assign"
             onClick={() => setCellDrawerTab('assign')}
           >
@@ -772,7 +758,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
           </button>
           <button
             type="button"
-            className={`detail-subtab-btn ${cellDrawerTab === 'observe' ? 'active' : ''}`}
+            className={`tab-btn ${cellDrawerTab === 'observe' ? 'active' : ''}`}
             data-testid="cell-drawer-tab-observe"
             onClick={() => setCellDrawerTab('observe')}
           >
@@ -781,8 +767,8 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
         </div>
 
         {cellDrawerTab === 'assign' ? (
-          <form id="spatial-cell-assign-form" onSubmit={(e) => void handleSaveCell(e)} style={{ display: 'grid', gap: '0.65rem' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+          <form id="spatial-cell-assign-form" onSubmit={(e) => void handleSaveCell(e)} className="spatial-drawer-form">
+            <div className="spatial-form-grid-2">
               <label>
                 {t('spatialMap.cell.statusLabel')}
                 <select
@@ -893,7 +879,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
             </label>
           </form>
         ) : (
-          <div style={{ display: 'grid', gap: '0.75rem' }}>
+          <div className="spatial-obs-stack">
             {selectedCell?.latestObservation && (
               <div className="ui-subcard" data-testid="cell-latest-observation">
                 <div className="small-text muted">
@@ -911,8 +897,8 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
             {!selectedCell ? (
               <p className="muted small-text">{t('spatialMap.obs.saveCellFirstHint')}</p>
             ) : (
-              <form id="spatial-cell-obs-form" onSubmit={(e) => void handleRecordObservation(e)} style={{ display: 'grid', gap: '0.65rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+              <form id="spatial-cell-obs-form" onSubmit={(e) => void handleRecordObservation(e)} className="spatial-drawer-form">
+                <div className="spatial-form-grid-2">
                   <label>
                     {t('spatialMap.obs.variableKeyLabel')}
                     <input
@@ -935,7 +921,7 @@ export const ExperimentSpatialMapPanel: React.FC<ExperimentSpatialMapPanelProps>
                   </label>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                <div className="spatial-form-grid-2">
                   <label>
                     {t('spatialMap.obs.dataTypeLabel')}
                     <select

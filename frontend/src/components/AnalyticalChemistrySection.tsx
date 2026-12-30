@@ -8,6 +8,9 @@ import {
   createAnalyticalPrepApi,
   createAnalyticalQcApi,
   createAnalyticalRunApi,
+  deleteAnalyticalMethodApi,
+  deleteAnalyticalResultApi,
+  deleteAnalyticalRunApi,
   downloadCoaPdfApi,
   fetchAnalyticalCalibrationsApi,
   fetchAnalyticalMethodsApi,
@@ -18,7 +21,11 @@ import {
   fetchSamples,
   fetchUnitsApi,
   recordAnalyticalResultApi,
+  reopenAnalyticalResultApi,
   triggerBrowserDownload,
+  unarchiveAnalyticalMethodApi,
+  updateAnalyticalMethodApi,
+  updateAnalyticalRunApi,
   verifyAnalyticalCalibrationApi,
 } from '../api/client.js';
 import type { InlineSignaturePayload, LabRole, SampleItem, UnitDefinitionItem } from '../types/api.js';
@@ -26,6 +33,8 @@ import { useI18n } from '../i18n/index.js';
 import type { trAnalytical } from '../i18n/locales/tr/analytical.js';
 import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
 import { InstrumentParserDrawer } from './InstrumentParserDrawer.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
+import { Drawer } from './ui/Drawer.js';
 import { UnitSelector } from './UnitSelector.js';
 
 interface AnalyticalChemistrySectionProps {
@@ -61,6 +70,19 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
 }) => {
   const { t } = useI18n();
   const canWrite = moduleWritable && userRole !== 'viewer';
+  const isLabAdmin = userRole === 'lab_admin';
+  const [chemEditTarget, setChemEditTarget] = useState<
+    | { kind: 'method'; id: string; code: string; name: string; analyteName: string; matrixType: string }
+    | { kind: 'run'; id: string; code: string; dilutionFactor: string; notes: string }
+    | null
+  >(null);
+  const [chemEditSaving, setChemEditSaving] = useState(false);
+  const [chemDeleteTarget, setChemDeleteTarget] = useState<
+    | { kind: 'method'; id: string; label: string; isArchived: boolean }
+    | { kind: 'run'; id: string; label: string }
+    | { kind: 'result'; id: string; label: string }
+    | null
+  >(null);
   const [activeTab, setActiveTab] = useState<AnalyticalTab>('methods');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -381,21 +403,23 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
   }
 
   return (
-    <section className="section-container">
+    <section className="module-section chem-section">
       <div className="section-header">
         <div>
-          <h2>{t('analytical.sectionTitle')}</h2>
+          <h2 className="section-title">{t('analytical.sectionTitle')}</h2>
           <p className="section-subtitle">{t('analytical.sectionSubtitle')}</p>
         </div>
         {canWrite && runs.length > 0 && (
-          <button
-            type="button"
-            className="secondary-btn"
-            data-testid="analytical-open-parser-btn"
-            onClick={() => setParserOpen(true)}
-          >
-            {t('analytical.openParserBtn')}
-          </button>
+          <div className="section-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              data-testid="analytical-open-parser-btn"
+              onClick={() => setParserOpen(true)}
+            >
+              {t('analytical.openParserBtn')}
+            </button>
+          </div>
         )}
       </div>
 
@@ -406,7 +430,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
         </div>
       )}
 
-      <div className="subtabs-bar" style={{ marginBottom: '1rem' }}>
+      <div className="tab-row chem-tabs">
         {(
           [
             ['methods', t('analytical.tab.methods', { count: methods.length })],
@@ -419,7 +443,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
           <button
             key={k}
             type="button"
-            className={`subtab-btn ${activeTab === k ? 'active' : ''}`}
+            className={`tab-btn ${activeTab === k ? 'active' : ''}`}
             onClick={() => setActiveTab(k)}
           >
             {label}
@@ -428,11 +452,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       </div>
 
       {activeTab === 'methods' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="chem-tab-stack">
           {canWrite && (
-            <form onSubmit={(e) => void handleCreateMethod(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>{t('analytical.methods.formTitle')}</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
+            <form onSubmit={(e) => void handleCreateMethod(e)} className="panel chem-form">
+              <h3 className="chem-card-title">{t('analytical.methods.formTitle')}</h3>
+              <div className="chem-form-grid">
                 <input required placeholder={t('analytical.methods.codePlaceholder')} value={mCode} onChange={(e) => setMCode(e.target.value)} />
                 <input required placeholder={t('analytical.methods.namePlaceholder')} value={mName} onChange={(e) => setMName(e.target.value)} />
                 <select value={mTech} onChange={(e) => setMTech(e.target.value)}>
@@ -447,12 +471,12 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 <input placeholder={t('analytical.methods.specUnitPlaceholder')} value={mSpecUnit} onChange={(e) => setMSpecUnit(e.target.value)} />
                 <input type="number" step="any" min="0" placeholder={t('analytical.methods.uncertaintyPlaceholder')} value={mUncertainty} onChange={(e) => setMUncertainty(e.target.value)} />
               </div>
-              <div>
+              <div className="chem-form-actions">
                 <button type="submit" className="primary-btn">{t('analytical.methods.saveBtn')}</button>
               </div>
             </form>
           )}
-          <div className="card">
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
@@ -460,30 +484,87 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                   <th>{t('analytical.methods.colName')}</th>
                   <th>{t('analytical.methods.colTechnique')}</th>
                   <th>{t('analytical.methods.colAnalyte')}</th>
-                  <th>{t('analytical.methods.colVersion')}</th>
+                  <th className="col-numeric">{t('analytical.methods.colVersion')}</th>
                   <th>{t('analytical.methods.colStatus')}</th>
-                  <th>{t('analytical.methods.colAction')}</th>
+                  <th className="col-actions">{t('analytical.methods.colAction')}</th>
                 </tr>
               </thead>
               <tbody>
                 {methods.map((m) => (
                   <tr key={String(m.id)}>
-                    <td><code>{String(m.methodCode)}</code></td>
+                    <td><code className="mono-code">{String(m.methodCode)}</code></td>
                     <td>{String(m.name)}</td>
                     <td>{String(m.technique)}</td>
                     <td>{String(m.analyteName)}</td>
-                    <td>v{String(m.version)}</td>
-                    <td>{String(m.status)}</td>
+                    <td className="col-numeric">v{String(m.version)}</td>
                     <td>
-                      {canWrite && m.status !== 'archived' && (
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          onClick={() => void archiveAnalyticalMethodApi(String(m.id)).then(loadAll)}
-                        >
-                          {t('analytical.methods.archiveBtn')}
-                        </button>
-                      )}
+                      <span className={`badge ${m.status === 'active' ? 'badge-success' : ''}`}>
+                        {String(m.status)}
+                      </span>
+                    </td>
+                    <td className="col-actions">
+                      <div className="chem-row-actions">
+                        {canWrite && m.status !== 'archived' && (
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            onClick={() => void archiveAnalyticalMethodApi(String(m.id)).then(loadAll)}
+                          >
+                            {t('analytical.methods.archiveBtn')}
+                          </button>
+                        )}
+                        {isLabAdmin && m.status === 'archived' && (
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            data-testid={`analytical-method-unarchive-${String(m.methodCode)}`}
+                            onClick={() =>
+                              void unarchiveAnalyticalMethodApi(String(m.id)).then(async () => {
+                                setNotice(t('adminCrud.feedback.unarchived', { label: String(m.methodCode) }));
+                                await loadAll();
+                              })
+                            }
+                          >
+                            {t('adminCrud.actions.unarchive')}
+                          </button>
+                        )}
+                        {isLabAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              data-testid={`analytical-method-edit-${String(m.methodCode)}`}
+                              onClick={() =>
+                                setChemEditTarget({
+                                  kind: 'method',
+                                  id: String(m.id),
+                                  code: String(m.methodCode),
+                                  name: String(m.name ?? ''),
+                                  analyteName: String(m.analyteName ?? ''),
+                                  matrixType: String(m.matrixType ?? ''),
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.edit')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid={`analytical-method-delete-${String(m.methodCode)}`}
+                              onClick={() =>
+                                setChemDeleteTarget({
+                                  kind: 'method',
+                                  id: String(m.id),
+                                  label: `${String(m.methodCode)} — ${String(m.name)}`,
+                                  isArchived: m.status === 'archived',
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -494,11 +575,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       )}
 
       {activeTab === 'preparations' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="chem-tab-stack">
           {canWrite && (
-            <form onSubmit={(e) => void handleCreatePrep(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>{t('analytical.preps.formTitle')}</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.5rem' }}>
+            <form onSubmit={(e) => void handleCreatePrep(e)} className="panel chem-form">
+              <h3 className="chem-card-title">{t('analytical.preps.formTitle')}</h3>
+              <div className="chem-form-grid">
                 <input required placeholder={t('analytical.preps.codePlaceholder')} value={pCode} onChange={(e) => setPCode(e.target.value)} />
                 <select required value={pSampleId} onChange={(e) => setPSampleId(e.target.value)}>
                   <option value="">{t('analytical.preps.selectSample')}</option>
@@ -523,10 +604,12 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 </select>
                 <input type="number" step="0.01" min="0.0001" placeholder={t('analytical.preps.dilutionPlaceholder')} value={pDilution} onChange={(e) => setPDilution(e.target.value)} />
               </div>
-              <div><button type="submit" className="primary-btn">{t('analytical.preps.saveBtn')}</button></div>
+              <div className="chem-form-actions">
+                <button type="submit" className="primary-btn">{t('analytical.preps.saveBtn')}</button>
+              </div>
             </form>
           )}
-          <div className="card">
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
@@ -534,17 +617,17 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                   <th>{t('analytical.preps.colSample')}</th>
                   <th>{t('analytical.preps.colOperation')}</th>
                   <th>{t('analytical.preps.colRole')}</th>
-                  <th>{t('analytical.preps.colDilution')}</th>
+                  <th className="col-numeric">{t('analytical.preps.colDilution')}</th>
                 </tr>
               </thead>
               <tbody>
                 {preps.map((p) => (
                   <tr key={String(p.id)}>
-                    <td><code>{String(p.prepCode)}</code></td>
-                    <td>{String(p.sampleCode)} — {String(p.sampleName)}</td>
+                    <td><code className="mono-code">{String(p.prepCode)}</code></td>
+                    <td><code className="mono-code">{String(p.sampleCode)}</code> — {String(p.sampleName)}</td>
                     <td>{String(p.prepType)}</td>
                     <td>{String(p.sampleRole)}</td>
-                    <td>{String(p.dilutionFactor)}x</td>
+                    <td className="col-numeric">{String(p.dilutionFactor)}x</td>
                   </tr>
                 ))}
               </tbody>
@@ -554,11 +637,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       )}
 
       {activeTab === 'calibrations' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="chem-tab-stack">
           {canWrite && (
-            <form onSubmit={(e) => void handleCreateCalibration(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>{t('analytical.calibrations.formTitle')}</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.5rem' }}>
+            <form onSubmit={(e) => void handleCreateCalibration(e)} className="panel chem-form">
+              <h3 className="chem-card-title">{t('analytical.calibrations.formTitle')}</h3>
+              <div className="chem-form-grid">
                 <input required placeholder={t('analytical.calibrations.codePlaceholder')} value={cCode} onChange={(e) => setCCode(e.target.value)} />
                 <select required value={cMethodId} onChange={(e) => setCMethodId(e.target.value)}>
                   <option value="">{t('analytical.calibrations.selectMethod')}</option>
@@ -589,7 +672,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 </select>
               </div>
               {cRegType === 'standard_addition' && (
-                <div className="ui-subtle-panel ui-form-grid-2">
+                <div className="chem-subtle-grid">
                   <select value={cSaMode} onChange={(e) => setCSaMode(e.target.value as 'constant_volume' | 'variable_volume')}>
                     <option value="constant_volume">{t('analytical.calibrations.saMode.constantVolume')}</option>
                     <option value="variable_volume">{t('analytical.calibrations.saMode.variableVolume')}</option>
@@ -598,7 +681,7 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                   {cSaMode === 'constant_volume' && (
                     <input type="number" step="any" min="0.0001" placeholder={t('analytical.calibrations.finalVolPlaceholder')} value={cFinalVol} onChange={(e) => setCFinalVol(e.target.value)} />
                   )}
-                  <small style={{ gridColumn: '1 / -1', opacity: 0.85 }}>
+                  <small className="chem-form-hint">
                     {cSaMode === 'constant_volume'
                       ? t('analytical.calibrations.saHintConstant')
                       : t('analytical.calibrations.saHintVariable')}
@@ -606,10 +689,10 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 </div>
               )}
               {cRegType === 'internal_standard' && (
-                <div className="ui-subtle-panel ui-form-grid-2">
+                <div className="chem-subtle-grid">
                   <input placeholder={t('analytical.calibrations.isNamePlaceholder')} value={cIsName} onChange={(e) => setCIsName(e.target.value)} />
                   <input required type="number" step="any" min="0.000001" placeholder={t('analytical.calibrations.isConcPlaceholder')} value={cIsConc} onChange={(e) => setCIsConc(e.target.value)} />
-                  <small style={{ gridColumn: '1 / -1', opacity: 0.85 }}>
+                  <small className="chem-form-hint">
                     {t('analytical.calibrations.isHint')}
                   </small>
                 </div>
@@ -626,20 +709,22 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 value={cPointsText}
                 onChange={(e) => setCPointsText(e.target.value)}
               />
-              <div><button type="submit" className="primary-btn">{t('analytical.calibrations.saveBtn')}</button></div>
+              <div className="chem-form-actions">
+                <button type="submit" className="primary-btn">{t('analytical.calibrations.saveBtn')}</button>
+              </div>
             </form>
           )}
-          <div className="card">
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>{t('analytical.calibrations.colCodeVersion')}</th>
                   <th>{t('analytical.calibrations.colMethod')}</th>
                   <th>{t('analytical.calibrations.colModel')}</th>
-                  <th>{t('analytical.calibrations.colSlopeInterceptR2')}</th>
-                  <th>{t('analytical.calibrations.colLodLoqSpecial')}</th>
+                  <th className="col-numeric">{t('analytical.calibrations.colSlopeInterceptR2')}</th>
+                  <th className="col-numeric">{t('analytical.calibrations.colLodLoqSpecial')}</th>
                   <th>{t('analytical.calibrations.colStatus')}</th>
-                  <th>{t('analytical.calibrations.colAction')}</th>
+                  <th className="col-actions">{t('analytical.calibrations.colAction')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -647,23 +732,36 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                   const cp = (c.calculationParameters ?? {}) as Record<string, unknown>;
                   return (
                     <tr key={String(c.id)}>
-                      <td><code>{String(c.calibrationCode)}</code> <small>(v{String(c.calibrationVersion ?? 1)})</small></td>
-                      <td>{String(c.methodCode)}</td>
-                      <td>{String(c.regressionType)}</td>
-                      <td>{Number(c.slope).toFixed(4)} / {Number(c.intercept).toFixed(4)} / {Number(c.rSquared).toFixed(6)}</td>
                       <td>
+                        <code className="mono-code">{String(c.calibrationCode)}</code>{' '}
+                        <small className="chem-muted-meta">(v{String(c.calibrationVersion ?? 1)})</small>
+                      </td>
+                      <td><code className="mono-code">{String(c.methodCode)}</code></td>
+                      <td>{String(c.regressionType)}</td>
+                      <td className="col-numeric">
+                        {Number(c.slope).toFixed(4)} / {Number(c.intercept).toFixed(4)} / {Number(c.rSquared).toFixed(6)}
+                      </td>
+                      <td className="col-numeric">
                         {c.calculatedLod !== null ? Number(c.calculatedLod).toFixed(4) : '-'} / {c.calculatedLoq !== null ? Number(c.calculatedLoq).toFixed(4) : '-'}
                         {c.regressionType === 'standard_addition' && cp.measuredConcentration !== undefined && (
-                          <div><small>C₀ = {Number(cp.measuredConcentration).toFixed(4)} (x₀ = {Number(cp.xIntercept).toFixed(4)})</small></div>
+                          <div className="chem-cell-subline">
+                            C₀ = {Number(cp.measuredConcentration).toFixed(4)} (x₀ = {Number(cp.xIntercept).toFixed(4)})
+                          </div>
                         )}
                       </td>
-                      <td>{String(c.verificationStatus)}</td>
                       <td>
-                        {canWrite && c.verificationStatus === 'pending' && (
-                          <button type="button" className="secondary-btn" onClick={() => void verifyAnalyticalCalibrationApi(String(c.id), 'verified').then(loadAll)}>
-                            {t('analytical.calibrations.verifyBtn')}
-                          </button>
-                        )}
+                        <span className={`badge ${c.verificationStatus === 'verified' ? 'badge-success' : ''}`}>
+                          {String(c.verificationStatus)}
+                        </span>
+                      </td>
+                      <td className="col-actions">
+                        <div className="chem-row-actions">
+                          {canWrite && c.verificationStatus === 'pending' && (
+                            <button type="button" className="secondary-btn" onClick={() => void verifyAnalyticalCalibrationApi(String(c.id), 'verified').then(loadAll)}>
+                              {t('analytical.calibrations.verifyBtn')}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -675,11 +773,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       )}
 
       {activeTab === 'runs_results' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="chem-tab-stack">
           {canWrite && (
-            <form onSubmit={(e) => void handleCreateRun(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>{t('analytical.runs.formTitle')}</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem' }}>
+            <form onSubmit={(e) => void handleCreateRun(e)} className="panel chem-form">
+              <h3 className="chem-card-title">{t('analytical.runs.formTitle')}</h3>
+              <div className="chem-form-grid">
                 <input required placeholder={t('analytical.runs.codePlaceholder')} value={rCode} onChange={(e) => setRCode(e.target.value)} />
                 <select required value={rSampleId} onChange={(e) => setRSampleId(e.target.value)}>
                   <option value="">{t('analytical.runs.selectSample')}</option>
@@ -706,44 +804,46 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 )}
               </div>
               {selectedRunRegType === 'internal_standard' && rSignal && rIsSignal && Number(rIsSignal) > 0 && (
-                <small style={{ opacity: 0.85 }}>
+                <small className="chem-inline-hint">
                   {t('analytical.runs.calculatedSignalRatio')} <strong>{(Number(rSignal) / Number(rIsSignal)).toFixed(6)}</strong>
                 </small>
               )}
               {selectedRunRegType === 'standard_addition' && (
-                <small style={{ opacity: 0.85 }}>
+                <small className="chem-inline-hint">
                   {t('analytical.runs.saModeNote')}
                 </small>
               )}
-              <div><button type="submit" className="primary-btn">{t('analytical.runs.saveBtn')}</button></div>
+              <div className="chem-form-actions">
+                <button type="submit" className="primary-btn">{t('analytical.runs.saveBtn')}</button>
+              </div>
             </form>
           )}
           {canWrite && runs.length > 0 && (
-            <form onSubmit={(e) => void handleRecordResult(e)} className="card" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-              <strong>{t('analytical.results.calculateLabel')}</strong>
+            <form onSubmit={(e) => void handleRecordResult(e)} className="panel chem-inline-form">
+              <strong className="chem-inline-label">{t('analytical.results.calculateLabel')}</strong>
               <select required value={resRunId} onChange={(e) => setResRunId(e.target.value)}>
                 <option value="">{t('analytical.results.selectRun')}</option>
                 {runs.map((r) => <option key={String(r.id)} value={String(r.id)}>{String(r.runCode)} ({String(r.sampleCode)})</option>)}
               </select>
               <UnitSelector units={units} value={resUnitId || null} onChange={(id) => setResUnitId(id ?? '')} />
-              <input type="number" step="any" placeholder={t('analytical.results.specMinPlaceholder')} value={resSpecMin} onChange={(e) => setResSpecMin(e.target.value)} style={{ width: '100px' }} />
-              <input type="number" step="any" placeholder={t('analytical.results.specMaxPlaceholder')} value={resSpecMax} onChange={(e) => setResSpecMax(e.target.value)} style={{ width: '100px' }} />
-              <input type="number" step="any" min="0" placeholder={t('analytical.results.uncertaintyPlaceholder')} value={resUncertainty} onChange={(e) => setResUncertainty(e.target.value)} style={{ width: '115px' }} />
+              <input type="number" step="any" className="chem-input-compact" placeholder={t('analytical.results.specMinPlaceholder')} value={resSpecMin} onChange={(e) => setResSpecMin(e.target.value)} />
+              <input type="number" step="any" className="chem-input-compact" placeholder={t('analytical.results.specMaxPlaceholder')} value={resSpecMax} onChange={(e) => setResSpecMax(e.target.value)} />
+              <input type="number" step="any" min="0" className="chem-input-compact" placeholder={t('analytical.results.uncertaintyPlaceholder')} value={resUncertainty} onChange={(e) => setResUncertainty(e.target.value)} />
               <button type="submit" className="primary-btn">{t('analytical.results.calculateBtn')}</button>
             </form>
           )}
-          <div className="card">
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>{t('analytical.results.colRun')}</th>
                   <th>{t('analytical.results.colSample')}</th>
                   <th>{t('analytical.results.colAnalyte')}</th>
-                  <th>{t('analytical.results.colVersion')}</th>
-                  <th>{t('analytical.results.colResultUncertainty')}</th>
+                  <th className="col-numeric">{t('analytical.results.colVersion')}</th>
+                  <th className="col-numeric">{t('analytical.results.colResultUncertainty')}</th>
                   <th>{t('analytical.results.colCompliance')}</th>
                   <th>{t('analytical.results.colApproval')}</th>
-                  <th>{t('analytical.results.colAction')}</th>
+                  <th className="col-actions">{t('analytical.results.colAction')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -760,43 +860,101 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                   const label = `${String(r.runCode)} · ${String(r.analyteName)} v${String(r.resultVersion)}`;
                   return (
                     <tr key={String(r.id)}>
-                      <td><code>{String(r.runCode)}</code></td>
-                      <td>{String(r.sampleCode)}</td>
+                      <td><code className="mono-code">{String(r.runCode)}</code></td>
+                      <td><code className="mono-code">{String(r.sampleCode)}</code></td>
                       <td>{String(r.analyteName)}</td>
-                      <td>v{String(r.resultVersion)}</td>
-                      <td>
+                      <td className="col-numeric">v{String(r.resultVersion)}</td>
+                      <td className="col-numeric">
                         {Number(r.dilutionCorrectedConcentration).toFixed(4)} {String(r.unitSymbol ?? '')}
                         {r.measurementUncertainty != null && (
-                          <small> (±{Number(r.measurementUncertainty).toFixed(4)})</small>
+                          <small className="chem-muted-meta"> (±{Number(r.measurementUncertainty).toFixed(4)})</small>
                         )}
                       </td>
                       <td><span className={verdictCls}>{verdictLabel}</span></td>
-                      <td>{String(r.approvalStatus)}</td>
-                      <td style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                        {canWrite && r.approvalStatus === 'draft' && (
+                      <td>
+                        <span className={`badge ${r.approvalStatus === 'approved' ? 'badge-success' : ''}`}>
+                          {String(r.approvalStatus)}
+                        </span>
+                      </td>
+                      <td className="col-actions">
+                        <div className="chem-row-actions">
+                          {canWrite && r.approvalStatus === 'draft' && (
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              onClick={() => void handleApproveResult(String(r.id), label)}
+                            >
+                              {t('analytical.results.approveBtn')}
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="secondary-btn"
-                            onClick={() => void handleApproveResult(String(r.id), label)}
+                            data-testid={`coa-download-btn-${String(r.runId)}`}
+                            onClick={() => void handleDownloadCoa(String(r.runId))}
                           >
-                            {t('analytical.results.approveBtn')}
+                            {t('analytical.results.downloadCoaBtn')}
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          data-testid={`coa-download-btn-${String(r.runId)}`}
-                          onClick={() => void handleDownloadCoa(String(r.runId))}
-                        >
-                          {t('analytical.results.downloadCoaBtn')}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary-btn"
-                          onClick={() => setEsignTarget({ resultId: String(r.id), label, forApproval: false })}
-                        >
-                          {t('analytical.results.esignBtn')}
-                        </button>
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            onClick={() => setEsignTarget({ resultId: String(r.id), label, forApproval: false })}
+                          >
+                            {t('analytical.results.esignBtn')}
+                          </button>
+                          {isLabAdmin && r.approvalStatus === 'approved' && (
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              data-testid={`analytical-result-reopen-${String(r.id)}`}
+                              onClick={() => {
+                                setError(null);
+                                void reopenAnalyticalResultApi(String(r.id))
+                                  .then(async () => {
+                                    setNotice(t('adminCrud.feedback.reopened', { label }));
+                                    await loadAll();
+                                  })
+                                  .catch((err) => setError(err instanceof Error ? err.message : t('api.error.requestFailed')));
+                              }}
+                            >
+                              {t('adminCrud.actions.reopenDraft')}
+                            </button>
+                          )}
+                          {isLabAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                className="secondary-btn"
+                                data-testid={`analytical-run-edit-${String(r.runCode)}`}
+                                onClick={() =>
+                                  setChemEditTarget({
+                                    kind: 'run',
+                                    id: String(r.runId),
+                                    code: String(r.runCode),
+                                    dilutionFactor: '1',
+                                    notes: '',
+                                  })
+                                }
+                              >
+                                {t('adminCrud.actions.edit')}
+                              </button>
+                              <button
+                                type="button"
+                                className="ui-btn-danger"
+                                data-testid={`analytical-result-delete-${String(r.id)}`}
+                                onClick={() =>
+                                  setChemDeleteTarget({
+                                    kind: 'result',
+                                    id: String(r.id),
+                                    label,
+                                  })
+                                }
+                              >
+                                {t('adminCrud.actions.delete')}
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -808,11 +966,11 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
       )}
 
       {activeTab === 'qc' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="chem-tab-stack">
           {canWrite && (
-            <form onSubmit={(e) => void handleCreateQc(e)} className="card" style={{ display: 'grid', gap: '0.6rem' }}>
-              <h4>{t('analytical.qc.formTitle')}</h4>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '0.5rem' }}>
+            <form onSubmit={(e) => void handleCreateQc(e)} className="panel chem-form">
+              <h3 className="chem-card-title">{t('analytical.qc.formTitle')}</h3>
+              <div className="chem-form-grid">
                 <input required placeholder={t('analytical.qc.codePlaceholder')} value={qCode} onChange={(e) => setQCode(e.target.value)} />
                 <select required value={qMethodId} onChange={(e) => setQMethodId(e.target.value)}>
                   <option value="">{t('analytical.qc.selectMethod')}</option>
@@ -828,30 +986,44 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
                 <input type="number" step="any" placeholder={t('analytical.qc.lclPlaceholder')} value={qLcl} onChange={(e) => setQLcl(e.target.value)} />
                 <input type="number" step="any" placeholder={t('analytical.qc.uclPlaceholder')} value={qUcl} onChange={(e) => setQUcl(e.target.value)} />
               </div>
-              <div><button type="submit" className="primary-btn">{t('analytical.qc.saveBtn')}</button></div>
+              <div className="chem-form-actions">
+                <button type="submit" className="primary-btn">{t('analytical.qc.saveBtn')}</button>
+              </div>
             </form>
           )}
-          <div className="card">
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>{t('analytical.qc.colCode')}</th>
                   <th>{t('analytical.qc.colMethod')}</th>
                   <th>{t('analytical.qc.colType')}</th>
-                  <th>{t('analytical.qc.colMeasured')}</th>
-                  <th>{t('analytical.qc.colLimits')}</th>
+                  <th className="col-numeric">{t('analytical.qc.colMeasured')}</th>
+                  <th className="col-numeric">{t('analytical.qc.colLimits')}</th>
                   <th>{t('analytical.qc.colStatus')}</th>
                 </tr>
               </thead>
               <tbody>
                 {qcRecords.map((q) => (
                   <tr key={String(q.id)}>
-                    <td><code>{String(q.qcCode)}</code></td>
-                    <td>{String(q.methodCode)}</td>
+                    <td><code className="mono-code">{String(q.qcCode)}</code></td>
+                    <td><code className="mono-code">{String(q.methodCode)}</code></td>
                     <td>{String(q.qcType)}</td>
-                    <td>{Number(q.measuredValue).toFixed(4)}</td>
-                    <td>{String(q.lowerControlLimit ?? '-')} — {String(q.upperControlLimit ?? '-')}</td>
-                    <td>{String(q.status)}</td>
+                    <td className="col-numeric">{Number(q.measuredValue).toFixed(4)}</td>
+                    <td className="col-numeric">{String(q.lowerControlLimit ?? '-')} — {String(q.upperControlLimit ?? '-')}</td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          q.status === 'pass' || q.status === 'in_control'
+                            ? 'badge-success'
+                            : q.status === 'fail' || q.status === 'out_of_control'
+                              ? 'badge-danger'
+                              : ''
+                        }`}
+                      >
+                        {String(q.status)}
+                      </span>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -878,6 +1050,146 @@ export const AnalyticalChemistrySection: React.FC<AnalyticalChemistrySectionProp
           await loadAll();
         }}
       />
+      <Drawer
+        open={Boolean(chemEditTarget)}
+        onClose={() => setChemEditTarget(null)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setChemEditTarget(null)}
+              disabled={chemEditSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="analytical-edit-save-btn"
+              disabled={chemEditSaving || !chemEditTarget}
+              onClick={async () => {
+                if (!chemEditTarget) return;
+                setChemEditSaving(true);
+                setError(null);
+                try {
+                  if (chemEditTarget.kind === 'method') {
+                    await updateAnalyticalMethodApi(chemEditTarget.id, {
+                      name: chemEditTarget.name.trim(),
+                      analyteName: chemEditTarget.analyteName.trim(),
+                      matrixType: chemEditTarget.matrixType.trim() || null,
+                    });
+                  } else {
+                    await updateAnalyticalRunApi(chemEditTarget.id, {
+                      dilutionFactor: Number(chemEditTarget.dilutionFactor) || 1,
+                      notes: chemEditTarget.notes.trim() || null,
+                    });
+                  }
+                  setNotice(t('adminCrud.feedback.updated', { label: chemEditTarget.code }));
+                  setChemEditTarget(null);
+                  await loadAll();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+                } finally {
+                  setChemEditSaving(false);
+                }
+              }}
+            >
+              {chemEditSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        {chemEditTarget && (
+          <div className="phase2-drawer-body">
+            {chemEditTarget.kind === 'method' ? (
+              <>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.name')}</span>
+                  <input
+                    type="text"
+                    className="ui-input"
+                    value={chemEditTarget.name}
+                    onChange={(e) => setChemEditTarget({ ...chemEditTarget, name: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.analyteName')}</span>
+                  <input
+                    type="text"
+                    className="ui-input"
+                    value={chemEditTarget.analyteName}
+                    onChange={(e) => setChemEditTarget({ ...chemEditTarget, analyteName: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.matrixType')}</span>
+                  <input
+                    type="text"
+                    className="ui-input"
+                    value={chemEditTarget.matrixType}
+                    onChange={(e) => setChemEditTarget({ ...chemEditTarget, matrixType: e.target.value })}
+                  />
+                </label>
+              </>
+            ) : (
+              <>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.dilutionFactor')}</span>
+                  <input
+                    type="number"
+                    step="any"
+                    min="0.0001"
+                    className="ui-input"
+                    value={chemEditTarget.dilutionFactor}
+                    onChange={(e) => setChemEditTarget({ ...chemEditTarget, dilutionFactor: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.notes')}</span>
+                  <textarea
+                    className="ui-textarea"
+                    rows={3}
+                    value={chemEditTarget.notes}
+                    onChange={(e) => setChemEditTarget({ ...chemEditTarget, notes: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+        )}
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(chemDeleteTarget)}
+        onClose={() => setChemDeleteTarget(null)}
+        itemLabel={chemDeleteTarget?.label ?? ''}
+        testIdPrefix="analytical"
+        onConfirmDelete={async (force) => {
+          if (!chemDeleteTarget) return;
+          if (chemDeleteTarget.kind === 'method') {
+            await deleteAnalyticalMethodApi(chemDeleteTarget.id, force);
+          } else if (chemDeleteTarget.kind === 'run') {
+            await deleteAnalyticalRunApi(chemDeleteTarget.id, force);
+          } else {
+            await deleteAnalyticalResultApi(chemDeleteTarget.id);
+          }
+          setNotice(t('adminCrud.feedback.deleted', { label: chemDeleteTarget.label }));
+          await loadAll();
+        }}
+        onArchiveInstead={
+          chemDeleteTarget?.kind === 'method' && !chemDeleteTarget.isArchived
+            ? async () => {
+                await archiveAnalyticalMethodApi(chemDeleteTarget.id);
+                setNotice(t('adminCrud.feedback.archived', { label: chemDeleteTarget.label }));
+                await loadAll();
+              }
+            : undefined
+        }
+      />
+
       <ElectronicSignatureModal
         open={Boolean(esignTarget)}
         onClose={() => setEsignTarget(null)}

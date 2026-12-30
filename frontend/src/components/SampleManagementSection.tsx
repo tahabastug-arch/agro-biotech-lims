@@ -7,13 +7,18 @@ import { SampleAliquotPoolDrawer } from './SampleAliquotPoolDrawer.js';
 import { SampleLineagePanel } from './SampleLineagePanel.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiSelect } from './ui/UiSelect.js';
+import { supportsSvgDom } from '../utils/domEnv.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import {
   archiveSample,
   createSample,
+  deleteSampleApi,
   fetchSampleById,
   fetchSamples,
   listDatasetsApi,
   saveEntityFieldValuesApi,
+  unarchiveSampleApi,
   updateSample,
 } from '../api/client.js';
 import type {
@@ -185,8 +190,11 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
   onNavigateToEln,
   onNavigateToDataset,
 }) => {
-  const { t, formatDate, formatNumber } = useI18n();
+  const { locale, t, formatDate, formatNumber } = useI18n();
   const canWrite = session.activeLab.role !== 'viewer';
+  const isAdmin = session.activeLab.role === 'lab_admin';
+  const [deletingSample, setDeletingSample] = useState<SampleItem | null>(null);
+  const [unarchivingSampleId, setUnarchivingSampleId] = useState<string | null>(null);
 
   const getSampleTypeLabel = (sampleType: string): string => {
     const key = SAMPLE_TYPE_KEYS[sampleType];
@@ -226,6 +234,16 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const activeFilterCount = [
+    searchText.trim(),
+    sampleTypeFilter,
+    statusFilter,
+    projectFilter,
+    collectedFrom,
+    collectedTo,
+  ].filter(Boolean).length;
 
   // Detail modal state
   const [detailSample, setDetailSample] = useState<SampleItem | null>(null);
@@ -571,9 +589,9 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
     <section className="samples-section">
       <div className="section-header">
         <div>
-          <h3>
+          <h2 className="section-title">
             {t('samples.sectionTitle', { count: pagination.totalCount })}
-          </h3>
+          </h2>
           <p className="section-subtitle">
             {t('samples.sectionSubtitlePrefix')}
             <code>{session.activeLab.code}</code>
@@ -650,8 +668,36 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
         </div>
       )}
 
-      <div className="samples-filter-panel">
-        <div className="samples-filter-row">
+      <div
+        className={`samples-filter-panel${mobileFiltersOpen ? ' mobile-expanded' : ''}`}
+      >
+        <div className="samples-filter-mobile-bar">
+          <button
+            type="button"
+            className="secondary-btn samples-filter-mobile-toggle"
+            data-testid="samples-mobile-filter-toggle"
+            aria-expanded={mobileFiltersOpen}
+            onClick={() => setMobileFiltersOpen((prev) => !prev)}
+          >
+            <span>
+              {mobileFiltersOpen
+                ? locale === 'en'
+                  ? 'Hide Filters'
+                  : 'Filtreleri Gizle'
+                : locale === 'en'
+                  ? 'Show Filters'
+                  : 'Filtreleri Göster'}
+            </span>
+            {activeFilterCount > 0 && (
+              <span className="samples-filter-count-badge tabular-nums">
+                {activeFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="samples-filter-rows">
+          <div className="samples-filter-row">
           <div className="filter-field filter-field-grow">
             <label htmlFor="sample-search">{t('samples.filter.searchLabel')}</label>
             <input
@@ -669,63 +715,63 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
           <div className="filter-field">
             <label htmlFor="sample-type-filter">{t('samples.filter.typeLabel')}</label>
-            <select
+            <UiSelect
               id="sample-type-filter"
               value={sampleTypeFilter}
-              onChange={(e) => {
-                setSampleTypeFilter(e.target.value);
+              onValueChange={(val) => {
+                setSampleTypeFilter(val);
                 setPage(1);
               }}
               className="status-select"
-            >
-              <option value="">{t('samples.filter.allTypes')}</option>
-              {Object.entries(SAMPLE_TYPE_KEYS).map(([key, labelKey]) => (
-                <option key={key} value={key}>
-                  {t(labelKey)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: t('samples.filter.allTypes') },
+                ...Object.entries(SAMPLE_TYPE_KEYS).map(([key, labelKey]) => ({
+                  value: key,
+                  label: t(labelKey),
+                })),
+              ]}
+            />
           </div>
 
           <div className="filter-field">
             <label htmlFor="sample-status-filter">{t('samples.filter.statusLabel')}</label>
-            <select
+            <UiSelect
               id="sample-status-filter"
               value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value as SampleStatus | '');
+              onValueChange={(val) => {
+                setStatusFilter(val as SampleStatus | '');
                 setPage(1);
               }}
               className="status-select"
-            >
-              <option value="">{t('samples.filter.allStatuses')}</option>
-              {Object.entries(SAMPLE_STATUS_KEYS).map(([key, labelKey]) => (
-                <option key={key} value={key}>
-                  {t(labelKey)}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: t('samples.filter.allStatuses') },
+                ...Object.entries(SAMPLE_STATUS_KEYS).map(([key, labelKey]) => ({
+                  value: key,
+                  label: t(labelKey),
+                })),
+              ]}
+            />
           </div>
 
           <div className="filter-field">
             <label htmlFor="sample-project-filter">{t('samples.filter.projectLabel')}</label>
-            <select
+            <UiSelect
               id="sample-project-filter"
               value={projectFilter}
-              onChange={(e) => {
-                setProjectFilter(e.target.value);
+              onValueChange={(val) => {
+                setProjectFilter(val);
                 setPage(1);
               }}
               className="status-select"
-            >
-              <option value="">{t('samples.filter.allProjects')}</option>
-              <option value="unassigned">{t('samples.filter.unassignedProject')}</option>
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.code} — {p.title}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: t('samples.filter.allProjects') },
+                { value: 'unassigned', label: t('samples.filter.unassignedProject') },
+                ...projects.map((p) => ({
+                  value: p.id,
+                  label: `${p.code} — ${p.title}`,
+                })),
+              ]}
+            />
           </div>
         </div>
 
@@ -760,32 +806,34 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
 
           <div className="filter-field">
             <label htmlFor="sample-sort-by">{t('samples.filter.sortByLabel')}</label>
-            <select
+            <UiSelect
               id="sample-sort-by"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SampleSortBy)}
+              onValueChange={(val) => setSortBy(val as SampleSortBy)}
               className="status-select"
-            >
-              <option value="createdAt">{t('samples.sort.createdAt')}</option>
-              <option value="updatedAt">{t('samples.sort.updatedAt')}</option>
-              <option value="sampleCode">{t('samples.sort.sampleCode')}</option>
-              <option value="name">{t('samples.sort.name')}</option>
-              <option value="collectionDate">{t('samples.sort.collectionDate')}</option>
-              <option value="status">{t('samples.sort.status')}</option>
-            </select>
+              options={[
+                { value: 'createdAt', label: t('samples.sort.createdAt') },
+                { value: 'updatedAt', label: t('samples.sort.updatedAt') },
+                { value: 'sampleCode', label: t('samples.sort.sampleCode') },
+                { value: 'name', label: t('samples.sort.name') },
+                { value: 'collectionDate', label: t('samples.sort.collectionDate') },
+                { value: 'status', label: t('samples.sort.status') },
+              ]}
+            />
           </div>
 
           <div className="filter-field">
             <label htmlFor="sample-sort-order">{t('samples.filter.sortOrderLabel')}</label>
-            <select
+            <UiSelect
               id="sample-sort-order"
               value={sortOrder}
-              onChange={(e) => setSortOrder(e.target.value as SortOrder)}
+              onValueChange={(val) => setSortOrder(val as SortOrder)}
               className="status-select"
-            >
-              <option value="desc">{t('samples.sort.desc')}</option>
-              <option value="asc">{t('samples.sort.asc')}</option>
-            </select>
+              options={[
+                { value: 'desc', label: t('samples.sort.desc') },
+                { value: 'asc', label: t('samples.sort.asc') },
+              ]}
+            />
           </div>
 
           <div className="filter-field filter-field-actions">
@@ -798,13 +846,31 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
             </button>
           </div>
         </div>
+        </div>
       </div>
 
       {loading ? (
         <div className="empty-state">{t('samples.loading')}</div>
       ) : samples.length === 0 ? (
-        <div className="empty-state">
-          <p>{t('samples.empty')}</p>
+        <div className="empty-state empty-state-cta">
+          {supportsSvgDom() && (
+            <div className="empty-state-icon" aria-hidden="true">
+              <svg
+                width="20"
+                height="20"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M9.75 2.25 13.75 6.25M10.75 3.25l-6.6 6.6a2.12 2.12 0 1 0 3 3l6.6-6.6" />
+                <path d="M6.25 7.75h3" />
+              </svg>
+            </div>
+          )}
+          <p className="empty-state-message">{t('samples.empty')}</p>
           {canWrite && (
             <button
               type="button"
@@ -828,8 +894,8 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                   <th>{t('samples.col.project')}</th>
                   <th>{t('samples.col.storage')}</th>
                   <th>{t('samples.col.researcher')}</th>
-                  <th>{t('samples.col.collectionDate')}</th>
-                  <th>{t('samples.col.actions')}</th>
+                  <th className="col-numeric">{t('samples.col.collectionDate')}</th>
+                  <th className="col-actions">{t('samples.col.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -907,8 +973,8 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                         )}
                       </div>
                     </td>
-                    <td>{sample.collectionDate ?? '—'}</td>
-                    <td>
+                    <td className="col-numeric tabular-nums">{sample.collectionDate ?? '—'}</td>
+                    <td className="col-actions">
                       <div className="sample-row-actions">
                         <button
                           type="button"
@@ -935,6 +1001,48 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                               {t('samples.table.archiveBtn')}
                             </button>
                           </>
+                        )}
+                        {isAdmin && sample.status === 'archived' && (
+                          <button
+                            type="button"
+                            className="table-action-btn"
+                            data-testid={`sample-unarchive-btn-${sample.id}`}
+                            disabled={unarchivingSampleId === sample.id}
+                            onClick={async () => {
+                              setUnarchivingSampleId(sample.id);
+                              setErrorMessage(null);
+                              try {
+                                const res = await unarchiveSampleApi(sample.id);
+                                setSuccessMessage(
+                                  t('adminCrud.feedback.unarchived', {
+                                    label: `${sample.sampleCode} — ${sample.name}`,
+                                  })
+                                );
+                                if (detailSample?.id === sample.id) {
+                                  setDetailSample(res.sample);
+                                }
+                                await loadSamples();
+                              } catch (err) {
+                                setErrorMessage(
+                                  err instanceof Error ? err.message : t('api.error.requestFailed')
+                                );
+                              } finally {
+                                setUnarchivingSampleId(null);
+                              }
+                            }}
+                          >
+                            {t('adminCrud.actions.unarchive')}
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="table-action-btn danger-action-btn"
+                            data-testid={`sample-delete-btn-${sample.id}`}
+                            onClick={() => setDeletingSample(sample)}
+                          >
+                            {t('adminCrud.actions.delete')}
+                          </button>
                         )}
                       </div>
                     </td>
@@ -1049,6 +1157,46 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
                     {t('samples.detail.archiveBtn')}
                   </button>
                 </>
+              )}
+              {isAdmin && detailSample.status === 'archived' && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  data-testid="sample-detail-unarchive-btn"
+                  disabled={unarchivingSampleId === detailSample.id}
+                  onClick={async () => {
+                    setUnarchivingSampleId(detailSample.id);
+                    setErrorMessage(null);
+                    try {
+                      const res = await unarchiveSampleApi(detailSample.id);
+                      setDetailSample(res.sample);
+                      setSuccessMessage(
+                        t('adminCrud.feedback.unarchived', {
+                          label: `${detailSample.sampleCode} — ${detailSample.name}`,
+                        })
+                      );
+                      await loadSamples();
+                    } catch (err) {
+                      setErrorMessage(
+                        err instanceof Error ? err.message : t('api.error.requestFailed')
+                      );
+                    } finally {
+                      setUnarchivingSampleId(null);
+                    }
+                  }}
+                >
+                  {t('adminCrud.actions.unarchive')}
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  className="ui-btn-danger"
+                  data-testid="sample-detail-delete-btn"
+                  onClick={() => setDeletingSample(detailSample)}
+                >
+                  {t('adminCrud.actions.delete')}
+                </button>
               )}
               <button
                 type="button"
@@ -1882,6 +2030,46 @@ export const SampleManagementSection: React.FC<SampleManagementSectionProps> = (
         entity="samples"
         entityLabel={t('samples.entityPlural')}
         onImported={() => void loadSamples()}
+      />
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deletingSample)}
+        onClose={() => setDeletingSample(null)}
+        itemLabel={
+          deletingSample ? `${deletingSample.sampleCode} — ${deletingSample.name}` : ''
+        }
+        testIdPrefix="sample"
+        onConfirmDelete={async (force) => {
+          if (!deletingSample) return;
+          const target = deletingSample;
+          await deleteSampleApi(target.id, { force });
+          setSuccessMessage(
+            t('adminCrud.feedback.deleted', {
+              label: `${target.sampleCode} — ${target.name}`,
+            })
+          );
+          if (detailSample?.id === target.id) {
+            setDetailSample(null);
+          }
+          await loadSamples();
+        }}
+        onArchiveInstead={
+          deletingSample && deletingSample.status !== 'archived'
+            ? async () => {
+                const target = deletingSample;
+                const res = await archiveSample(target.id, null);
+                setSuccessMessage(
+                  t('adminCrud.feedback.archived', {
+                    label: `${target.sampleCode} — ${target.name}`,
+                  })
+                );
+                if (detailSample?.id === target.id) {
+                  setDetailSample(res.sample);
+                }
+                await loadSamples();
+              }
+            : undefined
+        }
       />
     </section>
   );

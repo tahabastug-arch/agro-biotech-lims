@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   createMediaBatchApi,
   createMediaRecipeApi,
+  deleteMediaBatchApi,
+  deleteMediaRecipeApi,
   getContaminationAnalyticsApi,
   getInventoryItemApi,
   listEquipmentApi,
@@ -11,6 +13,7 @@ import {
   listMediaRecipesApi,
   scaleMediaRecipeApi,
   updateMediaBatchApi,
+  updateMediaRecipeApi,
 } from '../api/client.js';
 import type {
   ContaminationAgent,
@@ -27,7 +30,14 @@ import type {
   MediaRecipePreset,
   MediaRecipeScalePreview,
 } from '../types/api.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { Drawer } from './ui/Drawer.js';
+import { EChartView, type EChartSize } from './ui/EChartView.js';
+import {
+  escapeTooltipHtml,
+  resolveChartTokenColor,
+  type EChartOptionFactory,
+} from './ui/echartTheme.js';
 import { useI18n } from '../i18n/index.js';
 import type { trPlantMaterials } from '../i18n/locales/tr/plantMaterials.js';
 
@@ -36,6 +46,7 @@ type PlantMaterialsKey = keyof typeof trPlantMaterials;
 export interface MediaRecipesPanelProps {
   labId: string;
   canWrite: boolean;
+  isLabAdmin?: boolean;
   initialSubView?: 'recipes' | 'contamination';
   onBatchesChanged?: (batches: MediaBatchItem[]) => void;
 }
@@ -105,69 +116,154 @@ const InlineHorizontalBarChart: React.FC<{
   const svgWidth = labelWidth + barAreaWidth + metaWidth + 16;
   const svgHeight = Math.max(48, topPad * 2 + data.length * rowHeight);
 
+  const chartSize: EChartSize =
+    data.length <= 2 ? 'compact' : data.length <= 5 ? 'sm' : 'md';
+
+  const buildBarOption = useCallback<EChartOptionFactory>(
+    (tokens) => {
+      const reversed = [...data].reverse();
+      const maxDomain = Math.max(...reversed.map((d) => d.maxValue), 1);
+      return {
+        grid: { top: 8, right: 86, bottom: 8, left: 10, containLabel: true },
+        tooltip: {
+          trigger: 'axis',
+          axisPointer: { type: 'none' },
+          formatter: (params: unknown) => {
+            const arr = Array.isArray(params) ? params : [params];
+            const first = arr[0] as { dataIndex?: number } | undefined;
+            const item = typeof first?.dataIndex === 'number' ? reversed[first.dataIndex] : undefined;
+            if (!item) return '';
+            return [
+              `<div style="font-weight:600;margin-bottom:2px">${escapeTooltipHtml(item.label)}</div>`,
+              `<div style="font-family:${tokens.fontMono}">${escapeTooltipHtml(item.meta)}</div>`,
+            ].join('');
+          },
+        },
+        xAxis: {
+          type: 'value',
+          min: 0,
+          max: maxDomain,
+          show: false,
+        },
+        yAxis: {
+          type: 'category',
+          data: reversed.map((item) =>
+            item.label.length > 22 ? `${item.label.slice(0, 21)}…` : item.label
+          ),
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: {
+            color: tokens.textPrimary,
+            fontFamily: tokens.fontSans,
+            fontSize: 11,
+          },
+        },
+        series: [
+          {
+            type: 'bar',
+            barWidth: 14,
+            showBackground: true,
+            backgroundStyle: {
+              color: tokens.bgSubtle,
+              borderRadius: 4,
+            },
+            label: {
+              show: true,
+              position: 'right',
+              distance: 8,
+              color: tokens.textSecondary,
+              fontFamily: tokens.fontMono,
+              fontSize: 11,
+              formatter: (p: unknown) => {
+                const idx = (p as { dataIndex?: number }).dataIndex;
+                return typeof idx === 'number' ? (reversed[idx]?.meta ?? '') : '';
+              },
+            },
+            data: reversed.map((item) => ({
+              value: item.value,
+              itemStyle: {
+                color: resolveChartTokenColor(item.color, tokens),
+                borderRadius: 4,
+              },
+            })),
+          },
+        ],
+      };
+    },
+    [data]
+  );
+
   return (
     <div className="contamination-chart-card" data-testid={testId}>
       <h5>{title}</h5>
       {data.length === 0 ? (
-        <p className="muted small-text" style={{ margin: 0 }}>
+        <p className="muted small-text media-empty-text">
           {emptyText}
         </p>
       ) : (
-        <svg
-          className="contamination-bar-svg"
-          viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-          role="img"
-          aria-label={title}
-        >
-          {data.map((item, idx) => {
-            const y = topPad + idx * rowHeight;
-            const ratio = item.maxValue > 0 ? Math.min(1, Math.max(0, item.value / item.maxValue)) : 0;
-            const barWidth = Math.max(ratio > 0 ? 4 : 0, Math.round(ratio * barAreaWidth));
-            const truncatedLabel = item.label.length > 21 ? `${item.label.slice(0, 20)}…` : item.label;
-            return (
-              <g key={`${item.label}-${idx}`} transform={`translate(0, ${y})`}>
-                <text
-                  x={0}
-                  y={16}
-                  fontSize="11"
-                  fill="var(--text-primary)"
-                  fontFamily="var(--font-sans)"
-                >
-                  {truncatedLabel}
-                </text>
-                <rect
-                  x={labelWidth}
-                  y={5}
-                  width={barAreaWidth}
-                  height={15}
-                  rx={4}
-                  fill="var(--bg-subtle)"
-                  stroke="var(--border-subtle)"
-                  strokeWidth={1}
-                />
-                {barWidth > 0 && (
-                  <rect
-                    x={labelWidth}
-                    y={5}
-                    width={barWidth}
-                    height={15}
-                    rx={4}
-                    fill={item.color}
-                  />
-                )}
-                <text
-                  x={labelWidth + barAreaWidth + 8}
-                  y={16}
-                  fontSize="11"
-                  fontFamily="var(--font-mono)"
-                  fill="var(--text-secondary)"
-                >
-                  {item.meta}
-                </text>
-              </g>
-            );
-          })}
-        </svg>
+        <EChartView
+          buildOption={buildBarOption}
+          ariaLabel={title}
+          size={chartSize}
+          className="contamination-echart"
+          fallback={
+            <svg
+              className="contamination-bar-svg"
+              viewBox={`0 0 ${svgWidth} ${svgHeight}`}
+              role="img"
+              aria-label={title}
+            >
+              {data.map((item, idx) => {
+                const y = topPad + idx * rowHeight;
+                const ratio = item.maxValue > 0 ? Math.min(1, Math.max(0, item.value / item.maxValue)) : 0;
+                const barWidth = Math.max(ratio > 0 ? 4 : 0, Math.round(ratio * barAreaWidth));
+                const truncatedLabel = item.label.length > 21 ? `${item.label.slice(0, 20)}…` : item.label;
+                return (
+                  <g key={`${item.label}-${idx}`} transform={`translate(0, ${y})`}>
+                    <text
+                      x={0}
+                      y={16}
+                      fontSize="11"
+                      fill="var(--text-primary)"
+                      fontFamily="var(--font-sans)"
+                    >
+                      {truncatedLabel}
+                    </text>
+                    <rect
+                      x={labelWidth}
+                      y={5}
+                      width={barAreaWidth}
+                      height={15}
+                      rx={4}
+                      fill="var(--bg-subtle)"
+                      stroke="var(--border-subtle)"
+                      strokeWidth={1}
+                    />
+                    {barWidth > 0 && (
+                      <rect
+                        x={labelWidth}
+                        y={5}
+                        width={barWidth}
+                        height={15}
+                        rx={4}
+                        fill={item.color}
+                      />
+                    )}
+                    <text
+                      x={labelWidth + barAreaWidth + 8}
+                      y={16}
+                      fontSize="11"
+                      fontFamily="var(--font-mono)"
+                      fill="var(--text-secondary)"
+                    >
+                      {item.meta}
+                    </text>
+                  </g>
+                );
+              })}
+            </svg>
+          }
+        />
       )}
     </div>
   );
@@ -176,10 +272,24 @@ const InlineHorizontalBarChart: React.FC<{
 export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
   labId,
   canWrite,
+  isLabAdmin = false,
   initialSubView = 'recipes',
   onBatchesChanged,
 }) => {
   const { t } = useI18n();
+  const [editRecipeOpen, setEditRecipeOpen] = useState(false);
+  const [editRecipeSaving, setEditRecipeSaving] = useState(false);
+  const [editRecipeForm, setEditRecipeForm] = useState({
+    name: '',
+    targetPh: '',
+    gellingAgent: '',
+    notes: '',
+  });
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'recipe'; id: string; label: string; isActive: boolean }
+    | { kind: 'batch'; id: string; label: string; status: MediaBatchStatus }
+    | null
+  >(null);
 
   const [subView, setSubView] = useState<'recipes' | 'contamination'>(initialSubView);
   const [presets, setPresets] = useState<MediaRecipePreset[]>([]);
@@ -522,7 +632,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
   }, [batchFormRecipe, batchForm.preparedVolumeMl]);
 
   return (
-    <div data-testid="media-recipes-panel" style={{ display: 'flex', flexDirection: 'column', gap: '1rem', maxWidth: '100%', minWidth: 0 }}>
+    <div data-testid="media-recipes-panel" className="media-recipes-panel">
       <div className="phase3b-top-tabs">
         <button
           type="button"
@@ -544,7 +654,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
           {t('mediaRecipes.subtab.contamination')}
         </button>
         {canWrite && subView === 'recipes' && (
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div className="media-top-actions">
             <button
               type="button"
               className="secondary-btn"
@@ -574,14 +684,14 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
           {/* Standard Presets */}
           {presets.length > 0 && (
             <div>
-              <h4 style={{ margin: '0 0 0.5rem' }}>{t('mediaRecipes.presets.heading')}</h4>
+              <h4 className="media-section-heading">{t('mediaRecipes.presets.heading')}</h4>
               <div className="media-preset-grid">
                 {presets.map((p) => (
                   <div key={p.key} className="media-preset-card" data-testid={`media-preset-${p.key}`}>
                     <div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                      <div className="media-preset-top">
                         <strong className="mono-code">{p.key}</strong>
-                        <span className="small-text muted">
+                        <span className="small-text muted tabular-nums">
                           {t('mediaRecipes.presets.params', {
                             ph: p.targetPh.toFixed(2),
                             temp: p.autoclaveTempC,
@@ -589,8 +699,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                           })}
                         </span>
                       </div>
-                      <div style={{ fontWeight: 600, marginTop: '4px', fontSize: '0.875rem' }}>{p.name}</div>
-                      <div className="small-text muted" style={{ marginTop: '4px' }}>
+                      <div className="media-preset-name">{p.name}</div>
+                      <div className="small-text muted media-preset-meta">
                         {t('mediaRecipes.presets.ingredientSummary', {
                           count: p.ingredients.length,
                           gellingAgent: p.gellingAgent,
@@ -615,8 +725,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
 
           {/* Recipe Library + Live Scaler */}
           <div className="media-split-grid">
-            <div className="panel" style={{ padding: '0.75rem' }}>
-              <h4 style={{ margin: '0 0 0.5rem' }}>
+            <div className="panel panel-compact">
+              <h4 className="media-section-heading">
                 {t('mediaRecipes.list.heading', { count: recipes.length })}
               </h4>
               {loading ? (
@@ -636,12 +746,12 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                         setServerPreview(null);
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                      <div className="media-card-top">
                         <strong className="mono-code">{r.code}</strong>
                         <span className="small-text muted">{r.baseFormula}</span>
                       </div>
-                      <div style={{ fontWeight: 500, fontSize: '0.85rem' }}>{r.name}</div>
-                      <div className="small-text muted">
+                      <div className="media-card-name">{r.name}</div>
+                      <div className="small-text muted tabular-nums">
                         {t('mediaRecipes.list.cardMeta', {
                           ph: r.targetPh ?? '-',
                           ingredients: r.ingredients.length,
@@ -654,29 +764,66 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
               )}
             </div>
 
-            <div className="panel" style={{ padding: '0.9rem', minWidth: 0 }}>
+            <div className="panel">
               {selectedRecipe ? (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div className="media-detail-stack">
+                  <div className="media-detail-header">
                     <div>
                       <div className="small-text muted mono-code">
                         {selectedRecipe.code} • {t(FORMULA_KEYS[selectedRecipe.baseFormula])}
                       </div>
-                      <h4 style={{ margin: '2px 0 0' }}>{selectedRecipe.name}</h4>
+                      <h4 className="media-detail-title">{selectedRecipe.name}</h4>
                     </div>
                     {canWrite && (
-                      <button
-                        type="button"
-                        className="primary-btn"
-                        data-testid="prepare-batch-from-recipe-btn"
-                        onClick={() => openPrepareBatchDrawer(selectedRecipe)}
-                      >
-                        {t('mediaRecipes.detail.prepareBatchFromRecipeBtn')}
-                      </button>
+                      <div className="sample-row-actions">
+                        <button
+                          type="button"
+                          className="primary-btn"
+                          data-testid="prepare-batch-from-recipe-btn"
+                          onClick={() => openPrepareBatchDrawer(selectedRecipe)}
+                        >
+                          {t('mediaRecipes.detail.prepareBatchFromRecipeBtn')}
+                        </button>
+                        {isLabAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="secondary-btn"
+                              data-testid="media-recipe-edit-btn"
+                              onClick={() => {
+                                setEditRecipeForm({
+                                  name: selectedRecipe.name,
+                                  targetPh: selectedRecipe.targetPh !== null ? String(selectedRecipe.targetPh) : '',
+                                  gellingAgent: selectedRecipe.gellingAgent ?? '',
+                                  notes: selectedRecipe.notes ?? '',
+                                });
+                                setEditRecipeOpen(true);
+                              }}
+                            >
+                              {t('adminCrud.actions.edit')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid="media-recipe-delete-btn"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: 'recipe',
+                                  id: selectedRecipe.id,
+                                  label: `${selectedRecipe.code} — ${selectedRecipe.name}`,
+                                  isActive: selectedRecipe.isActive,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
 
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', fontSize: '0.82rem' }}>
+                  <div className="media-detail-meta-row">
                     <span>
                       <strong>{t('mediaRecipes.detail.targetPhLabel')}</strong> {selectedRecipe.targetPh ?? '-'}
                     </span>
@@ -693,12 +840,9 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                   </div>
 
                   {/* Live Volume Scaler */}
-                  <div
-                    className="ui-subcard"
-                    style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                      <label htmlFor="media-scale-volume-input" style={{ fontWeight: 600, fontSize: '0.85rem' }}>
+                  <div className="ui-subcard media-scaler-box">
+                    <div className="media-scaler-controls">
+                      <label htmlFor="media-scale-volume-input" className="media-scaler-label">
                         {t('mediaRecipes.scaler.targetVolumeLabel')}
                       </label>
                       <input
@@ -707,14 +851,14 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                         type="number"
                         min={1}
                         step={50}
-                        style={{ width: '110px' }}
+                        className="media-scaler-input"
                         value={scaleVolumeMl}
                         onChange={(e) => {
                           setScaleVolumeMl(e.target.value);
                           setServerPreview(null);
                         }}
                       />
-                      <span className="small-text muted">
+                      <span className="small-text muted tabular-nums">
                         {t('mediaRecipes.scaler.scaleFactor', {
                           factor: (parsedScaleVol / 1000).toFixed(3),
                         })}
@@ -731,7 +875,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                   </div>
 
                   {serverPreview && (
-                    <div className="small-text" style={{ color: 'var(--status-success-text)' }} data-testid="server-scale-verified">
+                    <div className="small-text media-scaler-verified" data-testid="server-scale-verified">
                       {t('mediaRecipes.scaler.serverVerified', {
                         volume: serverPreview.targetVolumeMl,
                         factor: serverPreview.scaleFactor,
@@ -746,8 +890,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                         <tr>
                           <th>{t('mediaRecipes.scaler.colIngredient')}</th>
                           <th>{t('mediaRecipes.scaler.colRole')}</th>
-                          <th>{t('mediaRecipes.scaler.colPerLiter')}</th>
-                          <th>{t('mediaRecipes.scaler.colScaled', { volume: parsedScaleVol })}</th>
+                          <th className="col-numeric">{t('mediaRecipes.scaler.colPerLiter')}</th>
+                          <th className="col-numeric">{t('mediaRecipes.scaler.colScaled', { volume: parsedScaleVol })}</th>
                           <th>{t('mediaRecipes.scaler.colAddTiming')}</th>
                         </tr>
                       </thead>
@@ -761,10 +905,10 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                               )}
                             </td>
                             <td>{ROLE_KEYS[ing.role] ? t(ROLE_KEYS[ing.role]) : ing.role}</td>
-                            <td className="mono-code">
+                            <td className="mono-code col-numeric">
                               {ing.amountPerLiter} {ing.unitText}/L
                             </td>
-                            <td className="mono-code" style={{ fontWeight: 700, color: 'var(--accent)' }}>
+                            <td className="mono-code col-numeric media-scaled-amount">
                               {ing.scaledAmount} {ing.unitText}
                             </td>
                             <td>{TIMING_KEYS[ing.addTiming] ? t(TIMING_KEYS[ing.addTiming]) : ing.addTiming}</td>
@@ -781,8 +925,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
           </div>
 
           {/* Prepared Media Batches */}
-          <div className="panel" style={{ padding: '0.9rem' }}>
-            <h4 style={{ margin: '0 0 0.65rem' }}>
+          <div className="panel">
+            <h4 className="media-batches-heading">
               {t('mediaRecipes.batches.heading', { count: batches.length })}
             </h4>
             {batches.length === 0 ? (
@@ -794,11 +938,11 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                     <tr>
                       <th>{t('mediaRecipes.batches.colBatchCode')}</th>
                       <th>{t('mediaRecipes.batches.colRecipe')}</th>
-                      <th>{t('mediaRecipes.batches.colVolume')}</th>
-                      <th>{t('mediaRecipes.batches.colMeasuredPh')}</th>
+                      <th className="col-numeric">{t('mediaRecipes.batches.colVolume')}</th>
+                      <th className="col-numeric">{t('mediaRecipes.batches.colMeasuredPh')}</th>
                       <th>{t('mediaRecipes.batches.colAutoclaveCycle')}</th>
                       <th>{t('mediaRecipes.batches.colStockDeduction')}</th>
-                      <th>{t('mediaRecipes.batches.colCultureContaminated')}</th>
+                      <th className="col-numeric">{t('mediaRecipes.batches.colCultureContaminated')}</th>
                       <th>{t('mediaRecipes.batches.colStatus')}</th>
                     </tr>
                   </thead>
@@ -813,11 +957,11 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                           <div>{b.recipeName}</div>
                           <div className="small-text muted mono-code">{b.recipeCode}</div>
                         </td>
-                        <td className="mono-code">{b.preparedVolumeMl}</td>
-                        <td className="mono-code">{b.measuredPh ?? '-'}</td>
+                        <td className="mono-code col-numeric">{b.preparedVolumeMl}</td>
+                        <td className="mono-code col-numeric">{b.measuredPh ?? '-'}</td>
                         <td>
                           <span className="mono-code">{b.autoclaveCycleCode || '-'}</span>
-                          <div className="small-text muted">
+                          <div className="small-text muted tabular-nums">
                             {t('mediaRecipes.batches.autoclaveMeta', {
                               temp: b.autoclaveTempC ?? '-',
                               duration: b.autoclaveDurationMin ?? '-',
@@ -835,31 +979,50 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                             ))
                           )}
                         </td>
-                        <td className="mono-code">
+                        <td className="mono-code col-numeric">
                           {b.cultureCount} /{' '}
-                          <span style={{ color: b.contaminatedCultureCount > 0 ? 'var(--status-danger-text)' : 'inherit' }}>
+                          <span className={b.contaminatedCultureCount > 0 ? 'media-contam-count-danger' : ''}>
                             {b.contaminatedCultureCount}
                           </span>
                         </td>
                         <td>
-                          {canWrite ? (
-                            <select
-                              aria-label={t('mediaRecipes.batches.statusAria', { batchCode: b.batchCode })}
-                              value={b.status}
-                              onChange={async (e) => {
-                                await updateMediaBatchApi(b.id, { status: e.target.value as MediaBatchStatus });
-                                await loadCoreData();
-                              }}
-                            >
-                              {Object.entries(BATCH_STATUS_KEYS).map(([k, key]) => (
-                                <option key={k} value={k}>
-                                  {t(key)}
-                                </option>
-                              ))}
-                            </select>
-                          ) : (
-                            BATCH_STATUS_KEYS[b.status] ? t(BATCH_STATUS_KEYS[b.status]) : b.status
-                          )}
+                          <div className="sample-row-actions">
+                            {canWrite ? (
+                              <select
+                                aria-label={t('mediaRecipes.batches.statusAria', { batchCode: b.batchCode })}
+                                value={b.status}
+                                onChange={async (e) => {
+                                  await updateMediaBatchApi(b.id, { status: e.target.value as MediaBatchStatus });
+                                  await loadCoreData();
+                                }}
+                              >
+                                {Object.entries(BATCH_STATUS_KEYS).map(([k, key]) => (
+                                  <option key={k} value={k}>
+                                    {t(key)}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              BATCH_STATUS_KEYS[b.status] ? t(BATCH_STATUS_KEYS[b.status]) : b.status
+                            )}
+                            {isLabAdmin && (
+                              <button
+                                type="button"
+                                className="ui-btn-danger"
+                                data-testid={`media-batch-delete-${b.batchCode}`}
+                                onClick={() =>
+                                  setDeleteTarget({
+                                    kind: 'batch',
+                                    id: b.id,
+                                    label: b.batchCode,
+                                    status: b.status,
+                                  })
+                                }
+                              >
+                                {t('adminCrud.actions.delete')}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -872,8 +1035,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
       )}
 
       {subView === 'contamination' && (
-        <div data-testid="contamination-analytics-view" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <div className="filter-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.5rem' }}>
+        <div data-testid="contamination-analytics-view" className="media-contam-view">
+          <div className="filter-bar media-contam-filter-bar">
             <select value={filterRecipeId} onChange={(e) => setFilterRecipeId(e.target.value)}>
               <option value="">{t('mediaRecipes.analytics.allRecipes')}</option>
               {recipes.map((r) => (
@@ -1054,7 +1217,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
         subtitle={t('mediaRecipes.recipeDrawer.subtitle')}
         size="lg"
         footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+          <div className="media-drawer-footer">
             <button type="button" className="secondary-btn" onClick={() => setRecipeDrawerOpen(false)}>
               {t('mediaRecipes.recipeDrawer.cancelBtn')}
             </button>
@@ -1069,8 +1232,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
           </div>
         }
       >
-        <form id="create-media-recipe-form" onSubmit={(e) => void handleCreateCustomRecipe(e)} style={{ display: 'grid', gap: '0.75rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+        <form id="create-media-recipe-form" onSubmit={(e) => void handleCreateCustomRecipe(e)} className="media-drawer-form">
+          <div className="media-drawer-row-2">
             <label>
               {t('mediaRecipes.recipeDrawer.codeLabel')}
               <input
@@ -1105,7 +1268,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
               onChange={(e) => setRecipeForm((f) => ({ ...f, name: e.target.value }))}
             />
           </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+          <div className="media-drawer-row-3">
             <label>
               {t('mediaRecipes.recipeDrawer.targetPhLabel')}
               <input
@@ -1143,7 +1306,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
             />
           </label>
           <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+            <div className="media-drawer-section-head">
               <strong>{t('mediaRecipes.recipeDrawer.ingredientsHeading')}</strong>
               <button
                 type="button"
@@ -1165,9 +1328,9 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                 {t('mediaRecipes.recipeDrawer.addIngredientBtn')}
               </button>
             </div>
-            <div style={{ display: 'grid', gap: '0.4rem' }}>
+            <div className="media-drawer-rows">
               {recipeIngredients.map((ing, idx) => (
-                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 1.2fr 0.8fr 0.7fr auto', gap: '0.35rem', alignItems: 'center' }}>
+                <div key={idx} className="media-ingredient-row">
                   <input
                     type="text"
                     placeholder={t('mediaRecipes.recipeDrawer.ingredientNamePlaceholder')}
@@ -1243,7 +1406,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
         subtitle={t('mediaRecipes.batchDrawer.subtitle')}
         size="lg"
         footer={
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+          <div className="media-drawer-footer">
             <button type="button" className="secondary-btn" onClick={() => setBatchDrawerOpen(false)}>
               {t('mediaRecipes.batchDrawer.cancelBtn')}
             </button>
@@ -1259,8 +1422,8 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
           </div>
         }
       >
-        <form id="create-media-batch-form" onSubmit={(e) => void handleCreateBatch(e)} style={{ display: 'grid', gap: '0.75rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+        <form id="create-media-batch-form" onSubmit={(e) => void handleCreateBatch(e)} className="media-drawer-form">
+          <div className="media-drawer-row-2">
             <label>
               {t('mediaRecipes.batchDrawer.batchCodeLabel')}
               <input
@@ -1289,7 +1452,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+          <div className="media-drawer-row-3">
             <label>
               {t('mediaRecipes.batchDrawer.volumeLabel')}
               <input
@@ -1325,7 +1488,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+          <div className="media-drawer-row-3">
             <label>
               {t('mediaRecipes.batchDrawer.autoclaveTempLabel')}
               <input
@@ -1365,7 +1528,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
                   volume: batchForm.preparedVolumeMl,
                 })}
               </strong>
-              <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.1rem', fontSize: '0.82rem' }}>
+              <ul className="media-scaled-list">
                 {batchPreviewScaled.map((i) => (
                   <li key={i.id}>
                     {i.ingredientName}: <strong className="mono-code">{i.scaledAmount} {i.unitText}</strong>
@@ -1377,7 +1540,7 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
 
           {/* Atomic inventory lot deductions */}
           <div className="ui-subcard">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.4rem' }}>
+            <div className="media-drawer-section-head">
               <strong className="small-text">{t('mediaRecipes.batchDrawer.stockDeductionsHeading')}</strong>
               <button
                 type="button"
@@ -1398,13 +1561,13 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
               </button>
             </div>
             {batchDeductions.length === 0 ? (
-              <p className="small-text muted" style={{ margin: 0 }}>
+              <p className="small-text muted media-empty-text">
                 {t('mediaRecipes.batchDrawer.stockDeductionsHint')}
               </p>
             ) : (
-              <div style={{ display: 'grid', gap: '0.4rem' }}>
+              <div className="media-drawer-rows">
                 {batchDeductions.map((ded, idx) => (
-                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: '2fr 0.8fr 0.7fr auto', gap: '0.35rem', alignItems: 'center' }}>
+                  <div key={idx} className="media-deduction-row">
                     <select
                       value={ded.inventoryLotId}
                       onChange={(e) => {
@@ -1479,6 +1642,119 @@ export const MediaRecipesPanel: React.FC<MediaRecipesPanelProps> = ({
           </label>
         </form>
       </Drawer>
+
+      <Drawer
+        open={editRecipeOpen && Boolean(selectedRecipe)}
+        onClose={() => setEditRecipeOpen(false)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setEditRecipeOpen(false)}
+              disabled={editRecipeSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="media-recipe-edit-save-btn"
+              disabled={editRecipeSaving || !selectedRecipe || !editRecipeForm.name.trim()}
+              onClick={async () => {
+                if (!selectedRecipe) return;
+                setEditRecipeSaving(true);
+                try {
+                  await updateMediaRecipeApi(selectedRecipe.id, {
+                    name: editRecipeForm.name.trim(),
+                    targetPh: editRecipeForm.targetPh.trim() ? Number(editRecipeForm.targetPh) : null,
+                    gellingAgent: editRecipeForm.gellingAgent.trim() || null,
+                    notes: editRecipeForm.notes.trim() || null,
+                  });
+                  setEditRecipeOpen(false);
+                  await loadCoreData();
+                } finally {
+                  setEditRecipeSaving(false);
+                }
+              }}
+            >
+              {editRecipeSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        <div className="phase2-drawer-body">
+          <label className="field-label">
+            <span>{t('adminCrud.fields.name')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editRecipeForm.name}
+              onChange={(e) => setEditRecipeForm((prev) => ({ ...prev, name: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('mediaRecipes.detail.targetPhLabel')}</span>
+            <input
+              type="number"
+              step="0.1"
+              className="ui-input"
+              value={editRecipeForm.targetPh}
+              onChange={(e) => setEditRecipeForm((prev) => ({ ...prev, targetPh: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('mediaRecipes.detail.gellingAgentLabel')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editRecipeForm.gellingAgent}
+              onChange={(e) => setEditRecipeForm((prev) => ({ ...prev, gellingAgent: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.notes')}</span>
+            <textarea
+              className="ui-textarea"
+              rows={3}
+              value={editRecipeForm.notes}
+              onChange={(e) => setEditRecipeForm((prev) => ({ ...prev, notes: e.target.value }))}
+            />
+          </label>
+        </div>
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget?.label ?? ''}
+        testIdPrefix="media"
+        onConfirmDelete={async (force) => {
+          if (!deleteTarget) return;
+          if (deleteTarget.kind === 'recipe') {
+            await deleteMediaRecipeApi(deleteTarget.id, force);
+            setSelectedRecipeId(null);
+          } else {
+            await deleteMediaBatchApi(deleteTarget.id, force);
+          }
+          await loadCoreData();
+        }}
+        onArchiveInstead={
+          deleteTarget?.kind === 'recipe' && deleteTarget.isActive
+            ? async () => {
+                await updateMediaRecipeApi(deleteTarget.id, { isActive: false });
+                await loadCoreData();
+              }
+            : deleteTarget?.kind === 'batch' && deleteTarget.status !== 'discarded'
+              ? async () => {
+                  await updateMediaBatchApi(deleteTarget.id, { status: 'discarded' });
+                  await loadCoreData();
+                }
+              : undefined
+        }
+      />
     </div>
   );
 };

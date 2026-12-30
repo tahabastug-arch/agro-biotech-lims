@@ -3,6 +3,8 @@ import { formatScientificText } from '../utils/formatScientificText.js';
 import { BulkCsvImportDrawer } from './BulkCsvImportDrawer.js';
 import { LabelPrintDrawer } from './LabelPrintDrawer.js';
 import { CONTAMINATION_AGENT_KEYS, MediaRecipesPanel } from './MediaRecipesPanel.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
+import { Drawer } from './ui/Drawer.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
 import { useI18n } from '../i18n/index.js';
 import type { trPlantMaterials } from '../i18n/locales/tr/plantMaterials.js';
@@ -19,6 +21,7 @@ import {
   createSubcultureApi,
   createSyntheticSeedBatchApi,
   createSyntheticSeedTestApi,
+  deletePlantMaterialApi,
   listDatasetsApi,
   listMediaBatchesApi,
   fetchElnEntries,
@@ -36,7 +39,9 @@ import {
   recordMaterialStorageMovementApi,
   recordSeedLotMovementApi,
   saveEntityFieldValuesApi,
+  unarchivePlantMaterialApi,
   updateInVitroCultureApi,
+  updatePlantMaterialApi,
 } from '../api/client.js';
 import type {
   ContaminationAgent,
@@ -203,6 +208,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
   };
 
   const canWrite = WRITE_ROLES.has(userRole) && moduleWritable;
+  const isLabAdmin = userRole === 'lab_admin';
+  const [editMaterialOpen, setEditMaterialOpen] = useState(false);
+  const [editMaterialSaving, setEditMaterialSaving] = useState(false);
+  const [editMaterialForm, setEditMaterialForm] = useState({ name: '', genotype: '', notes: '' });
+  const [deleteMaterialOpen, setDeleteMaterialOpen] = useState(false);
 
   const [sectionView, setSectionView] = useState<'materials' | 'media' | 'contamination'>('materials');
   const [mediaBatchesList, setMediaBatchesList] = useState<MediaBatchItem[]>([]);
@@ -567,14 +577,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
   return (
     <div className="module-section">
-      <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+      <div className="section-header">
         <div>
-          <h2 style={{ margin: 0 }}>{t('plantMaterials.title')}</h2>
-          <p className="muted" style={{ margin: '0.25rem 0 0' }}>
+          <h2 className="section-title">{t('plantMaterials.title')}</h2>
+          <p className="section-subtitle">
             {formatScientificText(t('plantMaterials.subtitle'))}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="section-actions">
           {detail && detail.cultures.length > 0 && (
             <button
               type="button"
@@ -607,7 +617,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
         <div className="alert-banner warning ui-notice-warning">
           <strong>{t('plantMaterials.alerts.storageTitle', { count: alerts.length })}</strong>{' '}
           {alerts.slice(0, 3).map((a) => (
-            <span key={a.storageRecordId} style={{ marginRight: '1rem' }}>
+            <span key={a.storageRecordId} className="pm-alert-item">
               <button
                 type="button"
                 className="link-btn"
@@ -629,7 +639,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       )}
 
       {error && (
-        <div className="error-banner" style={{ marginBottom: '1rem' }}>
+        <div className="error-banner pm-error-banner">
           {error}
         </div>
       )}
@@ -667,6 +677,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
           key="media-recipes"
           labId={labId}
           canWrite={canWrite}
+          isLabAdmin={isLabAdmin}
           initialSubView="recipes"
           onBatchesChanged={setMediaBatchesList}
         />
@@ -677,6 +688,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
           key="media-contamination"
           labId={labId}
           canWrite={canWrite}
+          isLabAdmin={isLabAdmin}
           initialSubView="contamination"
           onBatchesChanged={setMediaBatchesList}
         />
@@ -685,7 +697,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       {/* Main List View */}
       {sectionView === 'materials' && !selectedId && (
         <div className="panel">
-          <div className="filter-bar" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.6rem', marginBottom: '1rem' }}>
+          <div className="filter-bar pm-filter-bar">
             <input
               type="text"
               placeholder={t('plantMaterials.filter.searchPlaceholder')}
@@ -745,21 +757,21 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                 </thead>
                 <tbody>
                   {items.map((m) => (
-                    <tr key={m.id} onClick={() => setSelectedId(m.id)} style={{ cursor: 'pointer' }}>
-                      <td><strong>{m.materialCode}</strong></td>
+                    <tr key={m.id} onClick={() => setSelectedId(m.id)} className="pm-clickable-row">
+                      <td className="mono-code"><strong>{m.materialCode}</strong></td>
                       <td>{m.name}</td>
                       <td>{translateMap(MATERIAL_TYPE_KEYS, m.materialType)}</td>
                       <td>
                         {m.scientificName ? formatScientificText(m.scientificName) : '-'}
                         {m.genotype ? (
-                          <div className="muted" style={{ fontSize: '0.8rem' }}>
+                          <div className="muted pm-cell-meta">
                             {t('plantMaterials.table.genotypePrefix', { genotype: m.genotype })}
                           </div>
                         ) : null}
                       </td>
                       <td>{m.ploidy || '-'}</td>
-                      <td>{m.projectCode || '-'}</td>
-                      <td style={{ fontSize: '0.8rem' }}>
+                      <td className="mono-code">{m.projectCode || '-'}</td>
+                      <td className="pm-cell-meta tabular-nums">
                         {t('plantMaterials.table.statsSummary', {
                           seedLots: m.seedLotCount,
                           explants: m.explantCount,
@@ -777,7 +789,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
           )}
 
           {total > pageSize && (
-            <div className="pagination-bar" style={{ marginTop: '1rem' }}>
+            <div className="pagination-bar pm-pagination-bar">
               <span className="muted-text">{t('plantMaterials.pagination.total', { total })}</span>
               <div className="pagination-controls">
                 <button type="button" className="secondary-btn btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
@@ -801,7 +813,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       {/* Detail View (12 Tabs) */}
       {sectionView === 'materials' && selectedId && (
         <div className="panel">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+          <div className="pm-detail-topbar">
             <button type="button" className="secondary-btn" onClick={() => setSelectedId(null)}>
               {t('plantMaterials.detail.backToList')}
             </button>
@@ -818,15 +830,56 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                 {t('plantMaterials.detail.archiveBtn')}
               </button>
             )}
+            {detail && canWrite && (
+              <button
+                type="button"
+                className="secondary-btn"
+                data-testid="plant-material-edit-btn"
+                onClick={() => {
+                  setEditMaterialForm({
+                    name: detail.name,
+                    genotype: detail.genotype ?? '',
+                    notes: detail.description ?? '',
+                  });
+                  setEditMaterialOpen(true);
+                }}
+              >
+                {t('adminCrud.actions.edit')}
+              </button>
+            )}
+            {detail && isLabAdmin && detail.status === 'archived' && (
+              <button
+                type="button"
+                className="secondary-btn"
+                data-testid="plant-material-unarchive-btn"
+                onClick={async () => {
+                  await unarchivePlantMaterialApi(detail.id);
+                  await loadDetail(detail.id);
+                  await loadList();
+                }}
+              >
+                {t('adminCrud.actions.unarchive')}
+              </button>
+            )}
+            {detail && isLabAdmin && (
+              <button
+                type="button"
+                className="ui-btn-danger"
+                data-testid="plant-material-delete-btn"
+                onClick={() => setDeleteMaterialOpen(true)}
+              >
+                {t('adminCrud.actions.delete')}
+              </button>
+            )}
           </div>
 
           {detailLoading || !detail ? (
             <p className="muted">{t('plantMaterials.detail.loading')}</p>
           ) : (
             <>
-              <div style={{ marginBottom: '1rem' }}>
-                <h3 style={{ margin: 0 }}>{detail.materialCode} — {detail.name}</h3>
-                <div className="muted" style={{ marginTop: '0.25rem' }}>
+              <div className="pm-detail-header">
+                <h3 className="pm-detail-title"><span className="mono-code">{detail.materialCode}</span> — {detail.name}</h3>
+                <div className="muted pm-detail-meta">
                   {translateMap(MATERIAL_TYPE_KEYS, detail.materialType)} •{' '}
                   {detail.scientificName
                     ? formatScientificText(detail.scientificName)
@@ -837,7 +890,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                 </div>
               </div>
 
-              <div className="tab-row" style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginBottom: '1rem' }}>
+              <div className="tab-row">
                 {(
                   [
                     ['overview', t('plantMaterials.tab.overview')],
@@ -867,8 +920,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 1: Overview & Samples */}
               {activeTab === 'overview' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
-                  <div className="info-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
+                <div className="pm-stack">
+                  <div className="info-grid pm-info-grid">
                     <div><strong>{t('plantMaterials.overview.taxonomyLabel')}</strong> {formatScientificText([detail.genus, detail.species, detail.subspecies].filter(Boolean).join(' ')) || '-'}</div>
                     <div><strong>{t('plantMaterials.overview.cultivarLabel')}</strong> {detail.cultivarOrLine || '-'}</div>
                     <div><strong>{t('plantMaterials.overview.geneticSourceLabel')}</strong> {detail.geneticSource || '-'}</div>
@@ -900,7 +953,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                       </ul>
                     )}
                     {canWrite && (
-                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.5rem' }}>
+                      <div className="pm-inline-row pm-inline-row-top">
                         <select value={linkSampleId} onChange={(e) => setLinkSampleId(e.target.value)}>
                           <option value="">{t('plantMaterials.overview.selectSamplePlaceholder')}</option>
                           {samplesList.map((s) => (
@@ -934,9 +987,9 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 2: Pedigree */}
               {activeTab === 'pedigree' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <h4 style={{ margin: 0 }}>{t('plantMaterials.pedigree.visualHeading')}</h4>
+                <div className="pm-stack">
+                  <div className="pm-between-row">
+                    <h4 className="pm-heading-reset">{t('plantMaterials.pedigree.visualHeading')}</h4>
                     <label>
                       {t('plantMaterials.pedigree.depthLabel')}{' '}
                       <select value={pedigreeDepth} onChange={(e) => setPedigreeDepth(Number(e.target.value))}>
@@ -981,7 +1034,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div className="ui-subcard">
                       <h5>{t('plantMaterials.pedigree.addHeading', { code: detail.materialCode })}</h5>
-                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div className="pm-inline-row">
                         <select value={relSourceId} onChange={(e) => setRelSourceId(e.target.value)}>
                           <option value="">{t('plantMaterials.pedigree.selectSource')}</option>
                           {items.filter((i) => i.id !== detail.id).map((i) => (
@@ -1037,34 +1090,34 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 3: Seed Lots */}
               {activeTab === 'seed_lots' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
                           <th>{t('plantMaterials.seedLots.colLotCode')}</th>
-                          <th>{t('plantMaterials.seedLots.colQuantity')}</th>
-                          <th>{t('plantMaterials.seedLots.colProductionYear')}</th>
+                          <th className="col-numeric">{t('plantMaterials.seedLots.colQuantity')}</th>
+                          <th className="col-numeric">{t('plantMaterials.seedLots.colProductionYear')}</th>
                           <th>{t('plantMaterials.seedLots.colLocationTemp')}</th>
-                          <th>{t('plantMaterials.seedLots.colGermination')}</th>
+                          <th className="col-numeric">{t('plantMaterials.seedLots.colGermination')}</th>
                           <th>{t('plantMaterials.seedLots.colViability')}</th>
-                          <th>{t('plantMaterials.seedLots.colAction')}</th>
+                          <th className="col-actions">{t('plantMaterials.seedLots.colAction')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.seedLots.map((sl) => (
                           <tr key={sl.id}>
-                            <td><strong>{sl.lotCode}</strong></td>
-                            <td>{sl.quantity} {sl.unit}</td>
-                            <td>{sl.productionYear ?? '-'}</td>
+                            <td className="mono-code"><strong>{sl.lotCode}</strong></td>
+                            <td className="col-numeric">{sl.quantity} {sl.unit}</td>
+                            <td className="col-numeric">{sl.productionYear ?? '-'}</td>
                             <td>{sl.storageLocationText || '-'} {sl.storageTemperature ? `(${sl.storageTemperature})` : ''}</td>
-                            <td>
+                            <td className="col-numeric">
                               {sl.germinationRate !== null
                                 ? t('plantMaterials.common.percentValue', { value: sl.germinationRate })
                                 : '-'}
                             </td>
                             <td>{sl.viabilityStatus}</td>
-                            <td>
+                            <td className="col-actions">
                               <button
                                 type="button"
                                 className="secondary-btn"
@@ -1084,7 +1137,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {selectedLotMovements && (
                     <div className="ui-subtle-panel">
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div className="pm-between-row">
                         <strong>{t('plantMaterials.seedLots.movementHistoryTitle', { lotCode: selectedLotMovements.lotCode })}</strong>
                         <button type="button" className="secondary-btn" onClick={() => setSelectedLotMovements(null)}>{t('plantMaterials.common.closeBtn')}</button>
                       </div>
@@ -1103,17 +1156,17 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   )}
 
                   {canWrite && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                    <div className="pm-two-col-grid">
                       <div className="ui-subcard">
                         <h5>{t('plantMaterials.seedLots.newHeading')}</h5>
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
+                        <div className="pm-form-stack">
                           <input type="text" placeholder={t('plantMaterials.seedLots.lotCodePlaceholder')} value={lotCode} onChange={(e) => setLotCode(e.target.value)} />
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <input type="number" placeholder={t('plantMaterials.common.quantityPlaceholder')} value={lotQty} onChange={(e) => setLotQty(e.target.value)} />
                             <input type="text" placeholder={t('plantMaterials.common.unitPlaceholder')} value={lotUnit} onChange={(e) => setLotUnit(e.target.value)} />
                             <input type="number" placeholder={t('plantMaterials.seedLots.productionYearPlaceholder')} value={lotYear} onChange={(e) => setLotYear(e.target.value)} />
                           </div>
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <input type="text" placeholder={t('plantMaterials.seedLots.storageLocationPlaceholder')} value={lotLocText} onChange={(e) => setLotLocText(e.target.value)} />
                             <input type="text" placeholder={t('plantMaterials.seedLots.temperaturePlaceholder')} value={lotTemp} onChange={(e) => setLotTemp(e.target.value)} />
                             <input type="number" placeholder={t('plantMaterials.seedLots.humidityPlaceholder')} value={lotHumidity} onChange={(e) => setLotHumidity(e.target.value)} />
@@ -1145,14 +1198,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                       <div className="ui-subcard">
                         <h5>{t('plantMaterials.seedLots.movementHeading')}</h5>
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
+                        <div className="pm-form-stack">
                           <select value={movLotId} onChange={(e) => setMovLotId(e.target.value)}>
                             <option value="">{t('plantMaterials.seedLots.selectLot')}</option>
                             {detail.seedLots.map((sl) => (
                               <option key={sl.id} value={sl.id}>{sl.lotCode} ({sl.quantity} {sl.unit})</option>
                             ))}
                           </select>
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <select value={movType} onChange={(e) => setMovType(e.target.value)}>
                               <option value="usage">{t('plantMaterials.seedLots.movType.usage')}</option>
                               <option value="sowing">{t('plantMaterials.seedLots.movType.sowing')}</option>
@@ -1196,7 +1249,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 4: Explants */}
               {activeTab === 'explants' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
@@ -1205,7 +1258,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                           <th>{t('plantMaterials.explants.colType')}</th>
                           <th>{t('plantMaterials.explants.colSeedLot')}</th>
                           <th>{t('plantMaterials.explants.colSample')}</th>
-                          <th>{t('plantMaterials.explants.colCollectionDate')}</th>
+                          <th className="col-numeric">{t('plantMaterials.explants.colCollectionDate')}</th>
                           <th>{t('plantMaterials.explants.colSterilization')}</th>
                           <th>{t('plantMaterials.explants.colExperimentEln')}</th>
                         </tr>
@@ -1213,13 +1266,13 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                       <tbody>
                         {detail.explants.map((ex) => (
                           <tr key={ex.id}>
-                            <td><strong>{ex.explantCode}</strong></td>
+                            <td className="mono-code"><strong>{ex.explantCode}</strong></td>
                             <td>{translateMap(EXPLANT_TYPE_KEYS, ex.explantType)}</td>
-                            <td>{ex.seedLotCode || '-'}</td>
-                            <td>{ex.sampleCode || '-'}</td>
-                            <td>{ex.collectionDate}</td>
+                            <td className="mono-code">{ex.seedLotCode || '-'}</td>
+                            <td className="mono-code">{ex.sampleCode || '-'}</td>
+                            <td className="col-numeric">{ex.collectionDate}</td>
                             <td>{ex.sterilizationMethod || '-'}</td>
-                            <td>{ex.experimentCode || '-'} / {ex.elnEntryCode || '-'}</td>
+                            <td className="mono-code">{ex.experimentCode || '-'} / {ex.elnEntryCode || '-'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1229,7 +1282,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div className="ui-subcard">
                       <h5>{t('plantMaterials.explants.newHeading')}</h5>
-                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div className="pm-inline-row">
                         <input type="text" placeholder={t('plantMaterials.explants.codePlaceholder')} value={explantCode} onChange={(e) => setExplantCode(e.target.value)} />
                         <select value={explantType} onChange={(e) => setExplantType(e.target.value)}>
                           {Object.entries(EXPLANT_TYPE_KEYS).map(([k, key]) => (
@@ -1289,7 +1342,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 5: In Vitro Cultures */}
               {activeTab === 'cultures' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
@@ -1298,19 +1351,19 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                           <th>{t('plantMaterials.cultures.colType')}</th>
                           <th>{t('plantMaterials.cultures.colParent')}</th>
                           <th>{t('plantMaterials.cultures.colMediaLot')}</th>
-                          <th>{t('plantMaterials.cultures.colSubculture')}</th>
+                          <th className="col-numeric">{t('plantMaterials.cultures.colSubculture')}</th>
                           <th>{t('plantMaterials.cultures.colTempPhotoperiod')}</th>
                           <th>{t('plantMaterials.cultures.colStatus')}</th>
                           <th>{t('plantMaterials.cultures.colContaminationAgent')}</th>
-                          <th>{t('plantMaterials.cultures.colAction')}</th>
+                          <th className="col-actions">{t('plantMaterials.cultures.colAction')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.cultures.map((c) => (
                           <tr key={c.id}>
-                            <td><strong>{c.cultureCode}</strong></td>
+                            <td className="mono-code"><strong>{c.cultureCode}</strong></td>
                             <td>{translateMap(CULTURE_TYPE_KEYS, c.cultureType)}</td>
-                            <td>{c.parentCultureCode || '-'}</td>
+                            <td className="mono-code">{c.parentCultureCode || '-'}</td>
                             <td>
                               {c.mediaName} {c.plantGrowthRegulators ? `(${c.plantGrowthRegulators})` : ''}
                               {c.mediaBatchCode && (
@@ -1319,8 +1372,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                 </div>
                               )}
                             </td>
-                            <td>{c.subcultureCount}</td>
-                            <td>{c.temperatureC ?? '-'} °C / {c.photoperiod || '-'}</td>
+                            <td className="col-numeric">{c.subcultureCount}</td>
+                            <td className="tabular-nums">{c.temperatureC ?? '-'} °C / {c.photoperiod || '-'}</td>
                             <td>
                               {canWrite ? (
                                 <select
@@ -1395,10 +1448,10 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   )}
 
                   {canWrite && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                    <div className="pm-two-col-grid">
                       <div className="ui-subcard">
                         <h5>{t('plantMaterials.cultures.newHeading')}</h5>
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
+                        <div className="pm-form-stack">
                           <input type="text" placeholder={t('plantMaterials.cultures.codePlaceholder')} value={cultCode} onChange={(e) => setCultCode(e.target.value)} />
                           <select value={cultExplantId} onChange={(e) => setCultExplantId(e.target.value)}>
                             <option value="">{t('plantMaterials.cultures.explantOptional')}</option>
@@ -1442,11 +1495,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             ))}
                           </select>
                           <input type="text" placeholder={t('plantMaterials.cultures.pgrPlaceholder')} value={cultPgr} onChange={(e) => setCultPgr(e.target.value)} />
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <input type="number" placeholder={t('plantMaterials.cultures.tempPlaceholder')} value={cultTemp} onChange={(e) => setCultTemp(e.target.value)} />
                             <input type="text" placeholder={t('plantMaterials.cultures.photoperiodPlaceholder')} value={cultPhoto} onChange={(e) => setCultPhoto(e.target.value)} />
                           </div>
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <select value={cultExpId} onChange={(e) => setCultExpId(e.target.value)}>
                               <option value="">{t('plantMaterials.common.experimentOptional')}</option>
                               {experimentsList.map((ex) => (
@@ -1491,7 +1544,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                       <div className="ui-subcard">
                         <h5>{t('plantMaterials.cultures.subcultureHeading')}</h5>
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
+                        <div className="pm-form-stack">
                           <select value={subParentId} onChange={(e) => setSubParentId(e.target.value)}>
                             <option value="">{t('plantMaterials.cultures.selectParentCulture')}</option>
                             {detail.cultures.map((c) => (
@@ -1538,7 +1591,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 6: Regenerations */}
               {activeTab === 'regenerations' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
@@ -1546,8 +1599,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                           <th>{t('plantMaterials.regenerations.colCode')}</th>
                           <th>{t('plantMaterials.regenerations.colSourceCulture')}</th>
                           <th>{t('plantMaterials.regenerations.colIndependentMaterial')}</th>
-                          <th>{t('plantMaterials.regenerations.colDate')}</th>
-                          <th>{t('plantMaterials.regenerations.colShoots')}</th>
+                          <th className="col-numeric">{t('plantMaterials.regenerations.colDate')}</th>
+                          <th className="col-numeric">{t('plantMaterials.regenerations.colShoots')}</th>
                           <th>{t('plantMaterials.regenerations.colRooting')}</th>
                           <th>{t('plantMaterials.regenerations.colAcclimatization')}</th>
                           <th>{t('plantMaterials.regenerations.colPloidy')}</th>
@@ -1556,8 +1609,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                       <tbody>
                         {detail.regenerations.map((r) => (
                           <tr key={r.id}>
-                            <td><strong>{r.regenerantCode}</strong></td>
-                            <td>{r.sourceCultureCode}</td>
+                            <td className="mono-code"><strong>{r.regenerantCode}</strong></td>
+                            <td className="mono-code">{r.sourceCultureCode}</td>
                             <td>
                               {r.regenerantMaterialId ? (
                                 <button type="button" className="link-btn" onClick={() => setSelectedId(r.regenerantMaterialId!)}>
@@ -1565,8 +1618,8 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                 </button>
                               ) : '-'}
                             </td>
-                            <td>{r.regenerationDate}</td>
-                            <td>{r.shootCount ?? '-'}</td>
+                            <td className="col-numeric">{r.regenerationDate}</td>
+                            <td className="col-numeric">{r.shootCount ?? '-'}</td>
                             <td>{r.rootingStatus || '-'}</td>
                             <td>{r.acclimatizationStatus || '-'}</td>
                             <td>{r.ploidy || '-'}</td>
@@ -1579,7 +1632,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div className="ui-subcard">
                       <h5>{t('plantMaterials.regenerations.newHeading')}</h5>
-                      <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div className="pm-inline-row">
                         <input type="text" placeholder={t('plantMaterials.regenerations.codePlaceholder')} value={regCode} onChange={(e) => setRegCode(e.target.value)} />
                         <select value={regCultureId} onChange={(e) => setRegCultureId(e.target.value)}>
                           <option value="">{t('plantMaterials.regenerations.selectSourceCulture')}</option>
@@ -1621,7 +1674,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 7: Synthetic Seeds */}
               {activeTab === 'synthetic_seeds' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
@@ -1630,21 +1683,21 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                           <th>{t('plantMaterials.syntheticSeeds.colMatrix')}</th>
                           <th>{t('plantMaterials.syntheticSeeds.colAlginateCacl2')}</th>
                           <th>{t('plantMaterials.syntheticSeeds.colStorage')}</th>
-                          <th>{t('plantMaterials.syntheticSeeds.colQuantity')}</th>
+                          <th className="col-numeric">{t('plantMaterials.syntheticSeeds.colQuantity')}</th>
                           <th>{t('plantMaterials.syntheticSeeds.colViabilityConversion')}</th>
-                          <th>{t('plantMaterials.syntheticSeeds.colTests')}</th>
+                          <th className="col-actions">{t('plantMaterials.syntheticSeeds.colTests')}</th>
                         </tr>
                       </thead>
                       <tbody>
                         {detail.syntheticSeedBatches.map((b) => (
                           <tr key={b.id}>
-                            <td><strong>{b.batchCode}</strong></td>
+                            <td className="mono-code"><strong>{b.batchCode}</strong></td>
                             <td>{b.capsuleMatrix}</td>
                             <td>{b.sodiumAlginateConcentration || '-'} / {b.calciumChlorideConcentration || '-'}</td>
                             <td>{b.storageTemperature || '-'} ({b.storageDuration || '-'})</td>
-                            <td>{b.batchQuantity}</td>
+                            <td className="col-numeric">{b.batchQuantity}</td>
                             <td>{b.viabilityStatus || '-'} / {b.conversionStatus || '-'}</td>
-                            <td>
+                            <td className="col-actions">
                               <button
                                 type="button"
                                 className="secondary-btn"
@@ -1664,7 +1717,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                   {selectedSynBatchTests && (
                     <div className="ui-subtle-panel">
-                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <div className="pm-between-row">
                         <strong>
                           {t('plantMaterials.syntheticSeeds.testHistoryTitle', {
                             batchCode: selectedSynBatchTests.batchCode,
@@ -1691,18 +1744,18 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   )}
 
                   {canWrite && (
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                    <div className="pm-two-col-grid">
                       <div className="ui-subcard">
                         <h5>{t('plantMaterials.syntheticSeeds.newHeading')}</h5>
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
+                        <div className="pm-form-stack">
                           <input type="text" placeholder={t('plantMaterials.syntheticSeeds.batchCodePlaceholder')} value={synCode} onChange={(e) => setSynCode(e.target.value)} />
                           <input type="text" placeholder={t('plantMaterials.syntheticSeeds.matrixPlaceholder')} value={synMatrix} onChange={(e) => setSynMatrix(e.target.value)} />
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <input type="text" placeholder={t('plantMaterials.syntheticSeeds.alginatePlaceholder')} value={synAlg} onChange={(e) => setSynAlg(e.target.value)} />
                             <input type="text" placeholder={t('plantMaterials.syntheticSeeds.cacl2Placeholder')} value={synCacl} onChange={(e) => setSynCacl(e.target.value)} />
                             <input type="text" placeholder={t('plantMaterials.syntheticSeeds.hardeningPlaceholder')} value={synHard} onChange={(e) => setSynHard(e.target.value)} />
                           </div>
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <input type="text" placeholder={t('plantMaterials.syntheticSeeds.storageTempPlaceholder')} value={synTemp} onChange={(e) => setSynTemp(e.target.value)} />
                             <input type="number" placeholder={t('plantMaterials.syntheticSeeds.batchQtyPlaceholder')} value={synQty} onChange={(e) => setSynQty(e.target.value)} />
                           </div>
@@ -1731,14 +1784,14 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
                       <div className="ui-subcard">
                         <h5>{t('plantMaterials.syntheticSeeds.addTestHeading')}</h5>
-                        <div style={{ display: 'grid', gap: '0.4rem' }}>
+                        <div className="pm-form-stack">
                           <select value={synTestBatchId} onChange={(e) => setSynTestBatchId(e.target.value)}>
                             <option value="">{t('plantMaterials.seedLots.selectLot')}</option>
                             {detail.syntheticSeedBatches.map((b) => (
                               <option key={b.id} value={b.id}>{b.batchCode}</option>
                             ))}
                           </select>
-                          <div style={{ display: 'flex', gap: '0.4rem' }}>
+                          <div className="pm-inline-row">
                             <input type="number" placeholder={t('plantMaterials.syntheticSeeds.viabilityPlaceholder')} value={synTestViability} onChange={(e) => setSynTestViability(e.target.value)} />
                             <input type="number" placeholder={t('plantMaterials.syntheticSeeds.conversionPlaceholder')} value={synTestConversion} onChange={(e) => setSynTestConversion(e.target.value)} />
                           </div>
@@ -1765,18 +1818,18 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 8: Storage & Conservation */}
               {activeTab === 'storage' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
                           <th>{t('plantMaterials.storage.colType')}</th>
                           <th>{t('plantMaterials.storage.colLocationCryo')}</th>
-                          <th>{t('plantMaterials.storage.colTemp')}</th>
-                          <th>{t('plantMaterials.storage.colQuantity')}</th>
-                          <th>{t('plantMaterials.storage.colCheckDate')}</th>
+                          <th className="col-numeric">{t('plantMaterials.storage.colTemp')}</th>
+                          <th className="col-numeric">{t('plantMaterials.storage.colQuantity')}</th>
+                          <th className="col-numeric">{t('plantMaterials.storage.colCheckDate')}</th>
                           <th>{t('plantMaterials.storage.colStatus')}</th>
-                          <th>{t('plantMaterials.storage.colAction')}</th>
+                          <th className="col-actions">{t('plantMaterials.storage.colAction')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1786,7 +1839,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                             <td>
                               {sr.storageLocationText || '-'}
                               {sr.cryoTank ? (
-                                <div className="muted" style={{ fontSize: '0.8rem' }}>
+                                <div className="muted pm-cell-meta">
                                   {t('plantMaterials.storage.cryoHierarchy', {
                                     tank: sr.cryoTank,
                                     rack: sr.cryoRack || '-',
@@ -1796,11 +1849,11 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                                 </div>
                               ) : null}
                             </td>
-                            <td>{sr.temperatureC !== null ? `${sr.temperatureC} °C` : '-'}</td>
-                            <td>{sr.quantity} {sr.unit || ''}</td>
-                            <td>{sr.nextCheckDate || '-'}</td>
+                            <td className="col-numeric">{sr.temperatureC !== null ? `${sr.temperatureC} °C` : '-'}</td>
+                            <td className="col-numeric">{sr.quantity} {sr.unit || ''}</td>
+                            <td className="col-numeric">{sr.nextCheckDate || '-'}</td>
                             <td>{sr.status}</td>
-                            <td>
+                            <td className="col-actions">
                               {canWrite && (
                                 <button
                                   type="button"
@@ -1826,7 +1879,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div className="ui-subcard">
                       <h5>{t('plantMaterials.storage.newHeading')}</h5>
-                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <div className="pm-inline-row">
                         <select value={stType} onChange={(e) => setStType(e.target.value)}>
                           {Object.entries(STORAGE_TYPE_KEYS).map(([k, key]) => (
                             <option key={k} value={k}>{t(key)}</option>
@@ -1870,13 +1923,13 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 9: Ploidy & Genetic Verification */}
               {activeTab === 'ploidy' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <div className="table-wrap">
                     <table>
                       <thead>
                         <tr>
                           <th>{t('plantMaterials.ploidy.colTestType')}</th>
-                          <th>{t('plantMaterials.ploidy.colDate')}</th>
+                          <th className="col-numeric">{t('plantMaterials.ploidy.colDate')}</th>
                           <th>{t('plantMaterials.ploidy.colMethod')}</th>
                           <th>{t('plantMaterials.ploidy.colResult')}</th>
                           <th>{t('plantMaterials.ploidy.colPloidy')}</th>
@@ -1888,12 +1941,12 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                         {detail.ploidyVerifications.map((pv) => (
                           <tr key={pv.id}>
                             <td>{translateMap(PLOIDY_TEST_KEYS, pv.testType)}</td>
-                            <td>{pv.testDate}</td>
+                            <td className="col-numeric">{pv.testDate}</td>
                             <td>{pv.methodUsed || '-'}</td>
                             <td>{pv.resultSummary}</td>
                             <td><strong>{pv.ploidyResult || '-'}</strong></td>
                             <td>{pv.verificationStatus}</td>
-                            <td>{pv.datasetCode || '-'}</td>
+                            <td className="mono-code">{pv.datasetCode || '-'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -1903,7 +1956,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   {canWrite && (
                     <div className="ui-subcard">
                       <h5>{t('plantMaterials.ploidy.newHeading')}</h5>
-                      <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                      <div className="pm-inline-row">
                         <select value={plType} onChange={(e) => setPlType(e.target.value)}>
                           {Object.entries(PLOIDY_TEST_KEYS).map(([k, key]) => (
                             <option key={k} value={k}>{t(key)}</option>
@@ -1944,7 +1997,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 10: Experiments */}
               {activeTab === 'experiments' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <ul>
                     {detail.experimentLinks.map((el) => (
                       <li key={el.id}>
@@ -1958,7 +2011,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     ))}
                   </ul>
                   {canWrite && (
-                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div className="pm-inline-row">
                       <select value={linkExpId} onChange={(e) => setLinkExpId(e.target.value)}>
                         <option value="">{t('plantMaterials.experiments.selectExperiment')}</option>
                         {experimentsList.map((ex) => (
@@ -2041,7 +2094,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
 
               {/* Tab 12: Datasets */}
               {activeTab === 'datasets' && (
-                <div style={{ display: 'grid', gap: '1rem' }}>
+                <div className="pm-stack">
                   <ul>
                     {detail.datasetLinks.map((dl) => (
                       <li key={dl.id}>
@@ -2054,7 +2107,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                     ))}
                   </ul>
                   {canWrite && (
-                    <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <div className="pm-inline-row">
                       <select value={linkDsId} onChange={(e) => setLinkDsId(e.target.value)}>
                         <option value="">{t('plantMaterials.datasets.selectDataset')}</option>
                         {datasetsList.map((d) => (
@@ -2090,15 +2143,15 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
       {/* Create Material Modal */}
       {showCreateModal && (
         <div className="modal-backdrop">
-          <div className="modal-card" style={{ maxWidth: '640px', width: '95%' }}>
+          <div className="modal-card pm-modal-card">
             <h3>{t('plantMaterials.createModal.title')}</h3>
             {error && <div className="error-banner" role="alert">{error}</div>}
-            <form onSubmit={handleCreateMaterial} style={{ display: 'grid', gap: '0.75rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr)', gap: '0.6rem' }}>
+            <form onSubmit={handleCreateMaterial} className="pm-modal-form">
+              <div className="pm-modal-row-1-2">
                 <input type="text" required placeholder={t('plantMaterials.createModal.codePlaceholder')} value={newCode} onChange={(e) => setNewCode(e.target.value)} />
                 <input type="text" required placeholder={t('plantMaterials.createModal.namePlaceholder')} value={newName} onChange={(e) => setNewName(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
+              <div className="pm-modal-row-2">
                 <select value={newType} onChange={(e) => setNewType(e.target.value)}>
                   {Object.entries(MATERIAL_TYPE_KEYS).map(([k, key]) => (
                     <option key={k} value={k}>{t(key)}</option>
@@ -2111,20 +2164,20 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   <input type="text" placeholder={t('plantMaterials.createModal.scientificNamePlaceholder')} value={newScientificName} onChange={(e) => setNewScientificName(e.target.value)} />
                 )}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.6rem' }}>
+              <div className="pm-modal-row-3">
                 <input type="text" placeholder={t('plantMaterials.createModal.genusPlaceholder')} value={newGenus} onChange={(e) => setNewGenus(e.target.value)} />
                 <input type="text" placeholder={t('plantMaterials.createModal.speciesPlaceholder')} value={newSpecies} onChange={(e) => setNewSpecies(e.target.value)} />
                 <input type="text" placeholder={t('plantMaterials.createModal.cultivarPlaceholder')} value={newCultivar} onChange={(e) => setNewCultivar(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
+              <div className="pm-modal-row-2">
                 <input type="text" placeholder={t('plantMaterials.createModal.genotypePlaceholder')} value={newGenotype} onChange={(e) => setNewGenotype(e.target.value)} />
                 <input type="text" placeholder={t('plantMaterials.ploidy.ploidyPlaceholder')} value={newPloidy} onChange={(e) => setNewPloidy(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
+              <div className="pm-modal-row-2">
                 <input type="text" placeholder={t('plantMaterials.createModal.geneticSourcePlaceholder')} value={newSource} onChange={(e) => setNewSource(e.target.value)} />
                 <input type="text" placeholder={t('plantMaterials.createModal.providerPlaceholder')} value={newProvider} onChange={(e) => setNewProvider(e.target.value)} />
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.6rem' }}>
+              <div className="pm-modal-row-2">
                 <select value={newProjectId} onChange={(e) => setNewProjectId(e.target.value)}>
                   <option value="">{t('plantMaterials.createModal.projectOptional')}</option>
                   {projects.map((p) => (
@@ -2149,7 +2202,7 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
                   setCreateFieldError(err);
                 }}
               />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <div className="pm-modal-actions">
                 <button type="button" className="secondary-btn" onClick={handleCloseCreateModal}>{t('plantMaterials.common.cancelBtn')}</button>
                 <button type="submit" className="primary-btn">
                   {pendingCreatedMaterial ? t('plantMaterials.createModal.retryFieldsBtn') : t('plantMaterials.createModal.createBtn')}
@@ -2169,6 +2222,101 @@ export const PlantMaterialsSection: React.FC<PlantMaterialsSectionProps> = ({
           code: c.cultureCode,
           label: `${detail?.name ?? ''} — ${c.mediaName}`,
         }))}
+      />
+
+      <Drawer
+        open={editMaterialOpen && Boolean(detail)}
+        onClose={() => setEditMaterialOpen(false)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setEditMaterialOpen(false)}
+              disabled={editMaterialSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="plant-material-edit-save-btn"
+              disabled={editMaterialSaving || !detail || !editMaterialForm.name.trim()}
+              onClick={async () => {
+                if (!detail) return;
+                setEditMaterialSaving(true);
+                try {
+                  await updatePlantMaterialApi(detail.id, {
+                    name: editMaterialForm.name.trim(),
+                    genotype: editMaterialForm.genotype.trim() || null,
+                    description: editMaterialForm.notes.trim() || null,
+                  });
+                  setEditMaterialOpen(false);
+                  await loadDetail(detail.id);
+                  await loadList();
+                } finally {
+                  setEditMaterialSaving(false);
+                }
+              }}
+            >
+              {editMaterialSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        <div className="phase2-drawer-body">
+          <label className="field-label">
+            <span>{t('adminCrud.fields.name')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editMaterialForm.name}
+              onChange={(e) => setEditMaterialForm((prev) => ({ ...prev, name: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.genotype')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editMaterialForm.genotype}
+              onChange={(e) => setEditMaterialForm((prev) => ({ ...prev, genotype: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.notes')}</span>
+            <textarea
+              className="ui-textarea"
+              rows={3}
+              value={editMaterialForm.notes}
+              onChange={(e) => setEditMaterialForm((prev) => ({ ...prev, notes: e.target.value }))}
+            />
+          </label>
+        </div>
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={deleteMaterialOpen && Boolean(detail)}
+        onClose={() => setDeleteMaterialOpen(false)}
+        itemLabel={detail ? `${detail.materialCode} — ${detail.name}` : ''}
+        testIdPrefix="plant-material"
+        onConfirmDelete={async (force) => {
+          if (!detail) return;
+          await deletePlantMaterialApi(detail.id, force);
+          setSelectedId(null);
+          await loadList();
+        }}
+        onArchiveInstead={
+          detail && detail.status !== 'archived'
+            ? async () => {
+                await archivePlantMaterialApi(detail.id);
+                await loadDetail(detail.id);
+                await loadList();
+              }
+            : undefined
+        }
       />
 
       <BulkCsvImportDrawer

@@ -4,7 +4,10 @@ import {
   createMolecularConstructLinkApi,
   createMolecularPlasmidApi,
   createMolecularPrimerApi,
+  deleteMolecularConstructApi,
   deleteMolecularConstructLinkApi,
+  deleteMolecularPlasmidApi,
+  deleteMolecularPrimerApi,
   downloadPlasmidFastaApi,
   fetchExperiments,
   fetchPlantMaterialsApi,
@@ -16,6 +19,8 @@ import {
   parseMolecularPlasmidSequenceApi,
   triggerBrowserDownload,
   updateMolecularConstructApi,
+  updateMolecularPlasmidApi,
+  updateMolecularPrimerApi,
 } from '../api/client.js';
 import type {
   ConstructType,
@@ -38,7 +43,9 @@ import type {
 } from '../types/api.js';
 import { useI18n } from '../i18n/index.js';
 import type { trMolecular } from '../i18n/locales/tr/molecular.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiDropzone } from './ui/UiDropzone.js';
 
 export interface MolecularBiologySectionProps {
   labId: string;
@@ -181,6 +188,18 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
 }) => {
   const { t, formatNumber } = useI18n();
   const canWrite = moduleWritable && userRole !== 'viewer';
+  const isLabAdmin = userRole === 'lab_admin';
+  const [molEditTarget, setMolEditTarget] = useState<
+    | { kind: 'primer'; id: string; code: string; name: string; targetGene: string; notes: string }
+    | { kind: 'plasmid'; id: string; code: string; name: string; backbone: string; notes: string }
+    | { kind: 'construct'; id: string; code: string; name: string; targetLocus: string; notes: string }
+    | null
+  >(null);
+  const [molEditSaving, setMolEditSaving] = useState(false);
+  const [molDeleteTarget, setMolDeleteTarget] = useState<
+    | { kind: 'primer' | 'plasmid' | 'construct'; id: string; label: string }
+    | null
+  >(null);
   const [activeTab, setActiveTab] = useState<'primers' | 'plasmids' | 'constructs'>('primers');
 
   const [primers, setPrimers] = useState<MolecularPrimerItem[]>([]);
@@ -238,7 +257,7 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
   const [rawSequenceInput, setRawSequenceInput] = useState('');
   const [parsedPreview, setParsedPreview] = useState<ParsedSequencePreview | null>(null);
   const [parsingSequence, setParsingSequence] = useState(false);
-  const [dragActive, setDragActive] = useState(false);
+  const [selectedSequenceFileName, setSelectedSequenceFileName] = useState<string | null>(null);
   const [savingPlasmid, setSavingPlasmid] = useState(false);
 
   // Construct Drawer + Entity Links
@@ -473,6 +492,7 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
   };
 
   const handleSequenceFileDrop = async (file: File) => {
+    setSelectedSequenceFileName(file.name);
     const content = await file.text();
     setRawSequenceInput(content);
     await handleParseSequenceText(content, file.name);
@@ -794,18 +814,19 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                   <th>{t('molecular.primers.colGc')}</th>
                   <th>{t('molecular.primers.colTm')}</th>
                   <th>{t('molecular.primers.colConcentration')}</th>
+                  {isLabAdmin && <th className="col-actions">{t('molecular.plasmids.colAction')}</th>}
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
                   <tr>
-                    <td colSpan={8} className="empty-state">
+                    <td colSpan={isLabAdmin ? 9 : 8} className="empty-state">
                       {t('molecular.primers.loading')}
                     </td>
                   </tr>
                 ) : filteredPrimers.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="empty-state">
+                    <td colSpan={isLabAdmin ? 9 : 8} className="empty-state">
                       {t('molecular.primers.empty')}
                     </td>
                   </tr>
@@ -826,7 +847,7 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                           {t(ORIENTATION_LABEL_KEYS[p.orientation])}
                         </span>
                       </td>
-                      <td className="mono-code small-text" style={{ wordBreak: 'break-all' }}>
+                      <td className="mono-code small-text mol-seq-cell">
                         {p.modification5 ? `[${p.modification5}]-` : ''}
                         {p.sequence5To3}
                         {p.modification3 ? `-[${p.modification3}]` : ''}
@@ -839,6 +860,43 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                       <td className="mono-code small-text">
                         {p.concentrationUm !== null ? `${p.concentrationUm} µM` : '—'}
                       </td>
+                      {isLabAdmin && (
+                        <td className="col-actions">
+                          <div className="sample-row-actions">
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              data-testid={`primer-edit-${p.code}`}
+                              onClick={() =>
+                                setMolEditTarget({
+                                  kind: 'primer',
+                                  id: p.id,
+                                  code: p.code,
+                                  name: p.name,
+                                  targetGene: p.targetGene ?? '',
+                                  notes: p.notes ?? '',
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.edit')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid={`primer-delete-${p.code}`}
+                              onClick={() =>
+                                setMolDeleteTarget({
+                                  kind: 'primer',
+                                  id: p.id,
+                                  label: `${p.code} — ${p.name}`,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          </div>
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -926,7 +984,7 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                         {pl.sizeBp ? `${formatNumber(pl.sizeBp)} bp` : '—'}
                       </td>
                       <td>
-                        <div className="ui-action-row" style={{ flexWrap: 'wrap', gap: '0.25rem' }}>
+                        <div className="ui-action-row mol-markers-row">
                           {pl.resistanceMarkers.length > 0 ? (
                             pl.resistanceMarkers.map((m) => (
                               <span key={m} className="badge badge-warning">
@@ -946,16 +1004,53 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                           </div>
                         )}
                       </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm"
-                          data-testid={`export-fasta-${pl.code}`}
-                          disabled={!pl.sequenceText}
-                          onClick={() => void handleDownloadPlasmidFasta(pl)}
-                        >
-                          {t('molecular.plasmids.downloadFastaBtn')}
-                        </button>
+                      <td className="col-actions">
+                        <div className="sample-row-actions">
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm"
+                            data-testid={`export-fasta-${pl.code}`}
+                            disabled={!pl.sequenceText}
+                            onClick={() => void handleDownloadPlasmidFasta(pl)}
+                          >
+                            {t('molecular.plasmids.downloadFastaBtn')}
+                          </button>
+                          {isLabAdmin && (
+                            <>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-sm"
+                                data-testid={`plasmid-edit-${pl.code}`}
+                                onClick={() =>
+                                  setMolEditTarget({
+                                    kind: 'plasmid',
+                                    id: pl.id,
+                                    code: pl.code,
+                                    name: pl.name,
+                                    backbone: pl.backbone ?? '',
+                                    notes: pl.notes ?? '',
+                                  })
+                                }
+                              >
+                                {t('adminCrud.actions.edit')}
+                              </button>
+                              <button
+                                type="button"
+                                className="ui-btn-danger"
+                                data-testid={`plasmid-delete-${pl.code}`}
+                                onClick={() =>
+                                  setMolDeleteTarget({
+                                    kind: 'plasmid',
+                                    id: pl.id,
+                                    label: `${pl.code} — ${pl.name}`,
+                                  })
+                                }
+                              >
+                                {t('adminCrud.actions.delete')}
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -1065,15 +1160,52 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                             {t(VERIFICATION_STATUS_LABEL_KEYS[c.verificationStatus])}
                           </span>
                         </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="btn-secondary btn-sm"
-                            data-testid={`select-construct-${c.code}`}
-                            onClick={() => setSelectedConstruct(c)}
-                          >
-                            {t('molecular.constructs.linksBtn', { count: c.linkCount })}
-                          </button>
+                        <td className="col-actions">
+                          <div className="sample-row-actions">
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              data-testid={`select-construct-${c.code}`}
+                              onClick={() => setSelectedConstruct(c)}
+                            >
+                              {t('molecular.constructs.linksBtn', { count: c.linkCount })}
+                            </button>
+                            {isLabAdmin && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn-secondary btn-sm"
+                                  data-testid={`construct-edit-${c.code}`}
+                                  onClick={() =>
+                                    setMolEditTarget({
+                                      kind: 'construct',
+                                      id: c.id,
+                                      code: c.code,
+                                      name: c.name,
+                                      targetLocus: c.targetLocus ?? '',
+                                      notes: c.notes ?? '',
+                                    })
+                                  }
+                                >
+                                  {t('adminCrud.actions.edit')}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ui-btn-danger"
+                                  data-testid={`construct-delete-${c.code}`}
+                                  onClick={() =>
+                                    setMolDeleteTarget({
+                                      kind: 'construct',
+                                      id: c.id,
+                                      label: `${c.code} — ${c.name}`,
+                                    })
+                                  }
+                                >
+                                  {t('adminCrud.actions.delete')}
+                                </button>
+                              </>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1085,18 +1217,17 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
 
           {selectedConstruct && (
             <div className="ui-card section-stack" data-testid="construct-links-panel">
-              <div className="ui-toolbar-row" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+              <div className="ui-toolbar-row mol-construct-toolbar">
                 <div>
                   <span className="mono-code small-text text-muted">{selectedConstruct.code}</span>
-                  <h3 style={{ margin: '0.2rem 0 0' }}>
+                  <h3 className="mol-construct-heading">
                     {t('molecular.links.panelTitle', { name: selectedConstruct.name })}
                   </h3>
                 </div>
                 {canWrite && (
                   <select
                     aria-label={t('molecular.links.statusSelectAria')}
-                    className="ui-select ui-input-sm"
-                    style={{ width: 'auto' }}
+                    className="ui-select ui-input-sm mol-status-select-auto"
                     value={selectedConstruct.verificationStatus}
                     onChange={(e) =>
                       void handleConstructStatusUpdate(
@@ -1198,8 +1329,7 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
                   <div className="ui-action-row-end">
                     <input
                       type="text"
-                      className="ui-input"
-                      style={{ flex: 1 }}
+                      className="ui-input mol-link-notes-input"
                       placeholder={t('molecular.links.notesPlaceholder')}
                       value={linkForm.notes}
                       onChange={(e) => setLinkForm({ ...linkForm, notes: e.target.value })}
@@ -1386,7 +1516,7 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
               data-testid="primer-live-metrics"
             >
               {livePrimerPreview.valid ? (
-                <div className="ui-action-row" style={{ flexWrap: 'wrap', gap: '1rem' }}>
+                <div className="ui-action-row mol-live-metrics-row">
                   <span>
                     {t('molecular.primerDrawer.metricLength')}{' '}
                     <strong className="mono-code">{livePrimerPreview.lengthBp} bp</strong>
@@ -1523,41 +1653,23 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
           className="section-stack"
         >
           {/* Drag & Drop FASTA / GenBank Zone */}
-          <div
-            className="ui-subcard section-stack"
-            data-testid="plasmid-sequence-dropzone"
-            style={{
-              borderStyle: 'dashed',
-              borderColor: dragActive ? 'var(--accent-primary, #0f766e)' : undefined,
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragActive(true);
-            }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragActive(false);
-              const file = e.dataTransfer?.files?.[0];
-              if (file) {
-                void handleSequenceFileDrop(file);
-              }
-            }}
-          >
-            <div className="ui-toolbar-row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-              <strong className="small-text">{t('molecular.plasmidDrawer.importTitle')}</strong>
-              <input
-                type="file"
-                accept=".fasta,.fa,.fna,.gb,.gbk,.txt"
-                aria-label={t('molecular.plasmidDrawer.fileInputAria')}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) {
-                    void handleSequenceFileDrop(file);
-                  }
-                }}
-              />
-            </div>
+          <div className="ui-subcard section-stack">
+            <UiDropzone
+              compact
+              dropzoneTestId="plasmid-sequence-dropzone"
+              inputTestId="plasmid-sequence-file-input"
+              inputAriaLabel={t('molecular.plasmidDrawer.fileInputAria')}
+              inputAccept=".fasta,.fa,.fna,.gb,.gbk,.txt"
+              accept={{
+                'text/plain': ['.fasta', '.fa', '.fna', '.gb', '.gbk', '.txt'],
+                'application/octet-stream': ['.fasta', '.fa', '.fna', '.gb', '.gbk'],
+              }}
+              title={t('molecular.plasmidDrawer.importTitle')}
+              hint=".fasta, .fa, .fna, .gb, .gbk, .txt"
+              selectedFileName={selectedSequenceFileName}
+              disabled={parsingSequence}
+              onFileSelect={(file) => handleSequenceFileDrop(file)}
+            />
             <textarea
               rows={4}
               className="ui-textarea mono-code small-text"
@@ -1939,6 +2051,109 @@ export const MolecularBiologySection: React.FC<MolecularBiologySectionProps> = (
           </label>
         </form>
       </Drawer>
+
+      <Drawer
+        open={Boolean(molEditTarget)}
+        onClose={() => setMolEditTarget(null)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setMolEditTarget(null)}
+              disabled={molEditSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="molecular-edit-save-btn"
+              disabled={molEditSaving || !molEditTarget || !molEditTarget.name.trim()}
+              onClick={async () => {
+                if (!molEditTarget) return;
+                setMolEditSaving(true);
+                setError(null);
+                try {
+                  if (molEditTarget.kind === 'primer') {
+                    await updateMolecularPrimerApi(molEditTarget.id, {
+                      name: molEditTarget.name.trim(),
+                      targetGene: molEditTarget.targetGene.trim() || null,
+                      notes: molEditTarget.notes.trim() || null,
+                    });
+                  } else if (molEditTarget.kind === 'plasmid') {
+                    await updateMolecularPlasmidApi(molEditTarget.id, {
+                      name: molEditTarget.name.trim(),
+                      backbone: molEditTarget.backbone.trim() || null,
+                      notes: molEditTarget.notes.trim() || null,
+                    });
+                  } else {
+                    await updateMolecularConstructApi(molEditTarget.id, {
+                      name: molEditTarget.name.trim(),
+                      targetLocus: molEditTarget.targetLocus.trim() || null,
+                      notes: molEditTarget.notes.trim() || null,
+                    });
+                  }
+                  setNotice(t('adminCrud.feedback.updated', { label: molEditTarget.code }));
+                  setMolEditTarget(null);
+                  await loadAll();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+                } finally {
+                  setMolEditSaving(false);
+                }
+              }}
+            >
+              {molEditSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        {molEditTarget && (
+          <div className="phase2-drawer-body">
+            <label className="field-label">
+              <span>{t('adminCrud.fields.name')}</span>
+              <input
+                type="text"
+                className="ui-input"
+                value={molEditTarget.name}
+                onChange={(e) => setMolEditTarget({ ...molEditTarget, name: e.target.value })}
+              />
+            </label>
+            <label className="field-label">
+              <span>{t('adminCrud.fields.notes')}</span>
+              <textarea
+                className="ui-textarea"
+                rows={3}
+                value={molEditTarget.notes}
+                onChange={(e) => setMolEditTarget({ ...molEditTarget, notes: e.target.value })}
+              />
+            </label>
+          </div>
+        )}
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(molDeleteTarget)}
+        onClose={() => setMolDeleteTarget(null)}
+        itemLabel={molDeleteTarget?.label ?? ''}
+        testIdPrefix="molecular"
+        onConfirmDelete={async (force) => {
+          if (!molDeleteTarget) return;
+          if (molDeleteTarget.kind === 'primer') {
+            await deleteMolecularPrimerApi(molDeleteTarget.id, force);
+          } else if (molDeleteTarget.kind === 'plasmid') {
+            await deleteMolecularPlasmidApi(molDeleteTarget.id, force);
+          } else {
+            await deleteMolecularConstructApi(molDeleteTarget.id, force);
+            if (selectedConstruct?.id === molDeleteTarget.id) setSelectedConstruct(null);
+          }
+          setNotice(t('adminCrud.feedback.deleted', { label: molDeleteTarget.label }));
+          await loadAll();
+        }}
+      />
     </div>
   );
 };

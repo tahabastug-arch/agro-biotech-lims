@@ -168,7 +168,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div className="field-defs-panel">
       {error && <div className="error-banner" role="alert">{error}</div>}
       {notice && (
         <div role="status" className="ui-notice-success">
@@ -176,9 +176,9 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
         </div>
       )}
 
-      <section className="card">
-        <h4>{t('admin.fields.createTitle')}</h4>
-        <form onSubmit={(e) => void handleCreateField(e)} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '0.75rem', marginTop: '0.75rem' }}>
+      <section className="panel field-defs-card">
+        <h3 className="field-defs-title">{t('admin.fields.createTitle')}</h3>
+        <form onSubmit={(e) => void handleCreateField(e)} className="field-defs-form-grid">
           <label>
             {t('admin.fields.label.entityType')}
             <select value={entityType} onChange={(e) => setEntityType(e.target.value as FieldEntityType)}>
@@ -207,7 +207,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
             {t('admin.fields.label.sortOrder')}
             <input type="number" value={sortOrder} onChange={(e) => setSortOrder(Number(e.target.value))} />
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+          <label className="field-defs-check-label">
             <input type="checkbox" checked={isRequired} onChange={(e) => setIsRequired(e.target.checked)} />
             {t('admin.fields.label.required')}
           </label>
@@ -224,7 +224,7 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
                 </select>
               </label>
               {unitDimensionId && (
-                <div>
+                <div className="field-defs-unit-field">
                   <span>{t('admin.fields.label.defaultUnit')}</span>
                   <UnitSelector
                     dimensionId={unitDimensionId}
@@ -239,37 +239,40 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
           )}
 
           {(dataType === 'enum' || dataType === 'multi_select') && (
-            <label style={{ gridColumn: '1 / -1' }}>
+            <label className="field-defs-full-span">
               {t('admin.fields.label.allowedValues')}
               <input value={allowedValuesRaw} onChange={(e) => setAllowedValuesRaw(e.target.value)} placeholder={t('admin.fields.placeholder.allowedValues')} required />
             </label>
           )}
 
-          <div style={{ gridColumn: '1 / -1' }}>
+          <div className="field-defs-full-span">
             <button type="submit" className="primary-btn">{t('admin.fields.defineBtn')}</button>
           </div>
         </form>
       </section>
 
-      <section className="card">
-        <h4>{t('admin.fields.listTitle', { count: fields.length })}</h4>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', marginTop: '0.75rem' }}>
+      <section className="panel field-defs-card">
+        <h3 className="field-defs-title">{t('admin.fields.listTitle', { count: fields.length })}</h3>
+        <div className="field-defs-list">
           {fields.map((f) => (
-            <div key={f.id} style={{ border: '1px solid var(--border-color)', borderRadius: '8px', padding: '0.7rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div>
-                <strong>{f.displayName}</strong> <code>{f.fieldKey}</code>{' '}
-                <span className="badge">{f.entityType}</span>{' '}
-                <span className="badge">{f.dataType}</span>{' '}
-                {f.isRequired && <span className="badge">{t('admin.fields.badge.required')}</span>}{' '}
-                {!f.isActive && <span className="badge">{t('admin.fields.badge.archived')}</span>}
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.2rem' }}>
+            <div key={f.id} className="field-defs-row">
+              <div className="field-defs-row-info">
+                <div className="field-defs-row-head">
+                  <strong>{f.displayName}</strong>
+                  <code className="mono-code">{f.fieldKey}</code>
+                  <span className="badge">{f.entityType}</span>
+                  <span className="badge">{f.dataType}</span>
+                  {f.isRequired && <span className="badge">{t('admin.fields.badge.required')}</span>}
+                  {!f.isActive && <span className="badge">{t('admin.fields.badge.archived')}</span>}
+                </div>
+                <div className="field-defs-meta">
                   {t('admin.fields.meta.orderVersion', { sortOrder: f.sortOrder, version: f.version })}
                   {f.unitDimensionKey ? t('admin.fields.meta.dimension', { dimensionKey: f.unitDimensionKey }) : ''}
                   {f.defaultUnitSymbol ? ` (${f.defaultUnitSymbol})` : ''}
                 </div>
               </div>
               {f.labId && f.isActive && (
-                <div style={{ display: 'flex', gap: '0.4rem' }}>
+                <div className="field-defs-row-actions">
                   <button type="button" className="secondary-btn" onClick={() => void handleMoveSort(f, -10)}>{t('admin.fields.btn.moveUp')}</button>
                   <button type="button" className="secondary-btn" onClick={() => void handleMoveSort(f, 10)}>{t('admin.fields.btn.moveDown')}</button>
                   <button type="button" className="secondary-btn" onClick={() => void handleArchive(f.id)}>{t('admin.fields.btn.archive')}</button>
@@ -280,25 +283,25 @@ export const FieldDefinitionsPanel: React.FC<FieldDefinitionsPanelProps> = ({ la
         </div>
       </section>
 
-      <section className="card">
-        <h4>{t('admin.fields.converterTitle', { count: dimensions.length })}</h4>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '0.5rem' }}>
+      <section className="panel field-defs-card">
+        <h3 className="field-defs-title">{t('admin.fields.converterTitle', { count: dimensions.length })}</h3>
+        <div className="field-defs-converter-row">
           <select value={convDimKey} onChange={(e) => { setConvDimKey(e.target.value); setConvFromId(null); setConvToId(null); setConvResult(null); }}>
             {dimensions.map((d) => (
               <option key={d.id} value={d.dimensionKey}>{d.displayName} ({d.dimensionKey})</option>
             ))}
           </select>
-          <input type="text" value={convVal} onChange={(e) => setConvVal(e.target.value)} style={{ width: '90px' }} />
+          <input type="text" className="field-defs-converter-val" value={convVal} onChange={(e) => setConvVal(e.target.value)} />
           <UnitSelector dimensionKey={convDimKey} units={units} value={convFromId} onChange={setConvFromId} searchable />
           <span>→</span>
           <UnitSelector dimensionKey={convDimKey} units={units} value={convToId} onChange={setConvToId} searchable />
           <button type="button" className="primary-btn" onClick={() => void handleConvert()}>{t('admin.fields.convertBtn')}</button>
         </div>
         {convResult && (
-          <div style={{ marginTop: '0.6rem', fontSize: '0.92rem' }}>
+          <div className="field-defs-converter-result">
             <strong>{convResult.originalValue} {convResult.fromUnit.symbol}</strong> ={' '}
             <strong>{convResult.convertedValue} {convResult.toUnit.symbol}</strong>{' '}
-            <span style={{ color: 'var(--text-secondary)' }}>
+            <span className="field-defs-muted">
               {t('admin.fields.baseUnitResult', { baseValue: convResult.baseValue })}
             </span>
           </div>

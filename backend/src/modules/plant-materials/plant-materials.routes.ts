@@ -17,6 +17,7 @@ import {
   createAuthorizedSubculture,
   createAuthorizedSyntheticSeedBatch,
   createAuthorizedSyntheticSeedTest,
+  deleteAuthorizedPlantMaterial,
   getAuthorizedMaterialPedigreeTree,
   getAuthorizedPlantMaterialById,
   linkAuthorizedMaterialToDataset,
@@ -34,6 +35,7 @@ import {
   listAuthorizedSyntheticSeedTests,
   recordAuthorizedSeedLotMovement,
   transferOrUpdateAuthorizedStorageRecord,
+  unarchiveAuthorizedPlantMaterial,
   updateAuthorizedInVitroCulture,
   updateAuthorizedPlantMaterial,
   updateAuthorizedRegeneration,
@@ -41,6 +43,8 @@ import {
 import {
   createAuthorizedMediaBatch,
   createAuthorizedMediaRecipe,
+  deleteAuthorizedMediaBatch,
+  deleteAuthorizedMediaRecipe,
   getAuthorizedContaminationAnalytics,
   getAuthorizedMediaRecipeById,
   listAuthorizedMediaBatches,
@@ -516,6 +520,13 @@ export async function registerPlantMaterialRoutes(
     return { recipe };
   });
 
+  app.delete('/plant-materials/media-recipes/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedMediaRecipe(deps.pool, extractActor(request), id, { force });
+  });
+
   app.post('/plant-materials/media-recipes/:id/scale', { preHandler: [requireAuth] }, async (request) => {
     const { id } = parseOrThrow(UuidParamSchema, request.params);
     const q = z.object({ volumeMl: z.coerce.number().positive().max(1_000_000).optional() }).safeParse(request.query);
@@ -551,6 +562,13 @@ export async function registerPlantMaterialRoutes(
     const body = parseOrThrow(UpdateMediaBatchSchema, request.body);
     const batch = await updateAuthorizedMediaBatch(deps.pool, extractActor(request), id, body);
     return { batch };
+  });
+
+  app.delete('/plant-materials/media-batches/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedMediaBatch(deps.pool, extractActor(request), id, { force });
   });
 
   app.get('/plant-materials/contamination-analytics', { preHandler: [requireAuth] }, async (request) => {
@@ -617,6 +635,19 @@ export async function registerPlantMaterialRoutes(
     const { id } = parseOrThrow(UuidParamSchema, request.params);
     const material = await archiveAuthorizedPlantMaterial(deps.pool, extractActor(request), id);
     return { material };
+  });
+
+  app.post('/plant-materials/:id/unarchive', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const material = await unarchiveAuthorizedPlantMaterial(deps.pool, extractActor(request), id);
+    return { material };
+  });
+
+  app.delete('/plant-materials/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedPlantMaterial(deps.pool, extractActor(request), id, { force });
   });
 
   app.get('/plant-materials/:id/history', { preHandler: [requireAuth] }, async (request) => {

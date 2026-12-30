@@ -13,8 +13,10 @@ import {
 import {
   archiveAuthorizedSample,
   createAuthorizedSample,
+  deleteAuthorizedSample,
   getAuthorizedSampleById,
   listAuthorizedSamples,
+  unarchiveAuthorizedSample,
   updateAuthorizedSample,
 } from './samples.service.js';
 
@@ -610,6 +612,66 @@ export async function registerSampleRoutes(
       });
 
       return reply.code(201).send({ relationship });
+    }
+  );
+
+  app.post(
+    '/samples/:id/unarchive',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = SampleIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz numune kimliği.');
+      }
+
+      const sample = await unarchiveAuthorizedSample(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        userRole: sessionContext.activeLab.role,
+        sampleId: parsedParams.data.id,
+        ipAddress: request.ip,
+      });
+
+      return reply.code(200).send({ sample });
+    }
+  );
+
+  app.delete(
+    '/samples/:id',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = SampleIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz numune kimliği.');
+      }
+
+      const parsedQuery = z
+        .object({ force: z.enum(['true', 'false']).optional() })
+        .safeParse(request.query);
+      const force = parsedQuery.success && parsedQuery.data.force === 'true';
+
+      const result = await deleteAuthorizedSample(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        userRole: sessionContext.activeLab.role,
+        sampleId: parsedParams.data.id,
+        force,
+        ipAddress: request.ip,
+      });
+
+      return reply.code(200).send(result);
     }
   );
 }

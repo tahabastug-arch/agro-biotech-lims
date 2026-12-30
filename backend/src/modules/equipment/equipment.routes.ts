@@ -12,6 +12,8 @@ import {
   createAuthorizedEquipment,
   createAuthorizedMaintenanceRecord,
   createAuthorizedReservation,
+  deleteAuthorizedEquipment,
+  deleteAuthorizedReservation,
   getAuthorizedEquipmentAlerts,
   getAuthorizedEquipmentById,
   listAuthorizedCalibrationRecords,
@@ -21,6 +23,7 @@ import {
   listAuthorizedUsageLogs,
   reviewAuthorizedReservation,
   startAuthorizedEquipmentUsage,
+  unarchiveAuthorizedEquipment,
   updateAuthorizedEquipment,
 } from './equipment.service.js';
 
@@ -605,5 +608,57 @@ export async function registerEquipmentRoutes(
       id
     );
     return { equipment };
+  });
+
+  app.post('/equipment/:id/unarchive', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const equipment = await unarchiveAuthorizedEquipment(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+      },
+      id
+    );
+    return { equipment };
+  });
+
+  app.delete('/equipment/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedEquipment(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+      },
+      id,
+      { force }
+    );
+  });
+
+  app.delete('/equipment/reservations/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    return deleteAuthorizedReservation(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+      },
+      id
+    );
   });
 }

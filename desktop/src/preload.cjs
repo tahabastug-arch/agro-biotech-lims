@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // Strictly allowlisted status, retry, and offline update verifier IPC bridge.
 // Never exposes Node.js primitives, raw filesystem paths, or arbitrary command execution.
 contextBridge.exposeInMainWorld('agroDesktop', Object.freeze({
+  platform: process.platform,
   getStatus: () => ipcRenderer.invoke('desktop:get-status'),
   retryStartup: () => ipcRenderer.invoke('desktop:retry-startup'),
   onStatusChanged: (callback) => {

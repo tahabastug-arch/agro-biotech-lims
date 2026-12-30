@@ -6,6 +6,7 @@ import {
   createExperimentObservationApi,
   createScientificReportApi,
   createWorkflowApi,
+  deleteWorkflowApi,
   fetchAnalysisProvenanceApi,
   fetchExperimentObservationsApi,
   fetchScientificReportsApi,
@@ -13,8 +14,11 @@ import {
   fetchWorkflowsApi,
   linkWorkflowRecordApi,
   syncObservationsToDatasetApi,
+  updateWorkflowApi,
   updateWorkflowStageApi,
 } from '../api/client.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
+import { Drawer } from './ui/Drawer.js';
 import type {
   AnalysisProvenanceChain,
   ExperimentObservationItem,
@@ -30,6 +34,7 @@ import type {
 interface WorkflowsSectionProps {
   projects: ProjectSummaryItem[];
   canMutate: boolean;
+  isAdmin?: boolean;
 }
 
 const WORKFLOW_STATUS_KEYS: Record<WorkflowStatus, TranslationKey> = {
@@ -68,11 +73,21 @@ const LINK_ENTITY_TYPE_OPTIONS: Array<{ value: WorkflowLinkEntityType; labelKey:
   { value: 'analysis', labelKey: 'workflows.entityType.analysis' },
 ];
 
-export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps) {
+export function WorkflowsSection({ projects, canMutate, isAdmin = false }: WorkflowsSectionProps) {
   const { t } = useI18n();
   const [subTab, setSubTab] = useState<'workflows' | 'observations' | 'provenance' | 'reports'>('workflows');
   const [workflows, setWorkflows] = useState<ResearchWorkflowItem[]>([]);
   const [selectedDetail, setSelectedDetail] = useState<WorkflowDetailResponse | null>(null);
+  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editStatus, setEditStatus] = useState<WorkflowStatus>('draft');
+  const [editTargetEndDate, setEditTargetEndDate] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editEnforceOrder, setEditEnforceOrder] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [reopening, setReopening] = useState(false);
   const [observations, setObservations] = useState<ExperimentObservationItem[]>([]);
   const [reports, setReports] = useState<ScientificReportItem[]>([]);
   const [provenance, setProvenance] = useState<AnalysisProvenanceChain | null>(null);
@@ -281,16 +296,71 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
     }
   }
 
+  function openWorkflowEditDrawer() {
+    if (!selectedDetail) return;
+    const wf = selectedDetail.workflow;
+    setEditTitle(wf.title);
+    setEditDescription(wf.description ?? '');
+    setEditStatus(wf.status);
+    setEditTargetEndDate(wf.targetEndDate ?? '');
+    setEditNotes(wf.notes ?? '');
+    setEditEnforceOrder(wf.enforceStageOrder);
+    setEditDrawerOpen(true);
+  }
+
+  async function handleSaveWorkflowEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedDetail) return;
+    setEditSubmitting(true);
+    setError(null);
+    try {
+      const res = await updateWorkflowApi(selectedDetail.workflow.id, {
+        title: editTitle.trim(),
+        description: editDescription.trim() || null,
+        status: editStatus,
+        targetEndDate: editTargetEndDate.trim() || null,
+        notes: editNotes.trim() || null,
+        enforceStageOrder: editEnforceOrder,
+      });
+      setEditDrawerOpen(false);
+      setMessage(t('adminCrud.feedback.updated', { label: `${res.workflow.workflowCode} — ${res.workflow.title}` }));
+      const detail = await fetchWorkflowDetailApi(res.workflow.id);
+      setSelectedDetail(detail);
+      await loadWorkflows();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+    } finally {
+      setEditSubmitting(false);
+    }
+  }
+
+  async function handleReopenWorkflow() {
+    if (!selectedDetail) return;
+    setReopening(true);
+    setError(null);
+    try {
+      const res = await updateWorkflowApi(selectedDetail.workflow.id, { status: 'active' });
+      setMessage(t('adminCrud.feedback.reopened', { label: `${res.workflow.workflowCode} — ${res.workflow.title}` }));
+      const detail = await fetchWorkflowDetailApi(res.workflow.id);
+      setSelectedDetail(detail);
+      await loadWorkflows();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+    } finally {
+      setReopening(false);
+    }
+  }
+
   return (
-    <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+    <section className="card workflows-section">
+      <div className="section-header">
         <div>
-          <h2 style={{ margin: 0 }}>{t('workflows.heading')}</h2>
-          <p className="muted" style={{ margin: '0.25rem 0 0' }}>
+          <h2 className="section-title">{t('workflows.heading')}</h2>
+          <p className="section-subtitle">
             {formatScientificText(t('workflows.subtitle'))}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div className="section-actions">
           <button type="button" className={subTab === 'workflows' ? 'btn-primary' : 'btn-secondary'} onClick={() => setSubTab('workflows')}>
             {t('workflows.tabs.workflows', { count: workflows.length })}
           </button>
@@ -310,11 +380,11 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       {message && <div className="alert success">{message}</div>}
 
       {subTab === 'workflows' && (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1.6fr', gap: '1rem' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div className="workflows-grid">
+          <div className="workflows-col">
             {canMutate && (
-              <form onSubmit={handleCreateWorkflow} className="card" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                <h3 style={{ margin: 0 }}>{t('workflows.createForm.title')}</h3>
+              <form onSubmit={handleCreateWorkflow} className="card workflows-form-stack">
+                <h3 className="workflows-heading-reset">{t('workflows.createForm.title')}</h3>
                 <select aria-label={t('workflows.createForm.projectAria')} value={projectId} onChange={(e) => setProjectId(e.target.value)} required>
                   <option value="">{t('workflows.createForm.projectPlaceholder')}</option>
                   {projects.map((p) => (
@@ -350,22 +420,16 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
             )}
 
             <div className="card">
-              <h3 style={{ marginTop: 0 }}>{t('workflows.list.title')}</h3>
+              <h3 className="workflows-heading-top">{t('workflows.list.title')}</h3>
               {loading && <p className="muted">{t('workflows.loading')}</p>}
               {workflows.map((wf) => (
                 <div
                   key={wf.id}
                   onClick={() => void fetchWorkflowDetailApi(wf.id).then(setSelectedDetail)}
-                  style={{
-                    padding: '0.6rem',
-                    borderRadius: '6px',
-                    cursor: 'pointer',
-                    marginBottom: '0.4rem',
-                    border: selectedDetail?.workflow.id === wf.id ? '2px solid var(--accent)' : '1px solid var(--border-default)',
-                  }}
+                  className={`workflows-list-item${selectedDetail?.workflow.id === wf.id ? ' active' : ''}`}
                 >
-                  <strong>{wf.workflowCode}</strong> — {wf.title}
-                  <div className="muted" style={{ fontSize: '0.85rem' }}>
+                  <strong className="mono-code">{wf.workflowCode}</strong> — {wf.title}
+                  <div className="muted workflows-list-meta">
                     {t('workflows.list.meta', {
                       status: t(WORKFLOW_STATUS_KEYS[wf.status]),
                       completed: wf.completedStages,
@@ -379,21 +443,62 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
 
           <div className="card">
             {selectedDetail ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <h3 style={{ margin: 0 }}>
-                  {selectedDetail.workflow.workflowCode} — {selectedDetail.workflow.title}
-                </h3>
-                <div className="muted">
-                  {t('workflows.detail.meta', {
-                    projectCode: selectedDetail.workflow.projectCode,
-                    orderRule: selectedDetail.workflow.enforceStageOrder
-                      ? t('workflows.detail.orderActive')
-                      : t('workflows.detail.orderFlexible'),
-                  })}
+              <div className="workflows-detail-stack">
+                <div className="section-header">
+                  <div>
+                    <h3 className="workflows-heading-reset">
+                      <span className="mono-code">{selectedDetail.workflow.workflowCode}</span> — {selectedDetail.workflow.title}
+                    </h3>
+                    <div className="muted">
+                      {t('workflows.detail.meta', {
+                        projectCode: selectedDetail.workflow.projectCode,
+                        orderRule: selectedDetail.workflow.enforceStageOrder
+                          ? t('workflows.detail.orderActive')
+                          : t('workflows.detail.orderFlexible'),
+                      })}
+                    </div>
+                  </div>
+                  {(canMutate || isAdmin) && (
+                    <div className="section-actions">
+                      {canMutate && (
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          data-testid="workflow-edit-btn"
+                          onClick={openWorkflowEditDrawer}
+                        >
+                          {t('adminCrud.actions.edit')}
+                        </button>
+                      )}
+                      {isAdmin &&
+                        (selectedDetail.workflow.status === 'completed' ||
+                          selectedDetail.workflow.status === 'cancelled') && (
+                          <button
+                            type="button"
+                            className="secondary-btn"
+                            data-testid="workflow-reopen-btn"
+                            disabled={reopening}
+                            onClick={() => void handleReopenWorkflow()}
+                          >
+                            {t('adminCrud.actions.reopenActive')}
+                          </button>
+                        )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="ui-btn-danger"
+                          data-testid="workflow-delete-btn"
+                          onClick={() => setDeleteOpen(true)}
+                        >
+                          {t('adminCrud.actions.delete')}
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {canMutate && (
-                  <form onSubmit={handleLinkRecord} style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <form onSubmit={handleLinkRecord} className="workflows-link-form">
                     <select aria-label={t('workflows.linkForm.stageAria')} value={linkStageId} onChange={(e) => setLinkStageId(e.target.value)}>
                       <option value="">{t('workflows.linkForm.generalStage')}</option>
                       {selectedDetail.stages.map((s) => (
@@ -424,16 +529,16 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                   </form>
                 )}
 
-                <div style={{ maxHeight: '420px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                <div className="workflows-stages-list">
                   {selectedDetail.stages.map((st) => (
                     <div key={st.id} className="ui-subcard">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                      <div className="workflows-stage-top">
                         <strong>{st.title}</strong>
                         <span className="badge">{t(WORKFLOW_STAGE_STATUS_KEYS[st.status])}</span>
                       </div>
-                      {st.description && <div className="muted" style={{ fontSize: '0.82rem' }}>{formatScientificText(st.description)}</div>}
+                      {st.description && <div className="muted workflows-stage-desc">{formatScientificText(st.description)}</div>}
                       {canMutate && (
-                        <div style={{ display: 'flex', gap: '0.35rem', marginTop: '0.4rem' }}>
+                        <div className="workflows-stage-actions">
                           <button type="button" className="btn-secondary" onClick={() => void handleStageTransition(st.id, 'in_progress', st.version)}>
                             {t('workflows.stage.startBtn')}
                           </button>
@@ -457,9 +562,9 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       )}
 
       {subTab === 'observations' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div className="workflows-tab-stack">
           {canMutate && (
-            <form onSubmit={handleCreateObservation} className="card" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <form onSubmit={handleCreateObservation} className="card workflows-obs-form">
               <input
                 aria-label={t('workflows.observations.experimentIdPlaceholder')}
                 value={obsExpId}
@@ -486,9 +591,9 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
                 value={obsUnit}
                 onChange={(e) => setObsUnit(e.target.value)}
                 placeholder={t('workflows.observations.unitPlaceholder')}
-                style={{ width: '80px' }}
+                className="workflows-obs-unit"
               />
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+              <label className="workflows-obs-check">
                 <input type="checkbox" checked={obsIsMissing} onChange={(e) => setObsIsMissing(e.target.checked)} />
                 {t('workflows.observations.missingLabel')}
               </label>
@@ -515,64 +620,66 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
               </button>
             </form>
           )}
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('workflows.observations.col.experiment')}</th>
-                <th>{t('workflows.observations.col.variable')}</th>
-                <th>{t('workflows.observations.col.value')}</th>
-                <th>{t('workflows.observations.col.status')}</th>
-                <th>{t('workflows.observations.col.datasetSync')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {observations.map((o) => (
-                <tr key={o.id}>
-                  <td>{o.experimentCode}</td>
-                  <td>{o.variableName} ({o.variableKey})</td>
-                  <td>
-                    {o.isMissing
-                      ? t('workflows.observations.missingValue')
-                      : `${o.valueNumeric ?? o.valueInteger ?? o.valueText ?? '-'} ${o.unit ?? ''}`}
-                  </td>
-                  <td>{t(OBSERVATION_VALIDITY_KEYS[o.validityStatus])}</td>
-                  <td>
-                    {o.syncedDatasetId
-                      ? t('workflows.observations.synced', { id: o.syncedDatasetId.slice(0, 8) })
-                      : t('workflows.observations.pendingSync')}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('workflows.observations.col.experiment')}</th>
+                  <th>{t('workflows.observations.col.variable')}</th>
+                  <th className="col-numeric">{t('workflows.observations.col.value')}</th>
+                  <th>{t('workflows.observations.col.status')}</th>
+                  <th>{t('workflows.observations.col.datasetSync')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {observations.map((o) => (
+                  <tr key={o.id}>
+                    <td className="mono-code">{o.experimentCode}</td>
+                    <td>{o.variableName} ({o.variableKey})</td>
+                    <td className="col-numeric">
+                      {o.isMissing
+                        ? t('workflows.observations.missingValue')
+                        : `${o.valueNumeric ?? o.valueInteger ?? o.valueText ?? '-'} ${o.unit ?? ''}`}
+                    </td>
+                    <td>{t(OBSERVATION_VALIDITY_KEYS[o.validityStatus])}</td>
+                    <td>
+                      {o.syncedDatasetId
+                        ? t('workflows.observations.synced', { id: o.syncedDatasetId.slice(0, 8) })
+                        : t('workflows.observations.pendingSync')}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'provenance' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <form onSubmit={handleInspectProvenance} style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="workflows-tab-stack">
+          <form onSubmit={handleInspectProvenance} className="workflows-provenance-form">
             <input
               aria-label={t('workflows.provenance.analysisIdPlaceholder')}
               value={analysisIdInput}
               onChange={(e) => setAnalysisIdInput(e.target.value)}
               placeholder={t('workflows.provenance.analysisIdPlaceholder')}
               required
-              style={{ minWidth: '320px' }}
+              className="workflows-provenance-input"
             />
             <button type="submit" className="btn-primary">{t('workflows.provenance.inspectBtn')}</button>
           </form>
           {provenance && (
-            <div className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem' }}>
+            <div className="card workflows-provenance-grid">
               <div>
                 <strong>{t('workflows.provenance.step1')}</strong>
-                <div>{provenance.analysis.analysisCode} — {provenance.analysis.title}</div>
+                <div><span className="mono-code">{provenance.analysis.analysisCode}</span> — {provenance.analysis.title}</div>
                 <div className="muted">
                   {t('workflows.provenance.method', { method: provenance.analysis.analysisMethod })}
                 </div>
               </div>
               <div>
                 <strong>{t('workflows.provenance.step2')}</strong>
-                <div>{provenance.dataset.datasetCode} (v{provenance.dataset.pinnedRevisionNumber})</div>
+                <div><span className="mono-code">{provenance.dataset.datasetCode}</span> (v{provenance.dataset.pinnedRevisionNumber})</div>
                 <div className="muted">
                   {t('workflows.provenance.datasetMeta', {
                     current: provenance.dataset.currentRevisionNumber,
@@ -606,9 +713,9 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
       )}
 
       {subTab === 'reports' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        <div className="workflows-tab-stack">
           {canMutate && (
-            <form onSubmit={handleGenerateReport} className="card" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <form onSubmit={handleGenerateReport} className="card workflows-report-form">
               <input
                 aria-label={t('workflows.reports.analysisIdPlaceholder')}
                 value={analysisIdInput}
@@ -643,8 +750,8 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
           )}
           {reports.map((rep) => (
             <div key={rep.id} className="card">
-              <strong>{rep.reportCode}</strong> — {rep.title} (v{rep.currentVersion})
-              <div style={{ marginTop: '0.4rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <strong className="mono-code">{rep.reportCode}</strong> — {rep.title} (v{rep.currentVersion})
+              <div className="workflows-report-versions">
                 {rep.versions.map((v) => (
                   <a
                     key={v.id}
@@ -664,6 +771,135 @@ export function WorkflowsSection({ projects, canMutate }: WorkflowsSectionProps)
             </div>
           ))}
         </div>
+      )}
+
+      {selectedDetail && (
+        <Drawer
+          open={editDrawerOpen}
+          onClose={() => setEditDrawerOpen(false)}
+          title={t('adminCrud.workflowEdit.title')}
+          subtitle={t('adminCrud.workflowEdit.subtitle')}
+          footer={
+            <div className="drawer-footer-actions">
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={editSubmitting}
+                onClick={() => setEditDrawerOpen(false)}
+              >
+                {t('adminCrud.actions.cancel')}
+              </button>
+              <button
+                type="submit"
+                form="workflow-edit-form"
+                className="primary-btn"
+                data-testid="workflow-edit-submit-btn"
+                disabled={editSubmitting}
+              >
+                {editSubmitting ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+              </button>
+            </div>
+          }
+        >
+          <form
+            id="workflow-edit-form"
+            className="phase2-drawer-body"
+            onSubmit={(e) => void handleSaveWorkflowEdit(e)}
+          >
+            <label>
+              <span>{t('adminCrud.workflowEdit.titleLabel')}</span>
+              <input
+                type="text"
+                required
+                data-testid="workflow-edit-title-input"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+              />
+            </label>
+            <label>
+              <span>{t('adminCrud.workflowEdit.statusLabel')}</span>
+              <select
+                data-testid="workflow-edit-status-select"
+                value={editStatus}
+                onChange={(e) => setEditStatus(e.target.value as WorkflowStatus)}
+              >
+                {(Object.keys(WORKFLOW_STATUS_KEYS) as WorkflowStatus[]).map((st) => (
+                  <option key={st} value={st}>
+                    {t(WORKFLOW_STATUS_KEYS[st])}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{t('adminCrud.workflowEdit.targetEndDateLabel')}</span>
+              <input
+                type="date"
+                value={editTargetEndDate}
+                onChange={(e) => setEditTargetEndDate(e.target.value)}
+              />
+            </label>
+            <label>
+              <span>{t('adminCrud.workflowEdit.descriptionLabel')}</span>
+              <textarea
+                rows={3}
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+              />
+            </label>
+            <label>
+              <span>{t('adminCrud.workflowEdit.notesLabel')}</span>
+              <textarea
+                rows={2}
+                value={editNotes}
+                onChange={(e) => setEditNotes(e.target.value)}
+              />
+            </label>
+            <label className="phase2-checkbox-row">
+              <input
+                type="checkbox"
+                checked={editEnforceOrder}
+                onChange={(e) => setEditEnforceOrder(e.target.checked)}
+              />
+              {t('adminCrud.workflowEdit.enforceStageOrderLabel')}
+            </label>
+          </form>
+        </Drawer>
+      )}
+
+      {selectedDetail && (
+        <AdminDeleteConfirmDrawer
+          open={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          itemLabel={`${selectedDetail.workflow.workflowCode} — ${selectedDetail.workflow.title}`}
+          testIdPrefix="workflow"
+          onConfirmDelete={async (force) => {
+            const target = selectedDetail.workflow;
+            await deleteWorkflowApi(target.id, { force });
+            setMessage(
+              t('adminCrud.feedback.deleted', {
+                label: `${target.workflowCode} — ${target.title}`,
+              })
+            );
+            setSelectedDetail(null);
+            await loadWorkflows();
+          }}
+          onArchiveInstead={
+            selectedDetail.workflow.status !== 'cancelled'
+              ? async () => {
+                  const target = selectedDetail.workflow;
+                  await updateWorkflowApi(target.id, { status: 'cancelled' });
+                  setMessage(
+                    t('adminCrud.feedback.archived', {
+                      label: `${target.workflowCode} — ${target.title}`,
+                    })
+                  );
+                  const detail = await fetchWorkflowDetailApi(target.id);
+                  setSelectedDetail(detail);
+                  await loadWorkflows();
+                }
+              : undefined
+          }
+        />
       )}
     </section>
   );

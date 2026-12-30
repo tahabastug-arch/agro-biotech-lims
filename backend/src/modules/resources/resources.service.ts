@@ -1308,3 +1308,151 @@ export async function exportReservationsCalendarIcs(
     }
   );
 }
+
+export async function deleteBookableResource(
+  pool: DbPool,
+  actor: ResourceActor,
+  resourceId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_RESOURCE_DELETE',
+      'Rezerve edilebilir kaynağı kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const existingRes = await client.query<{
+          id: string;
+          code: string;
+          name: string;
+          is_active: boolean;
+        }>(
+          `SELECT id, code, name, is_active
+           FROM public.bookable_resources
+           WHERE id = $1 AND lab_id = $2
+           FOR UPDATE`,
+          [resourceId, actor.labId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Silinecek kaynak bulunamadı.');
+        }
+
+        const depRes = await client.query<{ reservations: number; series: number }>(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.resource_reservations WHERE resource_id = $1 AND lab_id = $2) AS reservations,
+             (SELECT COUNT(*)::int FROM public.resource_reservation_series WHERE resource_id = $1 AND lab_id = $2) AS series`,
+          [resourceId, actor.labId]
+        );
+        const c = depRes.rows[0] ?? { reservations: 0, series: 0 };
+        const dependencies: Record<string, number> = {};
+        if (c.reservations > 0) dependencies.reservations = c.reservations;
+        if (c.series > 0) dependencies.reservationSeries = c.series;
+        const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+        if (totalDependencies > 0 && !options?.force) {
+          throw new AppError(
+            409,
+            'RESOURCE_HAS_DEPENDENCIES',
+            `Bu kaynağa bağlı ${totalDependencies} rezervasyon kaydı bulunuyor. Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın veya kaynağı pasif duruma alın.`,
+            {
+              totalDependencies,
+              dependencies,
+              canForceDelete: true,
+              canArchive: existing.is_active,
+            }
+          );
+        }
+
+        if (options?.force) {
+          await client.query(
+            `DELETE FROM public.resource_reservations WHERE resource_id = $1 AND lab_id = $2`,
+            [resourceId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.resource_reservation_series WHERE resource_id = $1 AND lab_id = $2`,
+            [resourceId, actor.labId]
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.bookable_resources WHERE id = $1 AND lab_id = $2`,
+          [resourceId, actor.labId]
+        );
+
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'resources.resource.deleted',
+          entityType: 'bookable_resource',
+          entityId: existing.id,
+          ipAddress: actor.ipAddress ?? null,
+          metadata: {
+            code: existing.code,
+            name: existing.name,
+            force: Boolean(options?.force),
+            cleanedDependencies: dependencies,
+          },
+        });
+
+        return {
+          deletedId: existing.id,
+          code: existing.code,
+          cleanedDependencies: dependencies,
+        };
+      }
+    );
+  } catch (error) {
+    mapPgError(error);
+  }
+}
+
+export async function deleteResourceReservation(
+  pool: DbPool,
+  actor: ResourceActor,
+  reservationId: string
+): Promise<{ deletedId: string }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_RESOURCE_RESERVATION_DELETE',
+      'Kaynak rezervasyonunu kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const res = await client.query<{ id: string; resource_id: string }>(
+          `DELETE FROM public.resource_reservations
+           WHERE id = $1 AND lab_id = $2
+           RETURNING id, resource_id`,
+          [reservationId, actor.labId]
+        );
+        const deleted = res.rows[0];
+        if (!deleted) {
+          throw new AppError(404, 'RESOURCE_RESERVATION_NOT_FOUND', 'Silinecek kaynak rezervasyonu bulunamadı.');
+        }
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'resources.reservation.deleted',
+          entityType: 'resource_reservation',
+          entityId: deleted.id,
+          ipAddress: actor.ipAddress ?? null,
+          metadata: { resourceId: deleted.resource_id },
+        });
+        return { deletedId: deleted.id };
+      }
+    );
+  } catch (error) {
+    mapPgError(error);
+  }
+}

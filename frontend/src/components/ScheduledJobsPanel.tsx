@@ -166,39 +166,30 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
   }
 
   return (
-    <div style={{ display: 'grid', gap: '1rem', minWidth: 0 }} data-testid="scheduled-jobs-panel">
-      {error && <div className="error-banner">{error}</div>}
-      {notice && <div className="ui-notice-success">{notice}</div>}
+    <div className="jobs-panel" data-testid="scheduled-jobs-panel">
+      {error && <div className="error-banner" role="alert">{error}</div>}
+      {notice && <div className="ui-notice-success" role="status">{notice}</div>}
 
-      <div className="ui-subcard" style={{ minWidth: 0 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '0.75rem',
-            marginBottom: '0.75rem',
-          }}
-        >
+      <section className="panel jobs-panel-card">
+        <div className="section-header jobs-panel-header">
           <div>
-            <h3 style={{ margin: 0 }}>{t('scheduler.title')}</h3>
-            <p className="muted-text" style={{ margin: '0.2rem 0 0' }}>
-              {t('scheduler.subtitle')}
-            </p>
+            <h3 className="jobs-panel-title">{t('scheduler.title')}</h3>
+            <p className="section-subtitle">{t('scheduler.subtitle')}</p>
           </div>
           {canManage && (
-            <button
-              type="button"
-              className="btn-primary"
-              data-testid="open-create-scheduled-job-drawer-btn"
-              onClick={() => {
-                setError(null);
-                setDrawerOpen(true);
-              }}
-            >
-              {t('scheduler.newBtn')}
-            </button>
+            <div className="section-actions">
+              <button
+                type="button"
+                className="btn-primary"
+                data-testid="open-create-scheduled-job-drawer-btn"
+                onClick={() => {
+                  setError(null);
+                  setDrawerOpen(true);
+                }}
+              >
+                {t('scheduler.newBtn')}
+              </button>
+            </div>
           )}
         </div>
 
@@ -209,7 +200,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
             {t('scheduler.empty')}
           </p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
@@ -217,8 +208,8 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
                   <th>{t('scheduler.table.jobType')}</th>
                   <th>{t('scheduler.table.schedule')}</th>
                   <th>{t('scheduler.table.status')}</th>
-                  <th>{t('scheduler.table.lastNextRun')}</th>
-                  <th>{t('scheduler.table.actions')}</th>
+                  <th className="col-numeric">{t('scheduler.table.lastNextRun')}</th>
+                  <th className="col-actions">{t('scheduler.table.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -229,7 +220,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
                     <tr key={job.id} data-testid={`scheduled-job-row-${job.id}`}>
                       <td>
                         <strong>{job.name}</strong>
-                        <div className="muted-text"><code>{job.code}</code></div>
+                        <div className="muted-text"><code className="mono-code">{job.code}</code></div>
                       </td>
                       <td>{typeLabel}</td>
                       <td>
@@ -240,7 +231,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
                         })}
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        <div className="jobs-panel-badges">
                           <span className={`badge ${job.isActive ? 'badge-success' : ''}`}>
                             {job.isActive ? t('scheduler.status.active') : t('scheduler.status.inactive')}
                           </span>
@@ -261,7 +252,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
                           </span>
                         </div>
                       </td>
-                      <td>
+                      <td className="col-numeric jobs-panel-times">
                         <div>
                           {t('scheduler.table.lastRunPrefix', {
                             time: job.lastRunAt ? formatDate(job.lastRunAt, DATE_TIME_OPTIONS) : '—',
@@ -273,8 +264,8 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
                           })}
                         </div>
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                      <td className="col-actions">
+                        <div className="jobs-panel-row-actions">
                           {canManage && (
                             <>
                               <button
@@ -315,29 +306,29 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
             </table>
           </div>
         )}
-      </div>
+      </section>
 
       {/* Run History Card */}
       {selectedJobId && (
-        <div className="ui-subcard" data-testid="scheduled-job-runs-card" style={{ minWidth: 0 }}>
-          <h4 style={{ margin: '0 0 0.5rem' }}>{t('scheduler.runs.title')}</h4>
+        <section className="panel jobs-panel-card" data-testid="scheduled-job-runs-card">
+          <h4 className="jobs-panel-subtitle">{t('scheduler.runs.title')}</h4>
           {runs.length === 0 ? (
             <p className="muted-text">{t('scheduler.runs.empty')}</p>
           ) : (
-            <div style={{ overflowX: 'auto' }}>
+            <div className="table-wrap">
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>{t('scheduler.runs.table.startedAt')}</th>
+                    <th className="col-numeric">{t('scheduler.runs.table.startedAt')}</th>
                     <th>{t('scheduler.runs.table.status')}</th>
                     <th>{t('scheduler.runs.table.summary')}</th>
-                    <th>{t('scheduler.runs.table.generatedPdf')}</th>
+                    <th className="col-actions">{t('scheduler.runs.table.generatedPdf')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {runs.map((run) => (
                     <tr key={run.id} data-testid={`scheduled-run-row-${run.id}`}>
-                      <td>{formatDate(run.startedAt, DATE_TIME_OPTIONS)}</td>
+                      <td className="col-numeric">{formatDate(run.startedAt, DATE_TIME_OPTIONS)}</td>
                       <td>
                         <span
                           className={`badge ${
@@ -359,18 +350,17 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
                         {run.errorMessage ? (
                           <span className="error-text">{run.errorMessage}</span>
                         ) : (
-                          <code>{JSON.stringify(run.summary)}</code>
+                          <code className="mono-code jobs-panel-summary-code">{JSON.stringify(run.summary)}</code>
                         )}
                       </td>
-                      <td>
+                      <td className="col-actions">
                         {run.generatedFileId ? (
                           <a
                             href={buildApiUrl(`/ops/files/${encodeURIComponent(run.generatedFileId)}/download`)}
                             target="_blank"
                             rel="noreferrer"
-                            className="btn-secondary"
+                            className="btn-secondary jobs-panel-download-link"
                             data-testid={`download-scheduled-pdf-${run.id}`}
-                            style={{ textDecoration: 'none' }}
                           >
                             {t('scheduler.runs.downloadPdf', {
                               filename: run.generatedFilename ?? t('scheduler.runs.defaultFilename'),
@@ -386,7 +376,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
               </table>
             </div>
           )}
-        </div>
+        </section>
       )}
 
       {/* Create Scheduled Job Drawer with fixed footer */}
@@ -412,7 +402,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
           </>
         }
       >
-        <form onSubmit={(e) => void handleCreateJob(e)} style={{ display: 'grid', gap: '0.85rem' }}>
+        <form onSubmit={(e) => void handleCreateJob(e)} className="jobs-panel-drawer-form">
           <label>
             {t('scheduler.form.codeLabel')}
             <input
@@ -460,7 +450,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
             </select>
           </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+          <div className="jobs-panel-drawer-grid">
             <label>
               {t('scheduler.form.intervalUnitLabel')}
               <select
@@ -485,7 +475,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
             </label>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem' }}>
+          <div className="jobs-panel-drawer-grid">
             <label>
               {t('scheduler.form.runHourUtcLabel')}
               <input
@@ -510,7 +500,7 @@ export const ScheduledJobsPanel: React.FC<ScheduledJobsPanelProps> = ({ labId, c
             )}
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <label className="jobs-panel-check-label">
             <input
               type="checkbox"
               checked={isActive}

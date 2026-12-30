@@ -1377,3 +1377,238 @@ export async function deleteMolecularConstructLink(
     }
   );
 }
+
+export async function deleteMolecularPrimer(
+  pool: DbPool,
+  actor: MolecularActor,
+  primerId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_MOLECULAR_DELETE',
+      'Primer kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, MOLECULAR_MODULE_KEY);
+
+      const existingRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT id, code, name FROM public.molecular_primers WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [primerId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'PRIMER_NOT_FOUND', 'Silinecek primer bulunamadı.');
+      }
+
+      const depRes = await client.query<{ constructs: number }>(
+        `SELECT COUNT(*)::int AS constructs
+         FROM public.molecular_constructs
+         WHERE lab_id = $2 AND (forward_primer_id = $1 OR reverse_primer_id = $1)`,
+        [primerId, actor.labId]
+      );
+      const constructs = depRes.rows[0]?.constructs ?? 0;
+      const dependencies: Record<string, number> = {};
+      if (constructs > 0) dependencies.constructs = constructs;
+
+      if (constructs > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'MOLECULAR_PRIMER_IN_USE',
+          `Bu primer ${constructs} konstrükt kaydında kullanılıyor. Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayarak konstrükt bağlantısını ayırıp silebilirsiniz.`,
+          {
+            totalDependencies: constructs,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+
+      if (constructs > 0) {
+        await client.query(
+          `UPDATE public.molecular_constructs
+           SET forward_primer_id = CASE WHEN forward_primer_id = $1 THEN NULL ELSE forward_primer_id END,
+               reverse_primer_id = CASE WHEN reverse_primer_id = $1 THEN NULL ELSE reverse_primer_id END
+           WHERE lab_id = $2 AND (forward_primer_id = $1 OR reverse_primer_id = $1)`,
+          [primerId, actor.labId]
+        );
+      }
+
+      await client.query(
+        `DELETE FROM public.molecular_primers WHERE id = $1 AND lab_id = $2`,
+        [primerId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'molecular_biology.primer.deleted',
+        entityType: 'molecular_primer',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { code: existing.code, name: existing.name, force: Boolean(options?.force), cleanedDependencies: dependencies },
+      });
+
+      return { deletedId: existing.id, code: existing.code, cleanedDependencies: dependencies };
+    }
+  );
+}
+
+export async function deleteMolecularPlasmid(
+  pool: DbPool,
+  actor: MolecularActor,
+  plasmidId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_MOLECULAR_DELETE',
+      'Plazmid kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, MOLECULAR_MODULE_KEY);
+
+      const existingRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT id, code, name FROM public.molecular_plasmids WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [plasmidId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'PLASMID_NOT_FOUND', 'Silinecek plazmid bulunamadı.');
+      }
+
+      const depRes = await client.query<{ constructs: number }>(
+        `SELECT COUNT(*)::int AS constructs
+         FROM public.molecular_constructs
+         WHERE lab_id = $2 AND plasmid_id = $1`,
+        [plasmidId, actor.labId]
+      );
+      const constructs = depRes.rows[0]?.constructs ?? 0;
+      const dependencies: Record<string, number> = {};
+      if (constructs > 0) dependencies.constructs = constructs;
+
+      if (constructs > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'MOLECULAR_PLASMID_IN_USE',
+          `Bu plazmid ${constructs} konstrükt kaydında kullanılıyor. Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayarak konstrükt bağlantısını ayırıp silebilirsiniz.`,
+          {
+            totalDependencies: constructs,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+
+      if (constructs > 0) {
+        await client.query(
+          `UPDATE public.molecular_constructs SET plasmid_id = NULL WHERE plasmid_id = $1 AND lab_id = $2`,
+          [plasmidId, actor.labId]
+        );
+      }
+
+      await client.query(
+        `DELETE FROM public.molecular_plasmids WHERE id = $1 AND lab_id = $2`,
+        [plasmidId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'molecular_biology.plasmid.deleted',
+        entityType: 'molecular_plasmid',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { code: existing.code, name: existing.name, force: Boolean(options?.force), cleanedDependencies: dependencies },
+      });
+
+      return { deletedId: existing.id, code: existing.code, cleanedDependencies: dependencies };
+    }
+  );
+}
+
+export async function deleteMolecularConstruct(
+  pool: DbPool,
+  actor: MolecularActor,
+  constructId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_MOLECULAR_DELETE',
+      'Konstrükt kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      await assertModuleWritable(client, actor.labId, MOLECULAR_MODULE_KEY);
+
+      const existingRes = await client.query<{ id: string; code: string; name: string }>(
+        `SELECT id, code, name FROM public.molecular_constructs WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [constructId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'CONSTRUCT_NOT_FOUND', 'Silinecek konstrükt bulunamadı.');
+      }
+
+      const depRes = await client.query<{ links: number }>(
+        `SELECT COUNT(*)::int AS links FROM public.molecular_entity_links WHERE construct_id = $1 AND lab_id = $2`,
+        [constructId, actor.labId]
+      );
+      const links = depRes.rows[0]?.links ?? 0;
+      const dependencies: Record<string, number> = {};
+      if (links > 0) dependencies.entityLinks = links;
+
+      if (links > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'MOLECULAR_CONSTRUCT_HAS_LINKS',
+          `Bu konstrükte bağlı ${links} numune/deney/materyal bağlantısı bulunuyor. Kalıcı silmek için zorunlu silmeyi (force=true) doğrulayın.`,
+          {
+            totalDependencies: links,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+
+      await client.query(
+        `DELETE FROM public.molecular_entity_links WHERE construct_id = $1 AND lab_id = $2`,
+        [constructId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.molecular_constructs WHERE id = $1 AND lab_id = $2`,
+        [constructId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'molecular_biology.construct.deleted',
+        entityType: 'molecular_construct',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { code: existing.code, name: existing.name, force: Boolean(options?.force), cleanedDependencies: dependencies },
+      });
+
+      return { deletedId: existing.id, code: existing.code, cleanedDependencies: dependencies };
+    }
+  );
+}

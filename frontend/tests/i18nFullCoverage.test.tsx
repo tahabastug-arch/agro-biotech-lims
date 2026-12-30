@@ -341,11 +341,13 @@ describe('i18n Tur 3 Full Coverage — Dictionaries & Component Render Verificat
     const intentionalTurkishKeysInEn = new Set(['common.switchToTr']);
     const turkishCharRegex = /[ğĞşŞıİöÖüÜçÇ]/;
     const forbiddenIsoRegex = /iso\s*17025\s*certified/i;
+    const internalMilestoneRegex = /\(Y\d+\)/i;
 
     const emptyValues: string[] = [];
     const placeholderMismatches: string[] = [];
     const turkishLeaksInEn: string[] = [];
     const forbiddenIsoHits: string[] = [];
+    const internalMilestoneHits: string[] = [];
 
     for (const key of trKeys as Array<keyof typeof tr>) {
       const trVal = tr[key];
@@ -367,12 +369,20 @@ describe('i18n Tur 3 Full Coverage — Dictionaries & Component Render Verificat
       if (forbiddenIsoRegex.test(enVal)) {
         forbiddenIsoHits.push(`${key} => ${enVal}`);
       }
+
+      if (internalMilestoneRegex.test(trVal)) {
+        internalMilestoneHits.push(`tr:${key} => ${trVal}`);
+      }
+      if (internalMilestoneRegex.test(enVal)) {
+        internalMilestoneHits.push(`en:${key} => ${enVal}`);
+      }
     }
 
     expect(emptyValues).toEqual([]);
     expect(placeholderMismatches).toEqual([]);
     expect(turkishLeaksInEn).toEqual([]);
     expect(forbiddenIsoHits).toEqual([]);
+    expect(internalMilestoneHits).toEqual([]);
 
     expect(en['compliance.description']).toContain(
       'ISO/IEC 17025 Clause 7.11 data control support (optional e-signature)'

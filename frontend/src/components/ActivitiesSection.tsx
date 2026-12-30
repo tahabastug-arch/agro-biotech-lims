@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   createActivityApi,
+  deleteActivityApi,
   fetchActivitiesApi,
   fetchActivityMembersApi,
   grantActivityMemberApi,
   revokeActivityMemberApi,
   updateActivityApi,
 } from '../api/client.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { useI18n, type TranslationKey } from '../i18n/index.js';
 import type {
   ActivityMemberRole,
@@ -23,6 +25,7 @@ export interface ActivitiesSectionProps {
   projects: ProjectSummaryItem[];
   activeLabDisciplines: LabDisciplineItem[];
   canCreate: boolean;
+  isAdmin?: boolean;
 }
 
 const ACTIVITY_STATUS_KEYS: Record<ActivityStatus, TranslationKey> = {
@@ -44,10 +47,13 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
   projects,
   activeLabDisciplines,
   canCreate,
+  isAdmin = false,
 }) => {
   const { t } = useI18n();
   const [activities, setActivities] = useState<LaboratoryActivityItem[]>([]);
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<LaboratoryActivityItem | null>(null);
+  const [reopening, setReopening] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'standalone' | string>('all');
@@ -326,16 +332,16 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
       : status;
 
   return (
-    <section className="projects-section" data-testid="activities-section">
+    <section className="module-section projects-section activities-section" data-testid="activities-section">
       <div className="section-header">
         <div>
-          <h3>{t('activities.heading', { count: activities.length })}</h3>
+          <h2 className="section-title">{t('activities.heading', { count: activities.length })}</h2>
           <p className="section-subtitle">
             {t('activities.subtitle')}
           </p>
         </div>
 
-        <div className="ui-action-row">
+        <div className="section-actions">
           <select
             className="ui-select"
             aria-label={t('activities.filter.scopeAria')}
@@ -365,17 +371,16 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
 
       {showCreateForm && canCreate && (
         <form
-          className="card"
+          className="panel activities-create-form"
           onSubmit={(e) => void handleCreateSubmit(e)}
-          style={{ display: 'grid', gap: '0.75rem', marginBottom: '1rem' }}
         >
-          <h4>{t('activities.createForm.title')}</h4>
+          <h3 className="activities-card-title">{t('activities.createForm.title')}</h3>
           {createError && (
             <div className="error-banner" role="alert">
               {createError}
             </div>
           )}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem' }}>
+          <div className="activities-form-grid">
             <label>
               <span>{t('activities.form.linkedProject')}</span>
               <select value={formProjectId} onChange={(e) => setFormProjectId(e.target.value)}>
@@ -436,7 +441,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
               onChange={(e) => setFormDescription(e.target.value)}
             />
           </label>
-          <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+          <div className="activities-form-actions">
             <button type="button" className="secondary-btn" onClick={() => setShowCreateForm(false)}>
               {t('activities.actions.cancel')}
             </button>
@@ -460,20 +465,17 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           {t('activities.empty')}
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(260px, 1fr) minmax(320px, 1.4fr)', gap: '1rem', alignItems: 'start' }}>
-          <div className="projects-grid" style={{ gridTemplateColumns: '1fr' }}>
+        <div className="activities-split">
+          <div className="activities-list">
             {activities.map((activity) => {
               const isSelected = activity.id === selectedActivity?.id;
               return (
                 <article
                   key={activity.id}
-                  className="project-card"
-                  style={{
-                    borderColor: isSelected ? 'var(--accent)' : undefined,
-                  }}
+                  className={`project-card activities-item-card${isSelected ? ' activities-item-card-selected' : ''}`}
                 >
                   <div className="project-card-header">
-                    <span className="project-code">{activity.activityCode}</span>
+                    <span className="project-code mono-code">{activity.activityCode}</span>
                     <span className={`badge status-${activity.status}`}>
                       {getStatusLabel(activity.status)}
                     </span>
@@ -508,19 +510,60 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           </div>
 
           {selectedActivity && (
-            <div className="card" data-testid={`activity-detail-${selectedActivity.id}`} style={{ display: 'grid', gap: '0.85rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div className="panel activities-detail-panel" data-testid={`activity-detail-${selectedActivity.id}`}>
+              <div className="activities-detail-header">
                 <div>
-                  <span className="project-code">{selectedActivity.activityCode}</span>
-                  <h4 style={{ margin: '0.25rem 0 0' }}>{selectedActivity.title}</h4>
+                  <span className="project-code mono-code">{selectedActivity.activityCode}</span>
+                  <h3 className="activities-detail-title">{selectedActivity.title}</h3>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div className="activities-detail-actions">
                   <span className={`badge status-${selectedActivity.status}`}>
                     {getStatusLabel(selectedActivity.status)}
                   </span>
                   {canEditSelected && !editing && (
-                    <button type="button" className="secondary-btn" onClick={openEditForm}>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      data-testid="activity-edit-btn"
+                      onClick={openEditForm}
+                    >
                       {t('activities.actions.edit')}
+                    </button>
+                  )}
+                  {isAdmin &&
+                    (selectedActivity.status === 'archived' ||
+                      selectedActivity.status === 'cancelled') && (
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        data-testid="activity-reopen-btn"
+                        disabled={reopening}
+                        onClick={async () => {
+                          setReopening(true);
+                          setError(null);
+                          try {
+                            await updateActivityApi(selectedActivity.id, { status: 'active' });
+                            await loadActivities();
+                          } catch (err) {
+                            setError(
+                              err instanceof Error ? err.message : t('api.error.requestFailed')
+                            );
+                          } finally {
+                            setReopening(false);
+                          }
+                        }}
+                      >
+                        {t('adminCrud.actions.unarchive')}
+                      </button>
+                    )}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="ui-btn-danger"
+                      data-testid="activity-delete-btn"
+                      onClick={() => setDeleteTarget(selectedActivity)}
+                    >
+                      {t('adminCrud.actions.delete')}
                     </button>
                   )}
                 </div>
@@ -530,7 +573,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 <form
                   data-testid="activity-edit-form"
                   onSubmit={(e) => void handleEditSubmit(e)}
-                  className="ui-subcard"
+                  className="ui-subcard activities-edit-form"
                 >
                   <strong>{t('activities.editForm.title')}</strong>
                   {editError && (
@@ -547,7 +590,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                       onChange={(e) => setEditTitle(e.target.value)}
                     />
                   </label>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.5rem' }}>
+                  <div className="activities-edit-grid">
                     <label>
                       <span>{t('activities.form.type')}</span>
                       <input
@@ -607,10 +650,10 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                       onChange={(e) => setEditDescription(e.target.value)}
                     />
                   </label>
-                  <small style={{ opacity: 0.75 }}>
+                  <small className="activities-muted-note">
                     {t('activities.editForm.immutableNote')}
                   </small>
-                  <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                  <div className="activities-form-actions">
                     <button
                       type="button"
                       className="secondary-btn"
@@ -644,8 +687,8 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                     <div>
                       <dt>{t('activities.detail.typeAndAccess')}</dt>
                       <dd>
-                        <code>{selectedActivity.activityType}</code> •{' '}
-                        <code>{selectedActivity.accessLevel}</code>
+                        <code className="mono-code">{selectedActivity.activityType}</code> •{' '}
+                        <code className="mono-code">{selectedActivity.accessLevel}</code>
                       </dd>
                     </div>
                     <div>
@@ -672,14 +715,13 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
               />
 
               <div
-                className="card"
+                className="panel panel-compact activities-members-card"
                 data-testid={`activity-members-${selectedActivity.id}`}
-                style={{ display: 'grid', gap: '0.6rem', padding: '0.75rem' }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div className="activities-members-header">
                   <strong>{t('activities.members.title')}</strong>
                   {membersData && (
-                    <small style={{ opacity: 0.75 }}>
+                    <small className="activities-muted-note">
                       {t('activities.members.summary', {
                         memberCount: membersData.members.length,
                         leadCount: membersData.activeLeadCount,
@@ -699,30 +741,18 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 ) : !membersData || membersData.members.length === 0 ? (
                   <div className="empty-state">{t('activities.members.empty')}</div>
                 ) : (
-                  <div style={{ display: 'grid', gap: '0.45rem' }}>
+                  <div className="activities-members-list">
                     {membersData.members.map((member) => {
                       const isLastActiveLead =
                         member.role === 'activity_lead' && membersData.activeLeadCount <= 1;
 
                       return (
-                        <div
-                          key={member.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: '0.5rem',
-                            flexWrap: 'wrap',
-                            padding: '0.35rem 0.5rem',
-                            borderRadius: '6px',
-                            border: '1px solid var(--border-default)',
-                          }}
-                        >
+                        <div key={member.id} className="activities-member-row">
                           <div>
                             <strong>{member.fullName}</strong>{' '}
-                            <small style={{ opacity: 0.75 }}>({member.email})</small>
-                            <div style={{ fontSize: '0.85em', opacity: 0.85 }}>
-                              <code>{t(ACTIVITY_ROLE_KEYS[member.role])}</code>
+                            <small className="activities-muted-note">({member.email})</small>
+                            <div className="activities-member-role">
+                              <code className="mono-code">{t(ACTIVITY_ROLE_KEYS[member.role])}</code>
                               {!member.labMemberActive && (
                                 <span className="text-danger eln-inline-badge">
                                   {t('activities.members.inactiveLabMembership')}
@@ -732,9 +762,9 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                           </div>
 
                           {membersData.canManageMembers && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            <div className="activities-member-actions">
                               {isLastActiveLead && (
-                                <small style={{ opacity: 0.75 }}>
+                                <small className="activities-muted-note">
                                   {t('activities.members.lastLeadWarning')}
                                 </small>
                               )}
@@ -762,7 +792,7 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
                 {membersData?.canManageMembers && (
                   <form
                     onSubmit={(e) => void handleGrantMember(e)}
-                    style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center', marginTop: '0.25rem' }}
+                    className="activities-add-member-form"
                   >
                     <select
                       aria-label={t('activities.members.selectUserAria')}
@@ -800,6 +830,30 @@ export const ActivitiesSection: React.FC<ActivitiesSectionProps> = ({
           )}
         </div>
       )}
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget ? `${deleteTarget.activityCode} — ${deleteTarget.title}` : ''}
+        testIdPrefix="activity"
+        onConfirmDelete={async (force) => {
+          if (!deleteTarget) return;
+          const target = deleteTarget;
+          await deleteActivityApi(target.id, { force });
+          if (selectedActivityId === target.id) {
+            setSelectedActivityId(null);
+          }
+          await loadActivities();
+        }}
+        onArchiveInstead={
+          deleteTarget && deleteTarget.status !== 'archived'
+            ? async () => {
+                await updateActivityApi(deleteTarget.id, { status: 'archived' });
+                await loadActivities();
+              }
+            : undefined
+        }
+      />
     </section>
   );
 };

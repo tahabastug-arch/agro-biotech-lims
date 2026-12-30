@@ -3,12 +3,14 @@ import { useI18n, type TranslationKey } from '../i18n/index.js';
 import {
   assignStorageSlotApi,
   createStorageContainerApi,
+  deleteStorageContainerApi,
   fetchSamples,
   getStorageContainerDetailApi,
   listInventoryItemsApi,
   listStorageContainersApi,
   moveStorageSlotApi,
   removeStorageSlotApi,
+  updateStorageContainerApi,
 } from '../api/client.js';
 import type {
   ActiveLabContext,
@@ -23,6 +25,8 @@ import type {
   StorageSlotTargetType,
 } from '../types/api.js';
 import { LabelPrintDrawer } from './LabelPrintDrawer.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
+import { AnimatedNumber } from './ui/AnimatedNumber.js';
 import { Drawer } from './ui/Drawer.js';
 
 interface StoragePlateMapPanelProps {
@@ -87,6 +91,16 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
   canWrite,
 }) => {
   const { t } = useI18n();
+  const isLabAdmin = activeLab.role === 'lab_admin';
+  const [editOpen, setEditOpen] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    locationId: '',
+    description: '',
+    isActive: true,
+  });
+  const [deleteContainerOpen, setDeleteContainerOpen] = useState(false);
   const [containers, setContainers] = useState<StorageContainerSummary[]>([]);
   const [occupancy, setOccupancy] = useState<StorageOccupancyOverview | null>(null);
   const [selectedContainerId, setSelectedContainerId] = useState<string | null>(null);
@@ -400,30 +414,36 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
   return (
     <div className="plate-map-root" data-testid="storage-plate-map-panel">
       {/* KPI Doluluk Özeti */}
-      {occupancy && (
+      {occupancy && (() => {
+        const rateParts = t('plateMap.kpi.rateFormat', { rate: '__N__' }).split('__N__');
+        return (
         <div className="plate-occupancy-grid">
           <div className="plate-occupancy-card">
             <span className="metric-label">{t('plateMap.kpi.activeContainers')}</span>
             <strong className="metric-value tabular-nums">
-              {occupancy.activeContainers} / {occupancy.totalContainers}
+              <AnimatedNumber value={occupancy.activeContainers} /> / <AnimatedNumber value={occupancy.totalContainers} />
             </strong>
           </div>
           <div className="plate-occupancy-card">
             <span className="metric-label">{t('plateMap.kpi.occupiedSlots')}</span>
             <strong className="metric-value tabular-nums">
-              {occupancy.occupiedSlots}
+              <AnimatedNumber value={occupancy.occupiedSlots} />
             </strong>
           </div>
           <div className="plate-occupancy-card">
             <span className="metric-label">{t('plateMap.kpi.availableSlots')}</span>
             <strong className="metric-value tabular-nums">
-              {occupancy.availableSlots}
+              <AnimatedNumber value={occupancy.availableSlots} />
             </strong>
           </div>
           <div className="plate-occupancy-card">
             <span className="metric-label">{t('plateMap.kpi.occupancyRate')}</span>
             <strong className="metric-value tabular-nums">
-              {t('plateMap.kpi.rateFormat', { rate: occupancy.occupancyRate })}
+              <AnimatedNumber
+                value={occupancy.occupancyRate}
+                prefix={rateParts[0] || undefined}
+                suffix={rateParts[1] || undefined}
+              />
             </strong>
             <div className="plate-occupancy-bar" aria-hidden="true">
               <div
@@ -433,7 +453,8 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {errorMsg && (
         <div className="error-banner" role="alert">
@@ -459,7 +480,7 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
         <aside className="plate-container-sidebar">
           <div className="plate-slot-inspector-header">
             <strong>{t('plateMap.sidebar.title', { count: containers.length })}</strong>
-            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+            <div className="plate-sidebar-actions">
               <button
                 type="button"
                 className="secondary-btn small-btn"
@@ -554,7 +575,7 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
             <>
               <div className="plate-board-header">
                 <div>
-                  <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <div className="plate-board-badges">
                     <code className="mono-code">{detail.code}</code>
                     <span className="badge badge-neutral">
                       {t(CONTAINER_TYPE_KEYS[detail.containerType])}
@@ -567,8 +588,8 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
                       })}
                     </span>
                   </div>
-                  <h4 style={{ margin: '6px 0 2px' }}>{detail.name}</h4>
-                  <p className="sample-submeta" style={{ margin: 0 }}>
+                  <h4 className="plate-board-title">{detail.name}</h4>
+                  <p className="sample-submeta plate-board-meta tabular-nums">
                     {t('plateMap.board.metaLine', {
                       location: detail.locationName
                         ? `${detail.locationCode} — ${detail.locationName}`
@@ -583,7 +604,7 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
                   </p>
                 </div>
 
-                <div style={{ minWidth: '210px' }}>
+                <div className="plate-board-search">
                   <input
                     type="search"
                     className="ui-input"
@@ -592,6 +613,34 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
                     value={wellSearch}
                     onChange={(e) => setWellSearch(e.target.value)}
                   />
+                  {isLabAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        data-testid="storage-container-edit-btn"
+                        onClick={() => {
+                          setEditForm({
+                            name: detail.name,
+                            locationId: detail.locationId ?? '',
+                            description: detail.description ?? '',
+                            isActive: detail.isActive,
+                          });
+                          setEditOpen(true);
+                        }}
+                      >
+                        {t('adminCrud.actions.edit')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-btn-danger"
+                        data-testid="storage-container-delete-btn"
+                        onClick={() => setDeleteContainerOpen(true)}
+                      >
+                        {t('adminCrud.actions.delete')}
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -789,8 +838,8 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
                       </dl>
 
                       {canWrite && (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <div className="plate-inspector-actions-stack">
+                          <div className="plate-inspector-actions">
                             <button
                               type="button"
                               className="secondary-btn"
@@ -814,12 +863,7 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
                           {/* Farklı konteynere veya koordinata taşıma */}
                           <form
                             onSubmit={handleManualMove}
-                            style={{
-                              display: 'grid',
-                              gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-                              gap: '8px',
-                              alignItems: 'end',
-                            }}
+                            className="plate-move-form"
                           >
                             <label className="form-field">
                               <span>{t('plateMap.inspector.targetContainer')}</span>
@@ -1131,6 +1175,124 @@ export const StoragePlateMapPanel: React.FC<StoragePlateMapPanelProps> = ({
           </div>
         </form>
       </Drawer>
+      <Drawer
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setEditOpen(false)}
+              disabled={editSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="storage-container-edit-save-btn"
+              disabled={editSaving || !detail || !editForm.name.trim()}
+              onClick={async () => {
+                if (!detail) return;
+                setEditSaving(true);
+                setErrorMsg(null);
+                try {
+                  await updateStorageContainerApi(detail.id, {
+                    name: editForm.name.trim(),
+                    locationId: editForm.locationId || null,
+                    description: editForm.description.trim() || null,
+                    isActive: editForm.isActive,
+                  });
+                  setSuccessMsg(t('adminCrud.feedback.updated', { label: detail.code }));
+                  setEditOpen(false);
+                  await loadContainers();
+                  await loadContainerDetail(detail.id);
+                } catch (err) {
+                  setErrorMsg(err instanceof Error ? err.message : t('api.error.requestFailed'));
+                } finally {
+                  setEditSaving(false);
+                }
+              }}
+            >
+              {editSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        <div className="phase2-drawer-body">
+          <label className="field-label">
+            <span>{t('adminCrud.fields.name')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editForm.name}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('plateMap.sidebar.filterByLocationAria')}</span>
+            <select
+              className="ui-select"
+              value={editForm.locationId}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, locationId: e.target.value }))}
+            >
+              <option value="">{t('plateMap.board.locationNotSpecified')}</option>
+              {locations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.locationCode} — {loc.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.description')}</span>
+            <textarea
+              className="ui-textarea"
+              rows={3}
+              value={editForm.description}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, description: e.target.value }))}
+            />
+          </label>
+          <label className="checkbox-inline">
+            <input
+              type="checkbox"
+              checked={editForm.isActive}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+            />
+            <span>{t('adminCrud.actions.activate')}</span>
+          </label>
+        </div>
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={deleteContainerOpen && Boolean(detail)}
+        onClose={() => setDeleteContainerOpen(false)}
+        itemLabel={detail ? `${detail.code} — ${detail.name}` : ''}
+        testIdPrefix="storage-container"
+        onConfirmDelete={async (force) => {
+          if (!detail) return;
+          const label = `${detail.code} — ${detail.name}`;
+          await deleteStorageContainerApi(detail.id, force);
+          setSuccessMsg(t('adminCrud.feedback.deleted', { label }));
+          setSelectedContainerId(null);
+          setDetail(null);
+          await loadContainers();
+        }}
+        onArchiveInstead={
+          detail && detail.isActive
+            ? async () => {
+                await updateStorageContainerApi(detail.id, { isActive: false });
+                setSuccessMsg(t('adminCrud.feedback.archived', { label: detail.code }));
+                await loadContainers();
+                await loadContainerDetail(detail.id);
+              }
+            : undefined
+        }
+      />
+
       <LabelPrintDrawer
         open={labelDrawerOpen}
         onClose={() => setLabelDrawerOpen(false)}

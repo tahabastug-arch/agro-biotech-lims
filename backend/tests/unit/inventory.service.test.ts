@@ -4,6 +4,7 @@ import {
   createAuthorizedInventoryItem,
   createAuthorizedInventoryLot,
   createAuthorizedStorageLocation,
+  deleteAuthorizedInventoryItem,
   recordAuthorizedStockMovement,
 } from '../../src/modules/inventory/inventory.service.js';
 import { AppError } from '../../src/security/errors.js';
@@ -85,5 +86,29 @@ describe('inventory.service authorization and validation', () => {
         unit: 'mL',
       })
     ).rejects.toBeInstanceOf(AppError);
+  });
+
+  it('blocks non-lab_admin roles from permanently deleting inventory items', async () => {
+    await expect(
+      deleteAuthorizedInventoryItem(
+        dummyPool,
+        viewerActor,
+        '33333333-3333-4333-8333-333333333333'
+      )
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN_INVENTORY_DELETE',
+    });
+
+    await expect(
+      deleteAuthorizedInventoryItem(
+        dummyPool,
+        researcherActor,
+        '33333333-3333-4333-8333-333333333333'
+      )
+    ).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'FORBIDDEN_INVENTORY_DELETE',
+    });
   });
 });

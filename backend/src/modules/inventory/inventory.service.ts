@@ -196,6 +196,16 @@ function assertCanWriteInventory(role: LabRole): void {
   }
 }
 
+function assertCanDeleteInventory(role: LabRole): void {
+  if (role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_INVENTORY_DELETE',
+      'Stok kalemini kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+}
+
 function resolveMovementDirection(
   movementType: StockMovementType,
   requestedDirection?: 1 | -1
@@ -1184,6 +1194,89 @@ export async function archiveAuthorizedInventoryItem(
         metadata: { itemCode: item.itemCode },
       });
       return item;
+    }
+  );
+}
+
+export async function deleteAuthorizedInventoryItem(
+  pool: DbPool,
+  actor: InventoryWriteActorParams,
+  itemId: string
+): Promise<{ deletedId: string; itemCode: string }> {
+  assertCanDeleteInventory(actor.role);
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        item_code: string;
+        name: string;
+        material_type: InventoryMaterialType;
+      }>(
+        `SELECT id, item_code, name, material_type
+         FROM public.inventory_items
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [itemId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'INVENTORY_ITEM_NOT_FOUND', 'Stok kalemi bulunamadı.');
+      }
+
+      const depRes = await client.query<{ lot_count: number; movement_count: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.inventory_lots WHERE inventory_item_id = $1 AND lab_id = $2) AS lot_count,
+           (SELECT COUNT(*)::int FROM public.inventory_stock_movements WHERE inventory_item_id = $1 AND lab_id = $2) AS movement_count`,
+        [itemId, actor.labId]
+      );
+      const lotCount = depRes.rows[0]?.lot_count ?? 0;
+      const movementCount = depRes.rows[0]?.movement_count ?? 0;
+
+      if (lotCount > 0 || movementCount > 0) {
+        throw new AppError(
+          409,
+          'INVENTORY_ITEM_HAS_DEPENDENCIES',
+          `Bu stok kalemine bağlı ${lotCount} lot ve ${movementCount} stok hareketi bulunuyor. Denetim izini korumak için kalıcı silme yerine "Arşivle" aksiyonunu kullanın.`
+        );
+      }
+
+      try {
+        await client.query(
+          `DELETE FROM public.inventory_items WHERE id = $1 AND lab_id = $2`,
+          [itemId, actor.labId]
+        );
+      } catch (error) {
+        const pgErr = error as { code?: string };
+        if (pgErr?.code === '23503') {
+          throw new AppError(
+            409,
+            'INVENTORY_ITEM_HAS_DEPENDENCIES',
+            'Bu stok kalemi besi ortamı reçetesi veya diğer laboratuvar kayıtlarıyla ilişkili olduğu için kalıcı olarak silinemez. Bunun yerine "Arşivle" aksiyonunu kullanın.'
+          );
+        }
+        mapPgError(error);
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'inventory.item.deleted',
+        entityType: 'inventory_item',
+        entityId: itemId,
+        ipAddress: actor.ipAddress,
+        metadata: {
+          itemCode: existing.item_code,
+          name: existing.name,
+          materialType: existing.material_type,
+        },
+      });
+
+      return {
+        deletedId: itemId,
+        itemCode: existing.item_code,
+      };
     }
   );
 }

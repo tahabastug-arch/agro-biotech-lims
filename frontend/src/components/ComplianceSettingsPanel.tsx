@@ -165,7 +165,7 @@ export const ComplianceSettingsPanel: React.FC<ComplianceSettingsPanelProps> = (
           </div>
 
           {canManage && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <div className="compliance-save-row">
               <button
                 type="submit"
                 className="btn-primary"

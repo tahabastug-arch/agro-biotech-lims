@@ -6,6 +6,7 @@ import {
   commitWorklistToDatasetApi,
   commitWorklistToRunApi,
   createWorklistApi,
+  deleteWorklistApi,
   deleteWorklistItemApi,
   fetchAnalyticalMethodsApi,
   fetchAnalyticalRunsApi,
@@ -38,6 +39,8 @@ import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
 import { InstrumentParserDrawer } from './InstrumentParserDrawer.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiSelect } from './ui/UiSelect.js';
+import { supportsSvgDom } from '../utils/domEnv.js';
 
 export interface WorklistsSectionProps {
   activeLab: ActiveLabContext;
@@ -114,6 +117,7 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
   canWrite,
 }) => {
   const { t } = useI18n();
+  const isAdmin = activeLab.role === 'lab_admin';
   const [worklists, setWorklists] = useState<WorklistSummaryItem[]>([]);
   const [selectedWorklistId, setSelectedWorklistId] = useState<string | null>(null);
   const [detailWorklist, setDetailWorklist] = useState<WorklistSummaryItem | null>(null);
@@ -185,6 +189,28 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
     kind: 'commit_dataset' | 'commit_run' | 'approve_worklist';
     label: string;
   } | null>(null);
+
+  const [editOpen, setEditOpen] = useState(false);
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editForm, setEditForm] = useState({
+    title: '',
+    projectId: '',
+    equipmentId: '',
+    analyticalMethodId: '',
+    notes: '',
+  });
+
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteForceConfirm, setDeleteForceConfirm] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [reopening, setReopening] = useState(false);
+
+  const [wellAddRole, setWellAddRole] = useState<WellRole>('sample');
+  const [wellAddSampleId, setWellAddSampleId] = useState('');
+  const [wellAddAnalyte, setWellAddAnalyte] = useState('');
+  const [wellAddUnit, setWellAddUnit] = useState('');
+  const [wellAddSubmitting, setWellAddSubmitting] = useState(false);
 
   const loadWorklists = useCallback(async () => {
     setLoading(true);
@@ -324,8 +350,14 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
         notes: '',
       });
       setNotice(t('worklists.notice.created', { code: res.worklist.code }));
-      await loadWorklists();
+      setStatusFilter('');
+      setSearchText('');
+      setDetailWorklist(res.worklist);
+      setItems([]);
+      setDraftEdits({});
       setSelectedWorklistId(res.worklist.id);
+      const listRes = await listWorklistsApi({});
+      setWorklists(listRes.worklists);
     } catch (err) {
       setError(err instanceof Error ? err.message : t('worklists.error.create'));
     } finally {
@@ -565,6 +597,137 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
     }
   };
 
+  const handleOpenEditWorklist = () => {
+    if (!detailWorklist) return;
+    setEditForm({
+      title: detailWorklist.title,
+      projectId: detailWorklist.projectId ?? '',
+      equipmentId: detailWorklist.equipmentId ?? '',
+      analyticalMethodId: detailWorklist.analyticalMethodId ?? '',
+      notes: detailWorklist.notes ?? '',
+    });
+    setEditOpen(true);
+  };
+
+  const handleUpdateWorklist = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailWorklist) return;
+    setEditSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await updateWorklistApi(detailWorklist.id, {
+        title: editForm.title.trim(),
+        projectId: editForm.projectId || null,
+        equipmentId: editForm.equipmentId || null,
+        analyticalMethodId: editForm.analyticalMethodId || null,
+        notes: editForm.notes.trim() || null,
+      });
+      setDetailWorklist(res.worklist);
+      setEditOpen(false);
+      setNotice(t('worklists.notice.updated'));
+      await loadWorklists();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('worklists.error.update'));
+    } finally {
+      setEditSubmitting(false);
+    }
+  };
+
+  const handleReopenDraft = async () => {
+    if (!detailWorklist) return;
+    setReopening(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await updateWorklistApi(detailWorklist.id, { status: 'draft' });
+      setDetailWorklist(res.worklist);
+      setNotice(t('worklists.notice.reopened'));
+      await loadWorklists();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('worklists.error.reopen'));
+    } finally {
+      setReopening(false);
+    }
+  };
+
+  const handleDeleteWorklist = async () => {
+    if (!detailWorklist) return;
+    setDeleteSubmitting(true);
+    setDeleteError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await deleteWorklistApi(detailWorklist.id, {
+        force: deleteForceConfirm,
+      });
+      setDeleteOpen(false);
+      setDeleteForceConfirm(false);
+      setSelectedWorklistId(null);
+      setDetailWorklist(null);
+      setItems([]);
+      setDraftEdits({});
+      setNotice(t('worklists.notice.deleted', { code: res.code }));
+      await loadWorklists();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : t('worklists.error.delete');
+      setDeleteError(msg);
+      if (
+        err instanceof ApiClientError &&
+        (err.code === 'WORKLIST_APPROVED_DELETE_REQUIRES_FORCE' ||
+          err.code === 'WORKLIST_HAS_LINKED_RESULTS')
+      ) {
+        return;
+      }
+      setError(msg);
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
+  const handleQuickAddToWell = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detailWorklist || !selectedWellCoord) return;
+    setWellAddSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await bulkAddWorklistItemsApi(detailWorklist.id, {
+        autoAssignPlate: false,
+        items: [
+          {
+            plateRow: selectedWellCoord.row,
+            plateCol: selectedWellCoord.col,
+            plateLabel: selectedWellCoord.label,
+            wellRole: wellAddRole,
+            sampleId: wellAddRole === 'sample' ? wellAddSampleId || null : null,
+            analyteName: wellAddAnalyte.trim() || null,
+            unitText: wellAddUnit.trim() || null,
+          },
+        ],
+      });
+      setDetailWorklist(res.worklist);
+      setItems(res.items);
+      const nextDrafts: Record<string, ItemEditDraft> = {};
+      for (const it of res.items) {
+        nextDrafts[it.id] = {
+          measuredValue: it.measuredValue !== null ? String(it.measuredValue) : '',
+          qcFlag: it.qcFlag,
+          status: it.status,
+          notes: it.notes ?? '',
+        };
+      }
+      setDraftEdits(nextDrafts);
+      setWellAddSampleId('');
+      setNotice(t('worklists.notice.wellAdded', { label: selectedWellCoord.label }));
+      void loadWorklists();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('worklists.error.bulkAdd'));
+    } finally {
+      setWellAddSubmitting(false);
+    }
+  };
+
   const plateRows = detailWorklist?.plateRows ?? 8;
   const plateCols = detailWorklist?.plateCols ?? 12;
   const selectedWellItem = selectedWellCoord
@@ -612,18 +775,20 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
         />
-        <select
+        <UiSelect
           className="ui-select"
+          testId="worklists-status-filter"
+          ariaLabel={t('worklists.filters.allStatuses')}
           value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as WorklistStatus | '')}
-        >
-          <option value="">{t('worklists.filters.allStatuses')}</option>
-          {(Object.keys(WORKLIST_STATUS_KEYS) as WorklistStatus[]).map((st) => (
-            <option key={st} value={st}>
-              {t(WORKLIST_STATUS_KEYS[st])}
-            </option>
-          ))}
-        </select>
+          onValueChange={(val) => setStatusFilter(val as WorklistStatus | '')}
+          options={[
+            { value: '', label: t('worklists.filters.allStatuses') },
+            ...(Object.keys(WORKLIST_STATUS_KEYS) as WorklistStatus[]).map((st) => ({
+              value: st,
+              label: t(WORKLIST_STATUS_KEYS[st]),
+            })),
+          ]}
+        />
       </div>
 
       <div className="worklists-split-layout">
@@ -635,7 +800,26 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
           {loading ? (
             <div className="empty-state">{t('worklists.list.loading')}</div>
           ) : worklists.length === 0 ? (
-            <div className="empty-state">{t('worklists.list.empty')}</div>
+            <div className="empty-state empty-state-compact">
+              {supportsSvgDom() && (
+                <div className="empty-state-icon" aria-hidden="true">
+                  <svg
+                    width="18"
+                    height="18"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="2" y="2" width="12" height="12" rx="1.6" />
+                    <path d="M5 6h6M5 9.5h4" />
+                  </svg>
+                </div>
+              )}
+              <p className="empty-state-message">{t('worklists.list.empty')}</p>
+            </div>
           ) : (
             <div className="worklists-card-list">
               {worklists.map((wl) => {
@@ -674,14 +858,38 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
         {/* Right Detail Workspace */}
         <div className="worklists-detail-pane">
           {!detailWorklist ? (
-            <div className="empty-state">{t('worklists.detail.selectPrompt')}</div>
+            <div className="empty-state">
+              {supportsSvgDom() && (
+                <div className="empty-state-icon" aria-hidden="true">
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <rect x="2" y="2" width="12" height="12" rx="1.6" />
+                    <circle cx="5.2" cy="5.2" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="8" cy="5.2" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="10.8" cy="5.2" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="5.2" cy="8.2" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="8" cy="8.2" r="0.85" fill="currentColor" stroke="none" />
+                    <circle cx="10.8" cy="8.2" r="0.85" fill="currentColor" stroke="none" />
+                  </svg>
+                </div>
+              )}
+              <p className="empty-state-message">{t('worklists.detail.selectPrompt')}</p>
+            </div>
           ) : detailLoading ? (
             <div className="empty-state">{t('worklists.detail.loading')}</div>
           ) : (
             <>
               <div className="worklist-detail-header">
-                <div style={{ minWidth: 0 }}>
-                  <div className="worklist-card-top" style={{ justifyContent: 'flex-start', gap: '8px' }}>
+                <div className="worklist-detail-heading-block">
+                  <div className="worklist-card-top worklist-detail-badges-top">
                     <span className="mono-code">{detailWorklist.code}</span>
                     <span className={`badge ${WORKLIST_STATUS_BADGE[detailWorklist.status]}`}>
                       {t(WORKLIST_STATUS_KEYS[detailWorklist.status])}
@@ -691,7 +899,7 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
                     </span>
                   </div>
                   <h3 className="worklist-detail-title">{detailWorklist.title}</h3>
-                  <div className="phase2-summary-badges" style={{ marginTop: '6px' }}>
+                  <div className="phase2-summary-badges worklist-detail-summary-badges">
                     <span className="badge badge-slate">
                       {t('worklists.detail.badgeWells', { count: detailWorklist.totalItems })}
                     </span>
@@ -739,7 +947,7 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
                   </div>
 
                   {!isLocked && (
-                    <div className="ui-action-row" style={{ flexWrap: 'wrap' }}>
+                    <div className="ui-action-row worklist-detail-actions-wrap">
                       <button
                         type="button"
                         className="secondary-btn btn-sm"
@@ -790,12 +998,69 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
                         type="button"
                         className="secondary-btn btn-sm"
                         data-testid="worklist-approve-btn"
+                        disabled={items.length === 0}
+                        title={
+                          items.length === 0
+                            ? t('worklists.actions.approveDisabledEmpty')
+                            : undefined
+                        }
                         onClick={() => void handleApproveWorklist()}
                       >
                         {t('worklists.actions.approveWorklist')}
                       </button>
+                      <button
+                        type="button"
+                        className="secondary-btn btn-sm"
+                        data-testid="worklist-edit-open-btn"
+                        onClick={handleOpenEditWorklist}
+                      >
+                        {t('worklists.actions.editWorklist')}
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          className="ui-btn-danger-outline btn-sm"
+                          data-testid="worklist-delete-open-btn"
+                          onClick={() => {
+                            setDeleteForceConfirm(false);
+                            setDeleteError(null);
+                            setDeleteOpen(true);
+                          }}
+                        >
+                          {t('worklists.actions.deleteWorklist')}
+                        </button>
+                      )}
                     </div>
                   )}
+
+                  {isLocked &&
+                    isAdmin &&
+                    (detailWorklist.status === 'approved' ||
+                      detailWorklist.status === 'cancelled') && (
+                      <div className="ui-action-row worklist-detail-actions-wrap">
+                        <button
+                          type="button"
+                          className="secondary-btn btn-sm"
+                          data-testid="worklist-reopen-draft-btn"
+                          disabled={reopening}
+                          onClick={() => void handleReopenDraft()}
+                        >
+                          {t('worklists.actions.reopenDraft')}
+                        </button>
+                        <button
+                          type="button"
+                          className="ui-btn-danger-outline btn-sm"
+                          data-testid="worklist-delete-open-btn"
+                          onClick={() => {
+                            setDeleteForceConfirm(false);
+                            setDeleteError(null);
+                            setDeleteOpen(true);
+                          }}
+                        >
+                          {t('worklists.actions.deleteWorklist')}
+                        </button>
+                      </div>
+                    )}
                 </div>
               </div>
 
@@ -803,7 +1068,13 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
               {viewMode === 'table' && (
                 <div className="table-scroll-x" data-testid="worklist-table-view">
                   {items.length === 0 ? (
-                    <div className="empty-state">{t('worklists.table.empty')}</div>
+                    <div className="empty-state">
+                      {isLocked
+                        ? t('worklists.table.emptyLocked', {
+                            status: t(WORKLIST_STATUS_KEYS[detailWorklist.status]),
+                          })
+                        : t('worklists.table.empty')}
+                    </div>
                   ) : (
                     <table className="data-table">
                       <thead>
@@ -1172,10 +1443,85 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
                             </select>
                           </label>
                         </div>
-                      ) : (
-                        <p className="muted-text small-text" style={{ margin: 0 }}>
-                          {t('worklists.inspector.emptyPrompt', { label: selectedWellCoord.label })}
+                      ) : isLocked ? (
+                        <p className="muted-text small-text worklist-inspector-empty">
+                          {t('worklists.inspector.emptyLockedPrompt', {
+                            label: selectedWellCoord.label,
+                          })}
                         </p>
+                      ) : (
+                        <form
+                          className="phase2-drawer-body"
+                          data-testid="worklist-well-quick-add-form"
+                          onSubmit={(e) => void handleQuickAddToWell(e)}
+                        >
+                          <p className="muted-text small-text worklist-inspector-empty">
+                            {t('worklists.inspector.emptyPrompt', {
+                              label: selectedWellCoord.label,
+                            })}
+                          </p>
+                          <div className="phase2-form-grid">
+                            <label>
+                              {t('worklists.inspector.wellRoleLabel')}
+                              <select
+                                data-testid="wl-quick-add-role-select"
+                                value={wellAddRole}
+                                onChange={(e) => setWellAddRole(e.target.value as WellRole)}
+                              >
+                                {(Object.keys(WELL_ROLE_KEYS) as WellRole[]).map((role) => (
+                                  <option key={role} value={role}>
+                                    {t(WELL_ROLE_KEYS[role])}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            {wellAddRole === 'sample' && (
+                              <label>
+                                {t('worklists.inspector.sampleLabel')}
+                                <select
+                                  data-testid="wl-quick-add-sample-select"
+                                  value={wellAddSampleId}
+                                  onChange={(e) => setWellAddSampleId(e.target.value)}
+                                >
+                                  <option value="">{t('worklists.inspector.sampleNone')}</option>
+                                  {samples.map((smp) => (
+                                    <option key={smp.id} value={smp.id}>
+                                      {smp.sampleCode} — {smp.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            )}
+                            <label>
+                              {t('worklists.inspector.analyteLabel')}
+                              <input
+                                value={wellAddAnalyte}
+                                onChange={(e) => setWellAddAnalyte(e.target.value)}
+                                placeholder={t('worklists.bulkAddDrawer.analyteNamePlaceholder')}
+                              />
+                            </label>
+                            <label>
+                              {t('worklists.inspector.unitLabel')}
+                              <input
+                                value={wellAddUnit}
+                                onChange={(e) => setWellAddUnit(e.target.value)}
+                                placeholder={t('worklists.bulkAddDrawer.unitTextPlaceholder')}
+                              />
+                            </label>
+                          </div>
+                          <div className="ui-action-row">
+                            <button
+                              type="submit"
+                              className="primary-btn btn-sm"
+                              data-testid="worklist-well-quick-add-btn"
+                              disabled={wellAddSubmitting}
+                            >
+                              {wellAddSubmitting
+                                ? t('worklists.inspector.addingWellBtn')
+                                : t('worklists.inspector.addWellBtn')}
+                            </button>
+                          </div>
+                        </form>
                       )}
                     </div>
                   )}
@@ -1557,6 +1903,166 @@ export const WorklistsSection: React.FC<WorklistsSectionProps> = ({
             await loadWorklists();
           }}
         />
+      )}
+
+      {/* Edit Worklist Drawer */}
+      {detailWorklist && (
+        <Drawer
+          open={editOpen}
+          onClose={() => setEditOpen(false)}
+          title={t('worklists.editDrawer.title')}
+          subtitle={t('worklists.editDrawer.subtitle')}
+          footer={
+            <div className="drawer-footer-actions">
+              <button type="button" className="secondary-btn" onClick={() => setEditOpen(false)}>
+                {t('worklists.actions.cancel')}
+              </button>
+              <button
+                type="submit"
+                form="worklist-edit-form"
+                className="primary-btn"
+                data-testid="worklist-edit-submit-btn"
+                disabled={editSubmitting}
+              >
+                {editSubmitting
+                  ? t('worklists.editDrawer.submitting')
+                  : t('worklists.editDrawer.submit')}
+              </button>
+            </div>
+          }
+        >
+          <form
+            id="worklist-edit-form"
+            className="phase2-drawer-body"
+            onSubmit={(e) => void handleUpdateWorklist(e)}
+          >
+            <label className="phase2-full-label">
+              {t('worklists.createDrawer.titleLabel')}
+              <input
+                required
+                value={editForm.title}
+                onChange={(e) => setEditForm((p) => ({ ...p, title: e.target.value }))}
+              />
+            </label>
+            <div className="phase2-form-grid">
+              <label>
+                {t('worklists.createDrawer.projectLabel')}
+                <select
+                  value={editForm.projectId}
+                  onChange={(e) => setEditForm((p) => ({ ...p, projectId: e.target.value }))}
+                >
+                  <option value="">{t('worklists.createDrawer.notSelected')}</option>
+                  {projects.map((pr) => (
+                    <option key={pr.id} value={pr.id}>
+                      {pr.code} — {pr.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                {t('worklists.createDrawer.equipmentLabel')}
+                <select
+                  value={editForm.equipmentId}
+                  onChange={(e) => setEditForm((p) => ({ ...p, equipmentId: e.target.value }))}
+                >
+                  <option value="">{t('worklists.createDrawer.notSelected')}</option>
+                  {equipmentList.map((eq) => (
+                    <option key={eq.id} value={eq.id}>
+                      {eq.equipmentCode} — {eq.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {analyticalMethods.length > 0 && (
+                <label>
+                  {t('worklists.createDrawer.methodLabel')}
+                  <select
+                    value={editForm.analyticalMethodId}
+                    onChange={(e) =>
+                      setEditForm((p) => ({ ...p, analyticalMethodId: e.target.value }))
+                    }
+                  >
+                    <option value="">{t('worklists.createDrawer.notSelected')}</option>
+                    {analyticalMethods.map((m) => (
+                      <option key={String(m.id)} value={String(m.id)}>
+                        {String(m.methodCode)} — {String(m.name)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            <label className="phase2-full-label">
+              {t('worklists.createDrawer.notesLabel')}
+              <textarea
+                rows={3}
+                value={editForm.notes}
+                onChange={(e) => setEditForm((p) => ({ ...p, notes: e.target.value }))}
+              />
+            </label>
+          </form>
+        </Drawer>
+      )}
+
+      {/* Delete Worklist Confirmation Drawer */}
+      {detailWorklist && (
+        <Drawer
+          open={deleteOpen}
+          onClose={() => setDeleteOpen(false)}
+          title={t('worklists.deleteDrawer.title')}
+          subtitle={t('worklists.deleteDrawer.subtitle')}
+          footer={
+            <div className="drawer-footer-actions">
+              <button type="button" className="secondary-btn" onClick={() => setDeleteOpen(false)}>
+                {t('worklists.actions.cancel')}
+              </button>
+              <button
+                type="button"
+                className="ui-btn-danger"
+                data-testid="worklist-delete-confirm-btn"
+                disabled={
+                  deleteSubmitting ||
+                  ((detailWorklist.status === 'approved' || Boolean(deleteError)) &&
+                    !deleteForceConfirm)
+                }
+                onClick={() => void handleDeleteWorklist()}
+              >
+                {deleteSubmitting
+                  ? t('worklists.deleteDrawer.submitting')
+                  : t('worklists.deleteDrawer.submit')}
+              </button>
+            </div>
+          }
+        >
+          <div className="phase2-drawer-body">
+            <p>
+              {t('worklists.deleteDrawer.confirmText', {
+                code: detailWorklist.code,
+                title: detailWorklist.title,
+                count: detailWorklist.totalItems,
+              })}
+            </p>
+            {(detailWorklist.status === 'approved' || deleteError) && (
+              <div className="warning-banner" role="alert">
+                {deleteError ??
+                  t('worklists.deleteDrawer.lockedWarning', {
+                    status: t(WORKLIST_STATUS_KEYS[detailWorklist.status]),
+                  })}
+              </div>
+            )}
+            {(detailWorklist.status === 'approved' || deleteError) && (
+              <label className="phase2-checkbox-row">
+                <input
+                  type="checkbox"
+                  data-testid="worklist-delete-force-checkbox"
+                  checked={deleteForceConfirm}
+                  onChange={(e) => setDeleteForceConfirm(e.target.checked)}
+                />
+                {t('worklists.deleteDrawer.forceConfirmLabel')}
+              </label>
+            )}
+          </div>
+        </Drawer>
       )}
 
       {/* Optional ISO/IEC 17025 E-Signature Modal */}

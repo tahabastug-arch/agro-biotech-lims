@@ -6,6 +6,7 @@ import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
 import {
   createProject,
+  deleteProject,
   listAuthorizedProjects,
   updateProject,
 } from './projects.service.js';
@@ -191,5 +192,38 @@ export async function registerProjectRoutes(
     return reply.code(200).send({
       project,
     });
+  });
+
+  app.delete('/projects/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const sessionContext = request.sessionContext;
+    if (!sessionContext) {
+      throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+    }
+
+    const parsedParams = ProjectParamsSchema.safeParse(request.params);
+    if (!parsedParams.success) {
+      throw new AppError(
+        400,
+        'VALIDATION_ERROR',
+        parsedParams.error.issues[0]?.message ?? 'Geçersiz proje kimliği.'
+      );
+    }
+
+    const parsedQuery = z
+      .object({ force: z.enum(['true', 'false']).optional() })
+      .safeParse(request.query);
+    const force = parsedQuery.success && parsedQuery.data.force === 'true';
+
+    const result = await deleteProject(pool, {
+      sessionTokenHash: sessionContext.tokenHash,
+      userId: sessionContext.user.id,
+      labId: sessionContext.activeLab.id,
+      userLabRole: sessionContext.activeLab.role,
+      projectId: parsedParams.data.id,
+      force,
+      ipAddress: request.ip,
+    });
+
+    return reply.code(200).send(result);
   });
 }

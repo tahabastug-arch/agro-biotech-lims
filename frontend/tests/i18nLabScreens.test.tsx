@@ -994,7 +994,7 @@ describe('i18n Tur 2 — Modular Dictionaries & Core Lab Screens (EN Render Audi
     const text = container.textContent;
     expect(text).toContain('Electronic Laboratory Notebook (ELN)');
     expect(text).toContain('+ New Notebook Entry');
-    expect(text).toContain('End-to-End Scientific Workflows & Provenance (Y14)');
+    expect(text).toContain('End-to-End Scientific Workflows & Provenance');
     expect(text).toContain('Laboratory Activities (1)');
     expect(text).toContain('Standalone (Laboratory-Only)');
     expect(text).toContain('Select unit');

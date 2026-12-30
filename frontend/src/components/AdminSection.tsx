@@ -62,6 +62,7 @@ import { IntegrationsPanel } from './IntegrationsPanel.js';
 import { ModuleManagementPanel } from './ModuleManagementPanel.js';
 import { OpsSection } from './OpsSection.js';
 import { ScheduledJobsPanel } from './ScheduledJobsPanel.js';
+import { AnimatedNumber } from './ui/AnimatedNumber.js';
 
 interface AdminSectionProps {
   labId: string;
@@ -327,10 +328,10 @@ export function AdminSection({
   }
 
   return (
-    <section className="panel-card">
-      <div className="panel-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+    <section className="module-section admin-section">
+      <div className="section-header">
         <div>
-          <h2 style={{ margin: 0 }}>{t('admin.title')}</h2>
+          <h2 className="section-title">{t('admin.title')}</h2>
           <p className="section-desc">
             {t('admin.subtitle')}
             {caps?.isPlatformAdmin ? t('admin.platformAdminBadge') : ''}
@@ -338,12 +339,12 @@ export function AdminSection({
         </div>
       </div>
 
-      <div className="ui-tab-strip">
+      <div className="tab-row">
         {ADMIN_SUB_TABS.map(([key, labelKey]) => (
           <button
             key={key}
             type="button"
-            className={`ui-tab-pill ${subTab === key ? 'active' : ''}`}
+            className={`tab-btn ${subTab === key ? 'active' : ''}`}
             onClick={() => setSubTab(key)}
           >
             {t(labelKey)}
@@ -351,7 +352,7 @@ export function AdminSection({
         ))}
       </div>
 
-      {error && <div className="error-banner" style={{ marginBottom: '1rem' }}>{error}</div>}
+      {error && <div className="error-banner admin-error-banner">{error}</div>}
       {notice && (
         <div className="ui-notice-success">
           {notice}
@@ -360,37 +361,41 @@ export function AdminSection({
       {loading && <p>{t('admin.loading')}</p>}
 
       {subTab === 'overview' && overview && (
-        <div style={{ display: 'grid', gap: '1.25rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.75rem' }}>
+        <div className="admin-stack">
+          <div className="admin-kpi-grid">
             <div className="metric-card">
               <div className="metric-label">{t('admin.overview.activeTotalUsers')}</div>
-              <div className="metric-value">{overview.activeUsersCount} / {overview.totalUsersCount}</div>
+              <div className="metric-value">
+                <AnimatedNumber value={overview.activeUsersCount} /> / <AnimatedNumber value={overview.totalUsersCount} />
+              </div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('admin.overview.activeTotalLabs')}</div>
-              <div className="metric-value">{overview.activeLabsCount} / {overview.totalLabsCount}</div>
+              <div className="metric-value">
+                <AnimatedNumber value={overview.activeLabsCount} /> / <AnimatedNumber value={overview.totalLabsCount} />
+              </div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('admin.overview.activeSessions')}</div>
-              <div className="metric-value">{overview.activeSessionsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={overview.activeSessionsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('admin.overview.pendingInvitations')}</div>
-              <div className="metric-value">{overview.pendingInvitationsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={overview.pendingInvitationsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('admin.overview.recentAudit24h')}</div>
-              <div className="metric-value">{overview.recentAuditCount24h}</div>
+              <div className="metric-value"><AnimatedNumber value={overview.recentAuditCount24h} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('admin.overview.unreadNotifications')}</div>
-              <div className="metric-value">{overview.unreadNotificationsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={overview.unreadNotificationsCount} /></div>
             </div>
           </div>
 
-          <div className="ui-subcard">
-            <h4 style={{ margin: '0 0 0.5rem' }}>{t('admin.overview.acceptInviteTitle')}</h4>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div className="panel">
+            <h4 className="admin-card-title">{t('admin.overview.acceptInviteTitle')}</h4>
+            <div className="admin-inline-row">
               <input
                 placeholder={t('admin.overview.acceptInvitePlaceholder')}
                 value={acceptTokenInput}
@@ -416,11 +421,11 @@ export function AdminSection({
           </div>
 
           <div>
-            <h3>{t('admin.overview.notificationsTitle', { count: notifications.length })}</h3>
+            <h3 className="admin-subheading">{t('admin.overview.notificationsTitle', { count: notifications.length })}</h3>
             {notifications.length === 0 ? (
               <p className="muted-text">{t('admin.overview.noNotifications')}</p>
             ) : (
-              <div style={{ display: 'grid', gap: '0.45rem' }}>
+              <div className="admin-list">
                 {notifications.map((n) => (
                   <div
                     key={n.id}
@@ -451,8 +456,8 @@ export function AdminSection({
       )}
 
       {subTab === 'users' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="admin-stack">
+          <div className="admin-toolbar">
             <input
               placeholder={t('admin.users.searchPlaceholder')}
               value={userSearch}
@@ -498,7 +503,7 @@ export function AdminSection({
               <input required placeholder={t('admin.users.fullNamePlaceholder')} value={newUserForm.fullName} onChange={(e) => setNewUserForm({ ...newUserForm, fullName: e.target.value })} />
               <input placeholder={t('admin.users.titlePlaceholder')} value={newUserForm.title} onChange={(e) => setNewUserForm({ ...newUserForm, title: e.target.value })} />
               <input required type="password" minLength={8} placeholder={t('admin.users.passwordPlaceholder')} value={newUserForm.password} onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })} />
-              <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+              <label className="admin-check-label">
                 <input type="checkbox" checked={newUserForm.isPlatformAdmin} onChange={(e) => setNewUserForm({ ...newUserForm, isPlatformAdmin: e.target.checked })} />
                 {t('admin.users.grantPlatformAdmin')}
               </label>
@@ -506,62 +511,66 @@ export function AdminSection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('admin.users.col.fullName')}</th>
-                <th>{t('admin.users.col.email')}</th>
-                <th>{t('admin.users.col.platformRole')}</th>
-                <th>{t('admin.users.col.labCount')}</th>
-                <th>{t('admin.users.col.status')}</th>
-                <th>{t('admin.users.col.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.fullName}</td>
-                  <td>{u.email}</td>
-                  <td>{u.isPlatformAdmin ? t('admin.role.platform_admin') : t('admin.users.platformRoleStandard')}</td>
-                  <td>{u.labCount}</td>
-                  <td>{u.isActive ? t('admin.status.active') : t('admin.status.disabled')}</td>
-                  <td style={{ display: 'flex', gap: '0.35rem' }}>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={async () => {
-                        const detail = await fetchAdminUserDetailApi(u.id);
-                        setSelectedUserDetail(detail);
-                      }}
-                    >
-                      {t('admin.action.detail')}
-                    </button>
-                    {caps?.canManageUsers && u.id !== currentUserId && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          const confirmMsg = u.isActive
-                            ? t('admin.users.confirmDeactivate', { email: u.email })
-                            : t('admin.users.confirmActivate', { email: u.email });
-                          if (!window.confirm(confirmMsg)) return;
-                          await setAdminUserStatusApi(u.id, !u.isActive);
-                          setNotice(
-                            t('admin.users.statusUpdatedNotice', {
-                              status: !u.isActive ? t('admin.status.active') : t('admin.status.disabled'),
-                            })
-                          );
-                          await loadTabData();
-                        }}
-                      >
-                        {u.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('admin.users.col.fullName')}</th>
+                  <th>{t('admin.users.col.email')}</th>
+                  <th>{t('admin.users.col.platformRole')}</th>
+                  <th className="col-numeric">{t('admin.users.col.labCount')}</th>
+                  <th>{t('admin.users.col.status')}</th>
+                  <th className="col-actions">{t('admin.users.col.actions')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {users.map((u) => (
+                  <tr key={u.id}>
+                    <td>{u.fullName}</td>
+                    <td>{u.email}</td>
+                    <td>{u.isPlatformAdmin ? t('admin.role.platform_admin') : t('admin.users.platformRoleStandard')}</td>
+                    <td className="col-numeric">{u.labCount}</td>
+                    <td>{u.isActive ? t('admin.status.active') : t('admin.status.disabled')}</td>
+                    <td className="col-actions">
+                      <div className="admin-row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={async () => {
+                            const detail = await fetchAdminUserDetailApi(u.id);
+                            setSelectedUserDetail(detail);
+                          }}
+                        >
+                          {t('admin.action.detail')}
+                        </button>
+                        {caps?.canManageUsers && u.id !== currentUserId && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={async () => {
+                              const confirmMsg = u.isActive
+                                ? t('admin.users.confirmDeactivate', { email: u.email })
+                                : t('admin.users.confirmActivate', { email: u.email });
+                              if (!window.confirm(confirmMsg)) return;
+                              await setAdminUserStatusApi(u.id, !u.isActive);
+                              setNotice(
+                                t('admin.users.statusUpdatedNotice', {
+                                  status: !u.isActive ? t('admin.status.active') : t('admin.status.disabled'),
+                                })
+                              );
+                              await loadTabData();
+                            }}
+                          >
+                            {u.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {userTotal > 20 && (
             <div className="pagination-bar">
@@ -579,7 +588,7 @@ export function AdminSection({
                 <h4 className="ui-card-title">{selectedUserDetail.user.fullName} ({selectedUserDetail.user.email})</h4>
                 <button type="button" className="btn-secondary btn-sm" onClick={() => setSelectedUserDetail(null)}>{t('admin.action.close')}</button>
               </div>
-              <div className="small-text muted-text">
+              <div className="small-text muted-text tabular-nums">
                 {t('admin.users.detailMeta', {
                   lastLogin: selectedUserDetail.user.lastLoginAt ?? '—',
                   lastActivity: selectedUserDetail.user.lastActivityAt ?? '—',
@@ -588,8 +597,8 @@ export function AdminSection({
               </div>
               <strong>{t('admin.users.detailLabMemberships', { count: selectedUserDetail.labMemberships.length })}</strong>
               {selectedUserDetail.labMemberships.map((lm) => (
-                <div key={lm.id} style={{ fontSize: '0.9rem' }}>
-                  {lm.labCode} — {lm.labName} ·{' '}
+                <div key={lm.id} className="admin-detail-item">
+                  <span className="mono-code">{lm.labCode}</span> — {lm.labName} ·{' '}
                   {t('admin.users.detailLabRole', {
                     role: roleLabel(lm.role),
                     status: lm.isActive ? t('admin.status.active') : t('admin.status.passive'),
@@ -598,8 +607,8 @@ export function AdminSection({
               ))}
               <strong>{t('admin.users.detailProjectAccess', { count: selectedUserDetail.projectMemberships.length })}</strong>
               {selectedUserDetail.projectMemberships.map((pm) => (
-                <div key={pm.id} style={{ fontSize: '0.9rem' }}>
-                  {pm.projectCode} — {pm.projectTitle} ·{' '}
+                <div key={pm.id} className="admin-detail-item">
+                  <span className="mono-code">{pm.projectCode}</span> — {pm.projectTitle} ·{' '}
                   {t('admin.users.detailProjectRole', { role: pm.projectRole })}
                 </div>
               ))}
@@ -609,9 +618,9 @@ export function AdminSection({
       )}
 
       {subTab === 'labs' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="admin-stack">
           {caps?.canManageLabs && (
-            <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="admin-toolbar">
               <button
                 type="button"
                 className="btn-primary"
@@ -647,57 +656,59 @@ export function AdminSection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('admin.labs.col.code')}</th>
-                <th>{t('admin.labs.col.name')}</th>
-                <th>{t('admin.labs.col.department')}</th>
-                <th>{t('admin.labs.col.admins')}</th>
-                <th>{t('admin.labs.col.membersProjects')}</th>
-                <th>{t('admin.labs.col.status')}</th>
-                <th>{t('admin.labs.col.action')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {labs.map((l) => (
-                <tr key={l.id}>
-                  <td>{l.code}</td>
-                  <td>{l.name}</td>
-                  <td>{l.department}</td>
-                  <td>{l.adminNames.join(', ') || '—'}</td>
-                  <td>{l.memberCount} / {l.projectCount}</td>
-                  <td>{l.isActive ? t('admin.status.active') : t('admin.status.disabled')}</td>
-                  <td>
-                    {caps?.canManageLabs && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          const confirmMsg = l.isActive
-                            ? t('admin.labs.confirmDeactivate', { name: l.name })
-                            : t('admin.labs.confirmActivate', { name: l.name });
-                          if (!window.confirm(confirmMsg)) return;
-                          await updateAdminLabApi(l.id, { isActive: !l.isActive });
-                          setNotice(t('admin.labs.statusUpdatedNotice'));
-                          await loadTabData();
-                        }}
-                      >
-                        {l.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('admin.labs.col.code')}</th>
+                  <th>{t('admin.labs.col.name')}</th>
+                  <th>{t('admin.labs.col.department')}</th>
+                  <th>{t('admin.labs.col.admins')}</th>
+                  <th className="col-numeric">{t('admin.labs.col.membersProjects')}</th>
+                  <th>{t('admin.labs.col.status')}</th>
+                  <th className="col-actions">{t('admin.labs.col.action')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {labs.map((l) => (
+                  <tr key={l.id}>
+                    <td className="mono-code">{l.code}</td>
+                    <td>{l.name}</td>
+                    <td>{l.department}</td>
+                    <td>{l.adminNames.join(', ') || '—'}</td>
+                    <td className="col-numeric">{l.memberCount} / {l.projectCount}</td>
+                    <td>{l.isActive ? t('admin.status.active') : t('admin.status.disabled')}</td>
+                    <td className="col-actions">
+                      {caps?.canManageLabs && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={async () => {
+                            const confirmMsg = l.isActive
+                              ? t('admin.labs.confirmDeactivate', { name: l.name })
+                              : t('admin.labs.confirmActivate', { name: l.name });
+                            if (!window.confirm(confirmMsg)) return;
+                            await updateAdminLabApi(l.id, { isActive: !l.isActive });
+                            setNotice(t('admin.labs.statusUpdatedNotice'));
+                            await loadTabData();
+                          }}
+                        >
+                          {l.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'memberships' && (
-        <div style={{ display: 'grid', gap: '1.25rem' }}>
+        <div className="admin-stack">
           {caps?.canManageMemberships && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
+            <div className="admin-two-col-grid">
               <form
                 onSubmit={async (e) => {
                   e.preventDefault();
@@ -712,7 +723,7 @@ export function AdminSection({
                 }}
                 className="ui-subcard"
               >
-                <h4 style={{ margin: 0 }}>{t('admin.memberships.addOrUpdateTitle')}</h4>
+                <h4 className="admin-heading-reset">{t('admin.memberships.addOrUpdateTitle')}</h4>
                 <select required value={memberForm.labId} onChange={(e) => setMemberForm({ ...memberForm, labId: e.target.value })}>
                   {labs.map((l) => <option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}
                 </select>
@@ -744,7 +755,7 @@ export function AdminSection({
                 }}
                 className="ui-subcard"
               >
-                <h4 style={{ margin: 0 }}>{t('admin.memberships.sendInviteTitle')}</h4>
+                <h4 className="admin-heading-reset">{t('admin.memberships.sendInviteTitle')}</h4>
                 <select required value={inviteForm.labId} onChange={(e) => setInviteForm({ ...inviteForm, labId: e.target.value })}>
                   {labs.map((l) => <option key={l.id} value={l.id}>{l.code} - {l.name}</option>)}
                 </select>
@@ -760,7 +771,7 @@ export function AdminSection({
                 </button>
                 {lastInviteToken && (
                   <div className="ui-subtle-panel small-text">
-                    {t('admin.memberships.oneTimeTokenLabel')} <code className="mono-code">{lastInviteToken}</code>
+                    {t('admin.memberships.oneTimeTokenLabel')} <code className="mono-code admin-wrap-code">{lastInviteToken}</code>
                   </div>
                 )}
               </form>
@@ -768,101 +779,105 @@ export function AdminSection({
           )}
 
           <div>
-            <h4>{t('admin.memberships.listTitle', { count: memberships.length })}</h4>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>{t('admin.memberships.col.lab')}</th>
-                  <th>{t('admin.memberships.col.user')}</th>
-                  <th>{t('admin.memberships.col.role')}</th>
-                  <th>{t('admin.memberships.col.status')}</th>
-                  <th>{t('admin.memberships.col.action')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {memberships.map((m) => (
-                  <tr key={m.id}>
-                    <td>{m.labCode}</td>
-                    <td>{m.fullName} ({m.email})</td>
-                    <td>{roleLabel(m.role)}</td>
-                    <td>{m.isActive ? t('admin.status.active') : t('admin.status.passive')}</td>
-                    <td>
-                      {caps?.canManageMemberships && (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={async () => {
-                            try {
-                              await upsertAdminMembershipApi({
-                                labId: m.labId,
-                                userId: m.userId,
-                                role: m.role,
-                                isActive: !m.isActive,
-                              });
-                              setNotice(t('admin.memberships.statusUpdatedNotice'));
+            <h4 className="admin-subheading">{t('admin.memberships.listTitle', { count: memberships.length })}</h4>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{t('admin.memberships.col.lab')}</th>
+                    <th>{t('admin.memberships.col.user')}</th>
+                    <th>{t('admin.memberships.col.role')}</th>
+                    <th>{t('admin.memberships.col.status')}</th>
+                    <th className="col-actions">{t('admin.memberships.col.action')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {memberships.map((m) => (
+                    <tr key={m.id}>
+                      <td className="mono-code">{m.labCode}</td>
+                      <td>{m.fullName} ({m.email})</td>
+                      <td>{roleLabel(m.role)}</td>
+                      <td>{m.isActive ? t('admin.status.active') : t('admin.status.passive')}</td>
+                      <td className="col-actions">
+                        {caps?.canManageMemberships && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={async () => {
+                              try {
+                                await upsertAdminMembershipApi({
+                                  labId: m.labId,
+                                  userId: m.userId,
+                                  role: m.role,
+                                  isActive: !m.isActive,
+                                });
+                                setNotice(t('admin.memberships.statusUpdatedNotice'));
+                                await loadTabData();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : t('admin.memberships.updateError'));
+                              }
+                            }}
+                          >
+                            {m.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <h4 className="admin-subheading">{t('admin.memberships.invitationsTitle', { count: invitations.length })}</h4>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{t('admin.memberships.col.lab')}</th>
+                    <th>{t('admin.memberships.col.email')}</th>
+                    <th>{t('admin.memberships.col.role')}</th>
+                    <th>{t('admin.memberships.col.status')}</th>
+                    <th className="col-numeric">{t('admin.memberships.col.expiresAt')}</th>
+                    <th className="col-actions">{t('admin.memberships.col.action')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {invitations.map((inv) => (
+                    <tr key={inv.id}>
+                      <td className="mono-code">{inv.labCode}</td>
+                      <td>{inv.email}</td>
+                      <td>{roleLabel(inv.role)}</td>
+                      <td>{inv.status}</td>
+                      <td className="col-numeric">{inv.expiresAt}</td>
+                      <td className="col-actions">
+                        {inv.status === 'pending' && caps?.canManageMemberships && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={async () => {
+                              await revokeAdminInvitationApi(inv.id);
+                              setNotice(t('admin.memberships.inviteRevokedNotice'));
                               await loadTabData();
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : t('admin.memberships.updateError'));
-                            }
-                          }}
-                        >
-                          {m.isActive ? t('admin.action.deactivate') : t('admin.action.activate')}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                            }}
+                          >
+                            {t('admin.memberships.revokeBtn')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div>
-            <h4>{t('admin.memberships.invitationsTitle', { count: invitations.length })}</h4>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>{t('admin.memberships.col.lab')}</th>
-                  <th>{t('admin.memberships.col.email')}</th>
-                  <th>{t('admin.memberships.col.role')}</th>
-                  <th>{t('admin.memberships.col.status')}</th>
-                  <th>{t('admin.memberships.col.expiresAt')}</th>
-                  <th>{t('admin.memberships.col.action')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {invitations.map((inv) => (
-                  <tr key={inv.id}>
-                    <td>{inv.labCode}</td>
-                    <td>{inv.email}</td>
-                    <td>{roleLabel(inv.role)}</td>
-                    <td>{inv.status}</td>
-                    <td>{inv.expiresAt}</td>
-                    <td>
-                      {inv.status === 'pending' && caps?.canManageMemberships && (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={async () => {
-                            await revokeAdminInvitationApi(inv.id);
-                            setNotice(t('admin.memberships.inviteRevokedNotice'));
-                            await loadTabData();
-                          }}
-                        >
-                          {t('admin.memberships.revokeBtn')}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div>
-            <h4>{t('admin.memberships.historyTitle')}</h4>
+            <h4 className="admin-subheading">{t('admin.memberships.historyTitle')}</h4>
             {membershipHistory.slice(0, 15).map((h) => (
               <div key={h.id} className="ui-feed-row">
-                {h.createdAt} — <strong>{h.userName}</strong> [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'}) · {t('admin.memberships.historyActor', { actor: h.actorName })}
+                <span className="tabular-nums">{h.createdAt}</span> — <strong>{h.userName}</strong> [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'}) · {t('admin.memberships.historyActor', { actor: h.actorName })}
               </div>
             ))}
           </div>
@@ -870,8 +885,8 @@ export function AdminSection({
       )}
 
       {subTab === 'roles' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+        <div className="admin-stack">
+          <div className="admin-inline-row">
             <label>{t('admin.roles.selectLabel')}</label>
             <select value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}>
               {Object.entries(ROLE_LABEL_KEYS).map(([k, key]) => (
@@ -879,58 +894,60 @@ export function AdminSection({
               ))}
             </select>
           </div>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('admin.roles.col.module')}</th>
-                <th>{t('admin.roles.col.read')}</th>
-                <th>{t('admin.roles.col.create')}</th>
-                <th>{t('admin.roles.col.update')}</th>
-                <th>{t('admin.roles.col.archive')}</th>
-                <th>{t('admin.roles.col.approve')}</th>
-                <th>{t('admin.roles.col.manage')}</th>
-                <th>{t('admin.roles.col.export')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roleMatrix.filter((r) => r.roleKey === roleFilter).map((entry) => (
-                <tr key={entry.moduleKey}>
-                  <td>{entry.moduleKey}</td>
-                  {(['canRead', 'canCreate', 'canUpdate', 'canArchive', 'canApprove', 'canManage', 'canExport'] as const).map((field) => (
-                    <td key={field}>
-                      <input
-                        type="checkbox"
-                        checked={entry[field]}
-                        disabled={!caps?.canManageRoles || entry.roleKey === 'viewer'}
-                        onChange={async (e) => {
-                          try {
-                            await updateAdminRolePermissionApi(entry.roleKey, entry.moduleKey, {
-                              canRead: entry.canRead,
-                              canCreate: entry.canCreate,
-                              canUpdate: entry.canUpdate,
-                              canArchive: entry.canArchive,
-                              canApprove: entry.canApprove,
-                              canManage: entry.canManage,
-                              canExport: entry.canExport,
-                              [field]: e.target.checked,
-                            });
-                            await loadTabData();
-                          } catch (err) {
-                            setError(err instanceof Error ? err.message : t('admin.roles.updateError'));
-                          }
-                        }}
-                      />
-                    </td>
-                  ))}
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('admin.roles.col.module')}</th>
+                  <th>{t('admin.roles.col.read')}</th>
+                  <th>{t('admin.roles.col.create')}</th>
+                  <th>{t('admin.roles.col.update')}</th>
+                  <th>{t('admin.roles.col.archive')}</th>
+                  <th>{t('admin.roles.col.approve')}</th>
+                  <th>{t('admin.roles.col.manage')}</th>
+                  <th>{t('admin.roles.col.export')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {roleMatrix.filter((r) => r.roleKey === roleFilter).map((entry) => (
+                  <tr key={entry.moduleKey}>
+                    <td className="mono-code">{entry.moduleKey}</td>
+                    {(['canRead', 'canCreate', 'canUpdate', 'canArchive', 'canApprove', 'canManage', 'canExport'] as const).map((field) => (
+                      <td key={field}>
+                        <input
+                          type="checkbox"
+                          checked={entry[field]}
+                          disabled={!caps?.canManageRoles || entry.roleKey === 'viewer'}
+                          onChange={async (e) => {
+                            try {
+                              await updateAdminRolePermissionApi(entry.roleKey, entry.moduleKey, {
+                                canRead: entry.canRead,
+                                canCreate: entry.canCreate,
+                                canUpdate: entry.canUpdate,
+                                canArchive: entry.canArchive,
+                                canApprove: entry.canApprove,
+                                canManage: entry.canManage,
+                                canExport: entry.canExport,
+                                [field]: e.target.checked,
+                              });
+                              await loadTabData();
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : t('admin.roles.updateError'));
+                            }
+                          }}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'projects' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="admin-stack">
           {caps?.canManageProjectAccess && (
             <form
               onSubmit={async (e) => {
@@ -964,48 +981,50 @@ export function AdminSection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('admin.projects.col.project')}</th>
-                <th>{t('admin.projects.col.user')}</th>
-                <th>{t('admin.projects.col.projectRole')}</th>
-                <th>{t('admin.projects.col.assignedAt')}</th>
-                <th>{t('admin.projects.col.action')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {projectAccessItems.map((pa) => (
-                <tr key={pa.id}>
-                  <td>{pa.projectCode} - {pa.projectTitle}</td>
-                  <td>{pa.userName} ({pa.userEmail})</td>
-                  <td>{pa.projectRole}</td>
-                  <td>{pa.assignedAt}</td>
-                  <td>
-                    {caps?.canManageProjectAccess && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          await revokeAdminProjectAccessApi({ projectId: pa.projectId, userId: pa.userId });
-                          setNotice(t('admin.projects.revokedNotice'));
-                          await loadTabData();
-                        }}
-                      >
-                        {t('admin.projects.revokeBtn')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('admin.projects.col.project')}</th>
+                  <th>{t('admin.projects.col.user')}</th>
+                  <th>{t('admin.projects.col.projectRole')}</th>
+                  <th className="col-numeric">{t('admin.projects.col.assignedAt')}</th>
+                  <th className="col-actions">{t('admin.projects.col.action')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {projectAccessItems.map((pa) => (
+                  <tr key={pa.id}>
+                    <td><span className="mono-code">{pa.projectCode}</span> - {pa.projectTitle}</td>
+                    <td>{pa.userName} ({pa.userEmail})</td>
+                    <td>{pa.projectRole}</td>
+                    <td className="col-numeric">{pa.assignedAt}</td>
+                    <td className="col-actions">
+                      {caps?.canManageProjectAccess && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={async () => {
+                            await revokeAdminProjectAccessApi({ projectId: pa.projectId, userId: pa.userId });
+                            setNotice(t('admin.projects.revokedNotice'));
+                            await loadTabData();
+                          }}
+                        >
+                          {t('admin.projects.revokeBtn')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           <div>
-            <h4>{t('admin.projects.historyTitle', { count: projectAccessHistory.length })}</h4>
+            <h4 className="admin-subheading">{t('admin.projects.historyTitle', { count: projectAccessHistory.length })}</h4>
             {projectAccessHistory.slice(0, 10).map((h) => (
-              <div key={h.id} style={{ fontSize: '0.88rem', padding: '0.25rem 0' }}>
-                {h.createdAt} — {h.projectCode} · {h.userName} [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'})
+              <div key={h.id} className="admin-detail-item">
+                {h.createdAt} — <span className="mono-code">{h.projectCode}</span> · {h.userName} [{h.action}] ({h.previousRole ?? '—'} → {h.newRole ?? '—'})
               </div>
             ))}
           </div>
@@ -1013,9 +1032,9 @@ export function AdminSection({
       )}
 
       {subTab === 'sessions' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+        <div className="admin-stack">
+          <div className="admin-toolbar">
+            <label className="admin-check-label">
               <input type="checkbox" checked={activeSessionsOnly} onChange={(e) => setActiveSessionsOnly(e.target.checked)} />
               {t('admin.sessions.activeOnly')}
             </label>
@@ -1033,85 +1052,89 @@ export function AdminSection({
             </button>
           </div>
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('admin.sessions.col.user')}</th>
-                <th>{t('admin.sessions.col.activeLab')}</th>
-                <th>{t('admin.sessions.col.ip')}</th>
-                <th>{t('admin.sessions.col.lastSeen')}</th>
-                <th>{t('admin.sessions.col.expiresAt')}</th>
-                <th>{t('admin.sessions.col.status')}</th>
-                <th>{t('admin.sessions.col.action')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sessions.map((s) => (
-                <tr key={s.id}>
-                  <td>{s.userName} ({s.userEmail})</td>
-                  <td>{s.activeLabCode}</td>
-                  <td>{s.ipAddress ?? '—'}</td>
-                  <td>{s.lastSeenAt}</td>
-                  <td>{s.expiresAt}</td>
-                  <td>{s.status}</td>
-                  <td>
-                    {s.status === 'active' && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          if (!window.confirm(t('admin.sessions.confirmRevoke'))) return;
-                          await revokeAdminSessionApi(s.id);
-                          setNotice(t('admin.sessions.revokedNotice'));
-                          await loadTabData();
-                        }}
-                      >
-                        {t('admin.sessions.revokeBtn')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('admin.sessions.col.user')}</th>
+                  <th>{t('admin.sessions.col.activeLab')}</th>
+                  <th>{t('admin.sessions.col.ip')}</th>
+                  <th className="col-numeric">{t('admin.sessions.col.lastSeen')}</th>
+                  <th className="col-numeric">{t('admin.sessions.col.expiresAt')}</th>
+                  <th>{t('admin.sessions.col.status')}</th>
+                  <th className="col-actions">{t('admin.sessions.col.action')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {sessions.map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.userName} ({s.userEmail})</td>
+                    <td className="mono-code">{s.activeLabCode}</td>
+                    <td className="mono-code">{s.ipAddress ?? '—'}</td>
+                    <td className="col-numeric">{s.lastSeenAt}</td>
+                    <td className="col-numeric">{s.expiresAt}</td>
+                    <td>{s.status}</td>
+                    <td className="col-actions">
+                      {s.status === 'active' && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={async () => {
+                            if (!window.confirm(t('admin.sessions.confirmRevoke'))) return;
+                            await revokeAdminSessionApi(s.id);
+                            setNotice(t('admin.sessions.revokedNotice'));
+                            await loadTabData();
+                          }}
+                        >
+                          {t('admin.sessions.revokeBtn')}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'audit' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="admin-stack">
+          <div className="admin-toolbar">
             <input placeholder={t('admin.audit.entityPlaceholder')} value={auditEntityFilter} onChange={(e) => setAuditEntityFilter(e.target.value)} />
             <input placeholder={t('admin.audit.eventPlaceholder')} value={auditEventFilter} onChange={(e) => setAuditEventFilter(e.target.value)} />
             <button type="button" className="btn-secondary" onClick={() => { setAuditPage(1); void loadTabData(); }}>{t('admin.action.filter')}</button>
             <button type="button" className="btn-secondary" onClick={() => void handleExportAuditCsv()}>{t('admin.audit.exportCsvBtn')}</button>
           </div>
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('admin.audit.col.time')}</th>
-                <th>{t('admin.audit.col.lab')}</th>
-                <th>{t('admin.audit.col.user')}</th>
-                <th>{t('admin.audit.col.eventType')}</th>
-                <th>{t('admin.audit.col.entityType')}</th>
-                <th>{t('admin.audit.col.detail')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {auditLogs.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.createdAt}</td>
-                  <td>{a.labCode ?? t('admin.audit.platformScope')}</td>
-                  <td>{a.actorName ?? a.actorEmail ?? '—'}</td>
-                  <td>{a.eventType}</td>
-                  <td>{a.entityType}</td>
-                  <td>
-                    <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(a)}>{t('admin.audit.inspectBtn')}</button>
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th className="col-numeric">{t('admin.audit.col.time')}</th>
+                  <th>{t('admin.audit.col.lab')}</th>
+                  <th>{t('admin.audit.col.user')}</th>
+                  <th>{t('admin.audit.col.eventType')}</th>
+                  <th>{t('admin.audit.col.entityType')}</th>
+                  <th className="col-actions">{t('admin.audit.col.detail')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {auditLogs.map((a) => (
+                  <tr key={a.id}>
+                    <td className="col-numeric">{a.createdAt}</td>
+                    <td className="mono-code">{a.labCode ?? t('admin.audit.platformScope')}</td>
+                    <td>{a.actorName ?? a.actorEmail ?? '—'}</td>
+                    <td className="mono-code">{a.eventType}</td>
+                    <td className="mono-code">{a.entityType}</td>
+                    <td className="col-actions">
+                      <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(a)}>{t('admin.audit.inspectBtn')}</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {auditTotal > 25 && (
             <div className="pagination-bar">
@@ -1125,11 +1148,11 @@ export function AdminSection({
 
           {selectedAuditItem && (
             <div className="ui-subcard">
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <strong>{selectedAuditItem.eventType} — {selectedAuditItem.entityType}</strong>
+              <div className="admin-between-row">
+                <strong className="mono-code">{selectedAuditItem.eventType} — {selectedAuditItem.entityType}</strong>
                 <button type="button" className="btn-secondary" onClick={() => setSelectedAuditItem(null)}>{t('admin.action.close')}</button>
               </div>
-              <pre style={{ fontSize: '0.82rem', overflowX: 'auto', margin: '0.5rem 0 0' }}>
+              <pre className="admin-code-block mono-code">
                 {JSON.stringify(selectedAuditItem.metadata, null, 2)}
               </pre>
             </div>
@@ -1138,67 +1161,69 @@ export function AdminSection({
       )}
 
       {subTab === 'settings' && (
-        <div style={{ display: 'grid', gap: '1.25rem' }}>
+        <div className="admin-stack">
           <ComplianceSettingsPanel
             labId={labId}
             canManage={Boolean(caps?.canManageLabSettings)}
           />
 
           <div>
-            <h3>{t('admin.settings.platformTitle')}</h3>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>{t('admin.settings.col.key')}</th>
-                  <th>{t('admin.settings.col.description')}</th>
-                  <th>{t('admin.settings.col.value')}</th>
-                  <th>{t('admin.settings.col.securityCritical')}</th>
-                  <th>{t('admin.settings.col.action')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {systemSettings.map((s) => (
-                  <tr key={s.settingKey}>
-                    <td><code>{s.settingKey}</code></td>
-                    <td>
-                      {locale !== 'tr' && SYSTEM_SETTING_DESC_KEYS[s.settingKey]
-                        ? t(SYSTEM_SETTING_DESC_KEYS[s.settingKey]!)
-                        : s.description}
-                    </td>
-                    <td><code>{JSON.stringify(s.settingValue)}</code></td>
-                    <td>{s.isSecurityCritical ? t('admin.settings.yes') : t('admin.settings.no')}</td>
-                    <td>
-                      {caps?.canManageSystemSettings && (
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          onClick={async () => {
-                            const raw = window.prompt(
-                              t('admin.settings.promptNewValue', { key: s.settingKey }),
-                              JSON.stringify(s.settingValue)
-                            );
-                            if (raw === null) return;
-                            try {
-                              await updateAdminSystemSettingApi(s.settingKey, JSON.parse(raw));
-                              setNotice(t('admin.settings.updatedNotice', { key: s.settingKey }));
-                              await loadTabData();
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : t('admin.settings.updateError'));
-                            }
-                          }}
-                        >
-                          {t('admin.action.edit')}
-                        </button>
-                      )}
-                    </td>
+            <h3 className="admin-subheading">{t('admin.settings.platformTitle')}</h3>
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>{t('admin.settings.col.key')}</th>
+                    <th>{t('admin.settings.col.description')}</th>
+                    <th>{t('admin.settings.col.value')}</th>
+                    <th>{t('admin.settings.col.securityCritical')}</th>
+                    <th className="col-actions">{t('admin.settings.col.action')}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {systemSettings.map((s) => (
+                    <tr key={s.settingKey}>
+                      <td><code className="mono-code">{s.settingKey}</code></td>
+                      <td>
+                        {locale !== 'tr' && SYSTEM_SETTING_DESC_KEYS[s.settingKey]
+                          ? t(SYSTEM_SETTING_DESC_KEYS[s.settingKey]!)
+                          : s.description}
+                      </td>
+                      <td><code className="mono-code admin-wrap-code">{JSON.stringify(s.settingValue)}</code></td>
+                      <td>{s.isSecurityCritical ? t('admin.settings.yes') : t('admin.settings.no')}</td>
+                      <td className="col-actions">
+                        {caps?.canManageSystemSettings && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={async () => {
+                              const raw = window.prompt(
+                                t('admin.settings.promptNewValue', { key: s.settingKey }),
+                                JSON.stringify(s.settingValue)
+                              );
+                              if (raw === null) return;
+                              try {
+                                await updateAdminSystemSettingApi(s.settingKey, JSON.parse(raw));
+                                setNotice(t('admin.settings.updatedNotice', { key: s.settingKey }));
+                                await loadTabData();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : t('admin.settings.updateError'));
+                              }
+                            }}
+                          >
+                            {t('admin.action.edit')}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
 
           <div>
-            <h3>{t('admin.settings.labTitle')}</h3>
+            <h3 className="admin-subheading">{t('admin.settings.labTitle')}</h3>
             {caps?.canManageLabSettings && (
               <form
                 onSubmit={async (e) => {
@@ -1223,7 +1248,7 @@ export function AdminSection({
                     setError(err instanceof Error ? err.message : t('admin.settings.labSaveError'));
                   }
                 }}
-                style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.75rem' }}
+                className="admin-inline-form"
               >
                 <input required placeholder={t('admin.settings.keyPlaceholder')} value={newLabSetting.settingKey} onChange={(e) => setNewLabSetting({ ...newLabSetting, settingKey: e.target.value })} />
                 <input required placeholder={t('admin.settings.valuePlaceholder')} value={newLabSetting.settingValue} onChange={(e) => setNewLabSetting({ ...newLabSetting, settingValue: e.target.value })} />
@@ -1238,7 +1263,7 @@ export function AdminSection({
             )}
             {labSettings.map((ls) => (
               <div key={ls.id} className="ui-feed-row">
-                <code>{ls.settingKey}</code> = <strong>{JSON.stringify(ls.settingValue)}</strong> — {ls.description}
+                <code className="mono-code">{ls.settingKey}</code> = <strong className="mono-code">{JSON.stringify(ls.settingValue)}</strong> — {ls.description}
               </div>
             ))}
           </div>
@@ -1249,14 +1274,14 @@ export function AdminSection({
       {subTab === 'integrations' && (
         <IntegrationsPanel
           labId={labId}
-          canManage={caps?.activeLabRole === 'lab_admin'}
+          canManage={Boolean(caps?.canManageLabSettings)}
         />
       )}
       {subTab === 'scheduler' && (
         <ScheduledJobsPanel
           labId={labId}
           canManage={
-            caps?.activeLabRole === 'lab_admin' ||
+            Boolean(caps?.canManageLabSettings) ||
             caps?.activeLabRole === 'principal_investigator' ||
             caps?.activeLabRole === 'quality_manager'
           }

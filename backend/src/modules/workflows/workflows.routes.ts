@@ -9,6 +9,7 @@ import {
   createAndExportScientificReport,
   createExperimentObservation,
   createWorkflow,
+  deleteWorkflow,
   downloadScientificReportVersion,
   getAnalysisProvenance,
   getWorkflowDetail,
@@ -17,6 +18,7 @@ import {
   listScientificReports,
   listWorkflows,
   syncObservationsToDataset,
+  updateWorkflow,
   updateWorkflowStage,
   updateWorkflowStatus,
   type WorkflowActor,
@@ -231,6 +233,35 @@ export async function registerWorkflowRoutes(
     const actor = getActor(request);
     const { workflowId } = parseOrThrow(z.object({ workflowId: z.string().uuid() }), request.params);
     return getWorkflowDetail(deps.pool, actor, workflowId);
+  });
+
+  app.patch('/workflows/:workflowId', { preHandler: [requireAuth] }, async (request) => {
+    const actor = getActor(request);
+    const { workflowId } = parseOrThrow(z.object({ workflowId: z.string().uuid() }), request.params);
+    const body = parseOrThrow(
+      z.object({
+        title: z.string().trim().min(2).max(250).optional(),
+        description: z.string().max(4000).nullable().optional(),
+        targetEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+        leadUserId: z.string().uuid().optional(),
+        enforceStageOrder: z.boolean().optional(),
+        notes: z.string().max(4000).nullable().optional(),
+        status: workflowStatusEnum.optional(),
+      }),
+      request.body
+    );
+    const workflow = await updateWorkflow(deps.pool, actor, workflowId, body);
+    return { workflow };
+  });
+
+  app.delete('/workflows/:workflowId', { preHandler: [requireAuth] }, async (request) => {
+    const actor = getActor(request);
+    const { workflowId } = parseOrThrow(z.object({ workflowId: z.string().uuid() }), request.params);
+    const query = parseOrThrow(
+      z.object({ force: z.enum(['true', 'false']).optional() }),
+      request.query
+    );
+    return deleteWorkflow(deps.pool, actor, workflowId, { force: query.force === 'true' });
   });
 
   app.patch('/workflows/:workflowId/status', { preHandler: [requireAuth] }, async (request) => {

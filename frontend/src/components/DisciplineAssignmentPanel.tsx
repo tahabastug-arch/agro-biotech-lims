@@ -178,13 +178,12 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
 
   return (
     <div
-      className="card"
+      className="card discipline-assignment-panel"
       data-testid={`discipline-panel-${entityType}-${entityId}`}
-      style={{ display: 'grid', gap: '0.6rem', padding: '0.75rem' }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+      <div className="discipline-assignment-header">
         <strong>{title}</strong>
-        <small style={{ opacity: 0.75 }}>
+        <small className="discipline-assignment-count">
           {assigned.length === 0
             ? t('fields.disciplines.noneAssigned')
             : t('fields.disciplines.selectedCount', { count: assigned.length })}
@@ -204,7 +203,7 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
           {t('fields.disciplines.empty')}
         </div>
       ) : (
-        <div style={{ display: 'grid', gap: '0.45rem' }}>
+        <div className="discipline-assignment-list">
           {selectableDisciplines.map((disc) => {
             const assignedItem = assignedMap.get(disc.disciplineKey);
             const isChecked = Boolean(assignedItem);
@@ -214,18 +213,9 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
             return (
               <div
                 key={disc.disciplineKey}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '0.5rem',
-                  flexWrap: 'wrap',
-                  padding: '0.35rem 0.5rem',
-                  borderRadius: '6px',
-                  border: '1px solid var(--border-default)',
-                }}
+                className="discipline-assignment-row"
               >
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', cursor: canEdit ? 'pointer' : 'default' }}>
+                <label className={`discipline-assignment-label${canEdit ? ' is-editable' : ''}`}>
                   <input
                     type="checkbox"
                     checked={isChecked}
@@ -241,7 +231,7 @@ export const DisciplineAssignmentPanel: React.FC<DisciplineAssignmentPanelProps>
                 </label>
 
                 {isChecked && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <div className="discipline-assignment-actions">
                     {isPrimary ? (
                       <span className="badge status-active">
                         {t('fields.disciplines.primaryBadge')}

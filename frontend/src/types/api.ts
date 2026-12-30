@@ -3891,6 +3891,7 @@ export interface DesktopOfflineUpdateReport {
 }
 
 export interface AgroDesktopBridge {
+  platform?: string;
   getStatus: () => Promise<{
     phase: string;
     message: string;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { InstrumentParserDrawer } from './InstrumentParserDrawer.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { Drawer } from './ui/Drawer.js';
 import { useI18n } from '../i18n/index.js';
 import type { trDatasets } from '../i18n/locales/tr/datasets.js';
@@ -13,6 +14,7 @@ import {
   createDatasetRevisionApi,
   createDatasetVariableApi,
   createDerivedVariableApi,
+  deleteDatasetApi,
   fetchElnEntries,
   fetchExperimentById,
   fetchExperiments,
@@ -26,7 +28,9 @@ import {
   listDatasetsApi,
   listEquipmentUsageLogsApi,
   previewDatasetCsvImportApi,
+  reopenDatasetApi,
   saveEntityFieldValuesApi,
+  updateDatasetApi,
   validateDatasetApi,
 } from '../api/client.js';
 import type {
@@ -147,6 +151,11 @@ export function DatasetsSection({
     activeLab.role === 'lab_admin' ||
     activeLab.role === 'principal_investigator' ||
     activeLab.role === 'researcher';
+  const isLabAdmin = activeLab.role === 'lab_admin';
+  const [editDatasetOpen, setEditDatasetOpen] = useState(false);
+  const [editDatasetSaving, setEditDatasetSaving] = useState(false);
+  const [editDatasetForm, setEditDatasetForm] = useState({ title: '', description: '' });
+  const [deleteDatasetOpen, setDeleteDatasetOpen] = useState(false);
 
   // List state
   const [items, setItems] = useState<DatasetSummaryItem[]>([]);
@@ -774,24 +783,26 @@ export function DatasetsSection({
     detailDataset?.status === 'archived';
 
   return (
-    <div className="section-stack">
-      <div className="section-topbar">
+    <section className="module-section datasets-section">
+      <div className="section-header">
         <div>
           <h2 className="section-title">
             {t('datasets.title')}
           </h2>
-          <p className="section-desc">
+          <p className="section-subtitle">
             {t('datasets.subtitle')}
           </p>
         </div>
         {canWrite && (
-          <button
-            type="button"
-            onClick={() => setShowCreateModal(true)}
-            className="btn-primary"
-          >
-            {t('datasets.action.newDataset')}
-          </button>
+          <div className="section-actions">
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="btn-primary"
+            >
+              {t('datasets.action.newDataset')}
+            </button>
+          </div>
         )}
       </div>
 
@@ -883,7 +894,7 @@ export function DatasetsSection({
       )}
 
       {/* Dataset List Table */}
-      <div className="table-responsive">
+      <div className="table-wrap">
         <table className="data-table">
           <thead>
             <tr>
@@ -907,9 +918,9 @@ export function DatasetsSection({
               </th>
               <th>{t('datasets.table.experimentProject')}</th>
               <th>{t('datasets.table.typeSource')}</th>
-              <th>{t('datasets.table.variablesObservations')}</th>
+              <th className="col-numeric">{t('datasets.table.variablesObservations')}</th>
               <th>{t('datasets.table.status')}</th>
-              <th className="text-right">{t('datasets.table.actions')}</th>
+              <th className="col-actions">{t('datasets.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -934,7 +945,7 @@ export function DatasetsSection({
                       {t('datasets.revisionShort', { revision: ds.revisionNumber })}
                     </div>
                   </td>
-                  <td>
+                  <td className="datasets-cell-text">
                     <button
                       type="button"
                       onClick={() => {
@@ -946,7 +957,7 @@ export function DatasetsSection({
                       {ds.title}
                     </button>
                   </td>
-                  <td className="small-text text-muted">
+                  <td className="small-text text-muted datasets-cell-text">
                     <div>{ds.experimentCode || t('datasets.standalone')}</div>
                     {ds.projectCode && <div className="mono-code">{ds.projectCode}</div>}
                   </td>
@@ -954,7 +965,7 @@ export function DatasetsSection({
                     <div>{ds.datasetType}</div>
                     <div>{t(DATA_SOURCE_KEYS[ds.dataSource])}</div>
                   </td>
-                  <td className="small-text">
+                  <td className="small-text col-numeric">
                     {t('datasets.table.counts', {
                       variables: ds.variableCount,
                       observations: ds.observationCount,
@@ -965,7 +976,7 @@ export function DatasetsSection({
                       {t(DATASET_STATUS_KEYS[ds.status])}
                     </span>
                   </td>
-                  <td className="text-right">
+                  <td className="col-actions">
                     <button
                       type="button"
                       onClick={() => {
@@ -1016,7 +1027,7 @@ export function DatasetsSection({
       {detailDataset && (
         <div className="modal-backdrop" role="dialog" aria-modal="true">
           <div className="modal-panel modal-panel-2xl modal-panel-padded">
-            <div className="ui-toolbar-row" style={{ borderBottom: '1px solid var(--border-default)', paddingBottom: '0.75rem' }}>
+            <div className="ui-toolbar-row datasets-modal-header">
               <div>
                 <div className="modal-code-row">
                   <span className="mono-code small-text text-muted">
@@ -1029,14 +1040,13 @@ export function DatasetsSection({
                     {t(DATASET_STATUS_KEYS[detailDataset.status])}
                   </span>
                 </div>
-                <h3 style={{ margin: '0.25rem 0 0' }}>{detailDataset.title}</h3>
+                <h3 className="datasets-modal-title">{detailDataset.title}</h3>
               </div>
-              <div className="ui-action-row">
+              <div className="ui-action-row datasets-modal-actions">
                 <select
                   value={exportDelimiter}
                   onChange={(e) => setExportDelimiter(e.target.value as ',' | ';')}
-                  className="ui-select ui-select-sm"
-                  style={{ width: 'auto' }}
+                  className="ui-select ui-select-sm datasets-select-auto"
                   title={t('datasets.export.delimiterTitle')}
                 >
                   <option value=",">{t('datasets.export.delimiterComma')}</option>
@@ -1045,8 +1055,7 @@ export function DatasetsSection({
                 <select
                   value={exportDecimalSep}
                   onChange={(e) => setExportDecimalSep(e.target.value as '.' | ',')}
-                  className="ui-select ui-select-sm"
-                  style={{ width: 'auto' }}
+                  className="ui-select ui-select-sm datasets-select-auto"
                   title={t('datasets.export.decimalTitle')}
                 >
                   <option value=".">{t('datasets.export.decimalDot')}</option>
@@ -1109,6 +1118,42 @@ export function DatasetsSection({
                       {t('datasets.action.createRevision')}
                     </button>
                   )}
+                {canWrite && detailDataset.status === 'draft' && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    data-testid="dataset-edit-btn"
+                    onClick={() => {
+                      setEditDatasetForm({
+                        title: detailDataset.title,
+                        description: detailDataset.description ?? '',
+                      });
+                      setEditDatasetOpen(true);
+                    }}
+                  >
+                    {t('adminCrud.actions.edit')}
+                  </button>
+                )}
+                {isLabAdmin &&
+                  (detailDataset.status === 'finalized' || detailDataset.status === 'archived') && (
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      data-testid="dataset-reopen-btn"
+                      onClick={() => {
+                        setActionError(null);
+                        void reopenDatasetApi(detailDataset.id)
+                          .then(async () => {
+                            setActionMessage(t('adminCrud.feedback.reopened', { label: detailDataset.datasetCode }));
+                            await openDetail(detailDataset.id);
+                            await loadDatasets();
+                          })
+                          .catch((err) => setActionError(err instanceof Error ? err.message : t('api.error.requestFailed')));
+                      }}
+                    >
+                      {t('adminCrud.actions.reopenDraft')}
+                    </button>
+                  )}
                 {canFinalize &&
                   detailDataset.status !== 'finalized' &&
                   detailDataset.status !== 'archived' && (
@@ -1120,6 +1165,16 @@ export function DatasetsSection({
                       {t('datasets.action.archive')}
                     </button>
                   )}
+                {isLabAdmin && (
+                  <button
+                    type="button"
+                    className="ui-btn-danger"
+                    data-testid="dataset-delete-btn"
+                    onClick={() => setDeleteDatasetOpen(true)}
+                  >
+                    {t('adminCrud.actions.delete')}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDetailDataset(null)}
@@ -1142,7 +1197,7 @@ export function DatasetsSection({
             )}
 
             {/* 6 Detail Tabs */}
-            <div className="ui-tab-strip">
+            <div className="tab-row">
               {(
                 [
                   ['overview', t('datasets.tab.overview')],
@@ -1169,7 +1224,7 @@ export function DatasetsSection({
                   key={tabKey}
                   type="button"
                   onClick={() => setDetailTab(tabKey)}
-                  className={`ui-tab-pill ${detailTab === tabKey ? 'active' : ''}`}
+                  className={`tab-btn ${detailTab === tabKey ? 'active' : ''}`}
                 >
                   {label}
                 </button>
@@ -1285,7 +1340,7 @@ export function DatasetsSection({
             )}
 
             {detailTab === 'observations' && (
-              <div className="section-stack" style={{ marginTop: '1rem' }}>
+              <div className="section-stack datasets-tab-body">
                 <div className="ui-toolbar-row">
                   <div className="ui-action-row">
                     <input
@@ -1293,8 +1348,7 @@ export function DatasetsSection({
                       value={obsSearch}
                       onChange={(e) => setObsSearch(e.target.value)}
                       placeholder={t('datasets.observations.searchPlaceholder')}
-                      className="ui-input ui-input-sm"
-                      style={{ width: '220px' }}
+                      className="ui-input ui-input-sm datasets-obs-search"
                     />
                     <button
                       type="button"
@@ -1330,7 +1384,7 @@ export function DatasetsSection({
                   </div>
                 </div>
 
-                <div className="table-responsive">
+                <div className="table-wrap">
                   <table className="data-table small-text">
                     <thead>
                       <tr>
@@ -1470,7 +1524,7 @@ export function DatasetsSection({
             )}
 
             {detailTab === 'variables' && (
-              <div className="section-stack" style={{ marginTop: '1rem' }}>
+              <div className="section-stack datasets-tab-body">
                 {!isReadOnly && (
                   <div className="ui-action-row">
                     <button
@@ -1489,7 +1543,7 @@ export function DatasetsSection({
                     </button>
                   </div>
                 )}
-                <div className="table-responsive">
+                <div className="table-wrap">
                   <table className="data-table small-text">
                     <thead>
                       <tr>
@@ -1534,7 +1588,7 @@ export function DatasetsSection({
             )}
 
             {detailTab === 'validation' && (
-              <div className="ui-list-stack small-text" style={{ marginTop: '1rem' }}>
+              <div className="ui-list-stack small-text datasets-tab-body">
                 {!validationReport ? (
                   <p className="text-muted">
                     {t('datasets.validation.emptyPrompt')}
@@ -1593,7 +1647,7 @@ export function DatasetsSection({
             )}
 
             {detailTab === 'imports' && (
-              <div className="ui-list-stack small-text" style={{ marginTop: '1rem' }}>
+              <div className="ui-list-stack small-text datasets-tab-body">
                 {detailDataset.importBatches.length === 0 ? (
                   <p className="text-muted">{t('datasets.imports.empty')}</p>
                 ) : (
@@ -1620,7 +1674,7 @@ export function DatasetsSection({
             )}
 
             {detailTab === 'revisions' && (
-              <div className="ui-list-stack small-text" style={{ marginTop: '1rem' }}>
+              <div className="ui-list-stack small-text datasets-tab-body">
                 {detailDataset.revisions.length === 0 ? (
                   <p className="text-muted">{t('datasets.revisions.empty')}</p>
                 ) : (
@@ -2066,26 +2120,24 @@ export function DatasetsSection({
             />
             {importPreview && (
               <div className="ui-list-stack small-text">
-                <div className="ui-list-row" style={{ background: 'var(--bg-subtle)' }}>
-                  <label>
+                <div className="ui-list-row datasets-import-options">
+                  <label className="datasets-import-label">
                     {t('datasets.importModal.delimiterLabel')}
                     <select
                       value={importDelimiter}
                       onChange={(e) => setImportDelimiter(e.target.value as ',' | ';')}
-                      className="ui-select ui-select-sm"
-                      style={{ width: 'auto', marginLeft: '0.4rem' }}
+                      className="ui-select ui-select-sm datasets-import-select"
                     >
                       <option value=",">{t('datasets.importModal.comma')}</option>
                       <option value=";">{t('datasets.importModal.semicolon')}</option>
                     </select>
                   </label>
-                  <label>
+                  <label className="datasets-import-label">
                     {t('datasets.importModal.decimalLabel')}
                     <select
                       value={importDecimalSep}
                       onChange={(e) => setImportDecimalSep(e.target.value as '.' | ',')}
-                      className="ui-select ui-select-sm"
-                      style={{ width: 'auto', marginLeft: '0.4rem' }}
+                      className="ui-select ui-select-sm datasets-import-select"
                     >
                       <option value=".">{t('datasets.importModal.period')}</option>
                       <option value=",">{t('datasets.importModal.comma')}</option>
@@ -2104,7 +2156,7 @@ export function DatasetsSection({
                   <strong>{t('datasets.importModal.columnMapping')}</strong>
                   {importMappings.map((m, idx) => (
                     <div key={m.csvColumn} className="ui-action-row">
-                      <span className="mono-code" style={{ width: '160px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      <span className="mono-code datasets-import-col-label">
                         {m.csvColumn}
                       </span>
                       <select
@@ -2125,8 +2177,7 @@ export function DatasetsSection({
                             })
                           );
                         }}
-                        className="ui-select ui-select-sm"
-                        style={{ width: 'auto' }}
+                        className="ui-select ui-select-sm datasets-select-auto"
                       >
                         <option value="ignore">{t('datasets.importModal.map.ignore')}</option>
                         <option value="observationCode">
@@ -2163,7 +2214,7 @@ export function DatasetsSection({
                 </div>
 
                 {importPreview.errors.length > 0 && (
-                  <div className="alert-error" style={{ maxHeight: '160px', overflowY: 'auto' }}>
+                  <div className="alert-error datasets-import-errors">
                     {importPreview.errors.map((err, i) => (
                       <div key={i}>
                         {t('datasets.importModal.rowError', {
@@ -2211,6 +2262,97 @@ export function DatasetsSection({
           }}
         />
       )}
-    </div>
+      <Drawer
+        open={editDatasetOpen && Boolean(detailDataset)}
+        onClose={() => setEditDatasetOpen(false)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setEditDatasetOpen(false)}
+              disabled={editDatasetSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="dataset-edit-save-btn"
+              disabled={editDatasetSaving || !detailDataset || !editDatasetForm.title.trim()}
+              onClick={async () => {
+                if (!detailDataset) return;
+                setEditDatasetSaving(true);
+                setActionError(null);
+                try {
+                  await updateDatasetApi(detailDataset.id, {
+                    title: editDatasetForm.title.trim(),
+                    description: editDatasetForm.description.trim() || null,
+                  });
+                  setActionMessage(t('adminCrud.feedback.updated', { label: detailDataset.datasetCode }));
+                  setEditDatasetOpen(false);
+                  await openDetail(detailDataset.id);
+                  await loadDatasets();
+                } catch (err) {
+                  setActionError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+                } finally {
+                  setEditDatasetSaving(false);
+                }
+              }}
+            >
+              {editDatasetSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        <div className="phase2-drawer-body">
+          <label className="field-label">
+            <span>{t('adminCrud.fields.title')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editDatasetForm.title}
+              onChange={(e) => setEditDatasetForm((prev) => ({ ...prev, title: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.description')}</span>
+            <textarea
+              className="ui-textarea"
+              rows={3}
+              value={editDatasetForm.description}
+              onChange={(e) => setEditDatasetForm((prev) => ({ ...prev, description: e.target.value }))}
+            />
+          </label>
+        </div>
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={deleteDatasetOpen && Boolean(detailDataset)}
+        onClose={() => setDeleteDatasetOpen(false)}
+        itemLabel={detailDataset ? `${detailDataset.datasetCode} — ${detailDataset.title}` : ''}
+        testIdPrefix="dataset"
+        onConfirmDelete={async (force) => {
+          if (!detailDataset) return;
+          const label = `${detailDataset.datasetCode} — ${detailDataset.title}`;
+          await deleteDatasetApi(detailDataset.id, force);
+          setActionMessage(t('adminCrud.feedback.deleted', { label }));
+          setDetailDataset(null);
+          await loadDatasets();
+        }}
+        onArchiveInstead={
+          detailDataset && detailDataset.status !== 'archived'
+            ? async () => {
+                await archiveDatasetApi(detailDataset.id);
+                setActionMessage(t('adminCrud.feedback.archived', { label: detailDataset.datasetCode }));
+                await openDetail(detailDataset.id);
+                await loadDatasets();
+              }
+            : undefined
+        }
+      />
+    </section>
   );
 }

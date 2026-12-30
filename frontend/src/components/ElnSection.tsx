@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatScientificText } from '../utils/formatScientificText.js';
 import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { Drawer } from './ui/Drawer.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
 import {
   ApiClientError,
@@ -10,6 +11,8 @@ import {
   createElnEntryApi,
   createProtocolApi,
   createProtocolVersionApi,
+  deleteElnEntryApi,
+  deleteProtocolApi,
   downloadElnEntryPdfApi,
   fetchElnEntries,
   fetchElnEntryById,
@@ -22,6 +25,7 @@ import {
   listDatasetsApi,
   listEquipmentUsageLogsApi,
   listStockMovementsApi,
+  reopenElnEntryApi,
   triggerBrowserDownload,
   updateElnEntryApi,
   updateProtocolApi,
@@ -121,6 +125,10 @@ export function ElnSection({
   const getProtocolCategoryLabel = (category: string): string =>
     category in PROTOCOL_CATEGORY_KEYS ? t(PROTOCOL_CATEGORY_KEYS[category]!) : category;
   const canWrite = activeLab.role !== 'viewer';
+  const isAdmin = activeLab.role === 'lab_admin';
+  const [deletingEntry, setDeletingEntry] = useState<ElnEntryDetailItem | null>(null);
+  const [deletingProtocol, setDeletingProtocol] = useState<{ id: string; protocolCode: string; title: string; status: string } | null>(null);
+  const [reopeningEntry, setReopeningEntry] = useState(false);
 
   const [subView, setSubView] = useState<'entries' | 'protocols'>('entries');
 
@@ -732,7 +740,7 @@ export function ElnSection({
     <section className="card eln-section">
       <div className="section-header-row eln-header-row">
         <div>
-          <h2>{t('eln.heading')}</h2>
+          <h2 className="section-title">{t('eln.heading')}</h2>
           <p className="muted-text">
             {t('eln.subtitle')}
           </p>
@@ -1060,6 +1068,41 @@ export function ElnSection({
                             }}
                           >
                             {t('eln.detail.archiveBtn')}
+                          </button>
+                        )}
+                        {isAdmin && detailEntry.status !== 'draft' && (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            data-testid="eln-reopen-btn"
+                            disabled={reopeningEntry}
+                            onClick={async () => {
+                              setReopeningEntry(true);
+                              setEntriesError(null);
+                              try {
+                                const res = await reopenElnEntryApi(detailEntry.id);
+                                setDetailEntry(res.entry);
+                                await loadEntries();
+                              } catch (err) {
+                                setEntriesError(
+                                  err instanceof Error ? err.message : t('api.error.requestFailed')
+                                );
+                              } finally {
+                                setReopeningEntry(false);
+                              }
+                            }}
+                          >
+                            {t('adminCrud.actions.reopenDraft')}
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="ui-btn-danger"
+                            data-testid="eln-delete-btn"
+                            onClick={() => setDeletingEntry(detailEntry)}
+                          >
+                            {t('adminCrud.actions.delete')}
                           </button>
                         )}
                       </div>
@@ -1507,6 +1550,23 @@ export function ElnSection({
                                 {t('eln.protocols.actions.activate')}
                               </button>
                             )}
+                          {isAdmin && (
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid="protocol-delete-btn"
+                              onClick={() =>
+                                setDeletingProtocol({
+                                  id: detailProtocol.id,
+                                  protocolCode: detailProtocol.protocolCode,
+                                  title: detailProtocol.title,
+                                  status: detailProtocol.status,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          )}
                           {detailProtocol.status !== 'archived' && (
                             <>
                               <button
@@ -2246,6 +2306,59 @@ export function ElnSection({
           esignTarget?.forFinalize
             ? async (sig) => {
                 await handleFinalizeDetail(esignTarget.entryId, sig);
+              }
+            : undefined
+        }
+      />
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deletingEntry)}
+        onClose={() => setDeletingEntry(null)}
+        itemLabel={
+          deletingEntry ? `${deletingEntry.entryCode} — ${deletingEntry.title}` : ''
+        }
+        testIdPrefix="eln"
+        onConfirmDelete={async (force) => {
+          if (!deletingEntry) return;
+          const target = deletingEntry;
+          await deleteElnEntryApi(target.id, { force });
+          if (detailEntry?.id === target.id) {
+            setDetailEntry(null);
+          }
+          await loadEntries();
+        }}
+        onArchiveInstead={
+          deletingEntry && deletingEntry.status !== 'archived'
+            ? async () => {
+                const target = deletingEntry;
+                const res = await archiveElnEntryApi(target.id, null);
+                setDetailEntry(res.entry);
+                await loadEntries();
+              }
+            : undefined
+        }
+      />
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deletingProtocol)}
+        onClose={() => setDeletingProtocol(null)}
+        itemLabel={
+          deletingProtocol ? `${deletingProtocol.protocolCode} — ${deletingProtocol.title}` : ''
+        }
+        testIdPrefix="protocol"
+        onConfirmDelete={async (force) => {
+          if (!deletingProtocol) return;
+          const target = deletingProtocol;
+          await deleteProtocolApi(target.id, { force });
+          if (detailProtocol?.id === target.id) {
+            setDetailProtocol(null);
+          }
+          await loadProtocolsList();
+        }}
+        onArchiveInstead={
+          deletingProtocol && deletingProtocol.status !== 'archived'
+            ? async () => {
+                await handleUpdateProtocolStatus(deletingProtocol.id, 'archived');
               }
             : undefined
         }

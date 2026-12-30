@@ -38,6 +38,7 @@ export function registerCoreModules(): void {
       <WorkflowsSection
         projects={projects}
         canMutate={session.activeLab.role !== 'viewer'}
+        isAdmin={session.activeLab.role === 'lab_admin'}
       />
     ),
   });
@@ -401,6 +402,7 @@ export function registerCoreModules(): void {
         canCreate={
           session.activeLab.role !== 'viewer' && session.activeLab.role !== 'technician'
         }
+        isAdmin={session.activeLab.role === 'lab_admin'}
       />
     ),
   });

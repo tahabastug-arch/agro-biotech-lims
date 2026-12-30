@@ -611,6 +611,236 @@ export async function archiveAuthorizedDataset(
   }
 }
 
+export async function reopenAuthorizedDataset(
+  pool: DbPool,
+  actor: DatasetWriteActorParams,
+  datasetId: string
+): Promise<DatasetSummaryItem> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_DATASET_REOPEN',
+      'Kesinleştirilmiş veya arşivlenmiş veri setini yalnızca laboratuvar yöneticisi (lab_admin) taslağa geri alabilir.'
+    );
+  }
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const existing = await fetchDatasetSummaryById(client, actor.labId, datasetId);
+        if (!existing) {
+          throw new AppError(404, 'DATASET_NOT_FOUND', 'Veri seti bulunamadı.');
+        }
+        await client.query(
+          `UPDATE public.scientific_datasets
+           SET status = 'draft', finalized_at = NULL, archived_at = NULL
+           WHERE id = $1 AND lab_id = $2`,
+          [datasetId, actor.labId]
+        );
+        await recordAuditLog(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          action: 'dataset.reopen',
+          entityType: 'scientific_dataset',
+          entityId: datasetId,
+          ipAddress: actor.ipAddress,
+          details: { previousStatus: existing.status, newStatus: 'draft' },
+        });
+        return (await fetchDatasetSummaryById(client, actor.labId, datasetId))!;
+      }
+    );
+  } catch (err) {
+    mapPgError(err);
+  }
+}
+
+export async function deleteAuthorizedDataset(
+  pool: DbPool,
+  actor: DatasetWriteActorParams,
+  datasetId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; datasetCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_DATASET_DELETE',
+      'Bilimsel veri setini kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const existingRes = await client.query<{
+          id: string;
+          dataset_code: string;
+          name: string;
+          status: DatasetStatus;
+        }>(
+          `SELECT id, dataset_code, name, status
+           FROM public.scientific_datasets
+           WHERE id = $1 AND lab_id = $2
+           FOR UPDATE`,
+          [datasetId, actor.labId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'DATASET_NOT_FOUND', 'Silinecek veri seti bulunamadı.');
+        }
+
+        const depRes = await client.query<{
+          variables: number;
+          observations: number;
+          measurements: number;
+          revisions: number;
+          import_batches: number;
+          statistical_analyses: number;
+          quality_events: number;
+          plant_links: number;
+          child_datasets: number;
+        }>(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.dataset_variables WHERE dataset_id = $1 AND lab_id = $2) AS variables,
+             (SELECT COUNT(*)::int FROM public.dataset_observations WHERE dataset_id = $1 AND lab_id = $2) AS observations,
+             (SELECT COUNT(*)::int FROM public.dataset_measurements WHERE dataset_id = $1 AND lab_id = $2) AS measurements,
+             (SELECT COUNT(*)::int FROM public.dataset_revisions WHERE dataset_id = $1 AND lab_id = $2) AS revisions,
+             (SELECT COUNT(*)::int FROM public.dataset_import_batches WHERE dataset_id = $1 AND lab_id = $2) AS import_batches,
+             (SELECT COUNT(*)::int FROM public.statistical_analyses WHERE dataset_id = $1 AND lab_id = $2) AS statistical_analyses,
+             (SELECT COUNT(*)::int FROM public.quality_events WHERE dataset_id = $1 AND lab_id = $2) AS quality_events,
+             (SELECT COUNT(*)::int FROM public.plant_material_dataset_links WHERE dataset_id = $1 AND lab_id = $2) AS plant_links,
+             (SELECT COUNT(*)::int FROM public.scientific_datasets WHERE (parent_dataset_id = $1 OR root_dataset_id = $1) AND id <> $1 AND lab_id = $2) AS child_datasets`,
+          [datasetId, actor.labId]
+        );
+        const c = depRes.rows[0] ?? {
+          variables: 0,
+          observations: 0,
+          measurements: 0,
+          revisions: 0,
+          import_batches: 0,
+          statistical_analyses: 0,
+          quality_events: 0,
+          plant_links: 0,
+          child_datasets: 0,
+        };
+        const dependencies: Record<string, number> = {};
+        if (c.variables > 0) dependencies.variables = c.variables;
+        if (c.observations > 0) dependencies.observations = c.observations;
+        if (c.measurements > 0) dependencies.measurements = c.measurements;
+        if (c.revisions > 0) dependencies.revisions = c.revisions;
+        if (c.import_batches > 0) dependencies.importBatches = c.import_batches;
+        if (c.statistical_analyses > 0) dependencies.statisticalAnalyses = c.statistical_analyses;
+        if (c.quality_events > 0) dependencies.qualityEvents = c.quality_events;
+        if (c.plant_links > 0) dependencies.plantMaterialLinks = c.plant_links;
+        if (c.child_datasets > 0) dependencies.childRevisions = c.child_datasets;
+
+        const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+        const canForceDelete = c.statistical_analyses === 0 && c.child_datasets === 0;
+
+        if (totalDependencies > 0 && !options?.force) {
+          throw new AppError(
+            409,
+            'DATASET_HAS_DEPENDENCIES',
+            `Bu veri setine bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(', ')}). Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın veya veri setini arşivleyin.`,
+            {
+              totalDependencies,
+              dependencies,
+              canForceDelete,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+
+        if (options?.force && !canForceDelete) {
+          throw new AppError(
+            409,
+            'DATASET_HAS_PROTECTED_DEPENDENCIES',
+            'Bu veri setine bağlı istatistiksel analizler veya türetilmiş revizyon veri setleri bulunduğu için doğrudan silinemez. Önce bağlı kayıtları kaldırın veya veri setini arşivleyin.',
+            {
+              totalDependencies,
+              dependencies,
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+
+        if (options?.force) {
+          await client.query(
+            `UPDATE public.quality_events SET dataset_id = NULL WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.plant_ploidy_verifications SET dataset_id = NULL WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.plant_material_dataset_links WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.dataset_import_errors
+             WHERE lab_id = $2 AND batch_id IN (SELECT id FROM public.dataset_import_batches WHERE dataset_id = $1 AND lab_id = $2)`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.dataset_import_batches WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.dataset_revisions
+             WHERE lab_id = $2 AND (dataset_id = $1 OR previous_dataset_id = $1 OR new_dataset_id = $1)`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.dataset_measurements WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.dataset_observations WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.dataset_variables WHERE dataset_id = $1 AND lab_id = $2`,
+            [datasetId, actor.labId]
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.scientific_datasets WHERE id = $1 AND lab_id = $2`,
+          [datasetId, actor.labId]
+        );
+
+        await recordAuditLog(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          action: 'dataset.delete',
+          entityType: 'scientific_dataset',
+          entityId: existing.id,
+          ipAddress: actor.ipAddress,
+          details: {
+            datasetCode: existing.dataset_code,
+            name: existing.name,
+            force: Boolean(options?.force),
+            cleanedDependencies: dependencies,
+          },
+        });
+
+        return {
+          deletedId: existing.id,
+          datasetCode: existing.dataset_code,
+          cleanedDependencies: dependencies,
+        };
+      }
+    );
+  } catch (err) {
+    mapPgError(err);
+  }
+}
+
 export async function createAuthorizedVariable(
   pool: DbPool,
   actor: DatasetWriteActorParams,

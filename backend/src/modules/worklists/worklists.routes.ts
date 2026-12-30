@@ -10,6 +10,7 @@ import {
   commitWorklistToDataset,
   commitWorklistToRun,
   createWorklist,
+  deleteWorklist,
   deleteWorklistItem,
   getWorklistDetail,
   listWorklists,
@@ -186,6 +187,19 @@ export async function registerWorklistRoutes(
       request.body
     );
     return bulkUpdateWorklistItemResults(deps.pool, extractActor(request), id, body.items);
+  });
+
+  app.delete('/worklists/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const query = parseOrThrow(
+      z.object({
+        force: z.enum(['true', 'false']).optional(),
+      }),
+      request.query
+    );
+    return deleteWorklist(deps.pool, extractActor(request), id, {
+      force: query.force === 'true',
+    });
   });
 
   app.delete('/worklists/:id/items/:itemId', { preHandler: [requireAuth] }, async (request) => {

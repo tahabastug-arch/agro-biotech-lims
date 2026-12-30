@@ -1241,3 +1241,112 @@ export async function assignTargetsToNextAvailableSlotsWithClient(
     placements,
   };
 }
+
+export async function deleteAuthorizedStorageContainer(
+  pool: DbPool,
+  actor: InventoryWriteActorParams,
+  containerId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_STORAGE_CONTAINER_DELETE',
+      'Depolama konteynerini kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+      async (client) => {
+        const existingRes = await client.query<{
+          id: string;
+          code: string;
+          name: string;
+          is_active: boolean;
+        }>(
+          `SELECT id, code, name, is_active
+           FROM public.storage_containers
+           WHERE id = $1 AND lab_id = $2
+           FOR UPDATE`,
+          [containerId, actor.labId]
+        );
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new AppError(
+            404,
+            'STORAGE_CONTAINER_NOT_FOUND',
+            'Silinecek depolama kutusu veya plaka bulunamadı.'
+          );
+        }
+
+        const depRes = await client.query<{
+          occupied_slots: number;
+          historical_slots: number;
+        }>(
+          `SELECT
+             COUNT(*) FILTER (WHERE removed_at IS NULL)::int AS occupied_slots,
+             COUNT(*) FILTER (WHERE removed_at IS NOT NULL)::int AS historical_slots
+           FROM public.storage_slot_assignments
+           WHERE container_id = $1 AND lab_id = $2`,
+          [containerId, actor.labId]
+        );
+        const c = depRes.rows[0] ?? { occupied_slots: 0, historical_slots: 0 };
+        const dependencies: Record<string, number> = {};
+        if (c.occupied_slots > 0) dependencies.occupiedSlots = c.occupied_slots;
+
+        if (c.occupied_slots > 0 && !options?.force) {
+          throw new AppError(
+            409,
+            'STORAGE_CONTAINER_HAS_OCCUPIED_SLOTS',
+            `Bu konteynerde halen yerleştirilmiş ${c.occupied_slots} aktif numune/lot gözü bulunuyor. Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayarak numuneleri güvenle ayırıp konteyneri silebilir veya konteyneri pasife alabilirsiniz.`,
+            {
+              totalDependencies: c.occupied_slots,
+              dependencies,
+              canForceDelete: true,
+              canArchive: existing.is_active,
+            }
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.storage_slot_assignments
+           WHERE container_id = $1 AND lab_id = $2`,
+          [containerId, actor.labId]
+        );
+
+        await client.query(
+          `DELETE FROM public.storage_containers
+           WHERE id = $1 AND lab_id = $2`,
+          [containerId, actor.labId]
+        );
+
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'inventory.storage_container.deleted',
+          entityType: 'storage_container',
+          entityId: existing.id,
+          ipAddress: actor.ipAddress,
+          metadata: {
+            code: existing.code,
+            name: existing.name,
+            force: Boolean(options?.force),
+            detachedOccupiedSlots: c.occupied_slots,
+            cleanedHistoricalSlots: c.historical_slots,
+          },
+        });
+
+        return {
+          deletedId: existing.id,
+          code: existing.code,
+          cleanedDependencies: dependencies,
+        };
+      }
+    );
+  } catch (error) {
+    mapStoragePgError(error);
+  }
+}

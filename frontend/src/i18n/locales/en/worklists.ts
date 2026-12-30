@@ -66,11 +66,17 @@ export const enWorklists: Record<keyof typeof trWorklists, string> = {
   'worklists.actions.saveResultsWithCount': 'Save Bulk Results ({count})',
   'worklists.actions.commitTarget': 'Commit to Dataset / Analytical Run',
   'worklists.actions.approveWorklist': 'Approve Worklist',
+  'worklists.actions.approveDisabledEmpty': 'Add at least one well before approving',
+  'worklists.actions.reopenDraft': 'Revert to Draft',
+  'worklists.actions.editWorklist': 'Edit',
+  'worklists.actions.deleteWorklist': 'Delete',
   'worklists.actions.cancel': 'Cancel',
 
   // Table view
   'worklists.table.empty':
     'This worklist has no wells/items yet. Populate it via "+ Bulk Add Samples & Controls" or "Parse Instrument File".',
+  'worklists.table.emptyLocked':
+    'This worklist is locked ({status}) and contains no wells. Use "Revert to Draft" to unlock it before adding wells.',
   'worklists.table.colWell': 'Well',
   'worklists.table.colRole': 'Role',
   'worklists.table.colSample': 'Sample',
@@ -94,7 +100,32 @@ export const enWorklists: Record<keyof typeof trWorklists, string> = {
   'worklists.inspector.qcFlag': 'QC Flag',
   'worklists.inspector.status': 'Status',
   'worklists.inspector.emptyPrompt':
-    'This well ({label}) is currently empty. You can populate it via "+ Bulk Add Samples & Controls".',
+    'This well ({label}) is currently empty. Add a sample/control below or use "+ Bulk Add Samples & Controls".',
+  'worklists.inspector.emptyLockedPrompt':
+    'This well ({label}) is empty and the worklist is locked. Use "Revert to Draft" to unlock it before adding wells.',
+  'worklists.inspector.wellRoleLabel': 'Well Role',
+  'worklists.inspector.sampleLabel': 'Sample (Optional)',
+  'worklists.inspector.sampleNone': '-- No sample selected --',
+  'worklists.inspector.analyteLabel': 'Analyte (Optional)',
+  'worklists.inspector.unitLabel': 'Unit (Optional)',
+  'worklists.inspector.addWellBtn': '+ Add to This Well',
+  'worklists.inspector.addingWellBtn': 'Adding...',
+
+  // Edit & Delete worklist drawers
+  'worklists.editDrawer.title': 'Edit Worklist',
+  'worklists.editDrawer.subtitle': 'Update title, project, instrument, analytical method, and notes.',
+  'worklists.editDrawer.submit': 'Save Changes',
+  'worklists.editDrawer.submitting': 'Saving...',
+  'worklists.deleteDrawer.title': 'Delete Worklist',
+  'worklists.deleteDrawer.subtitle': 'This action is recorded in the audit log and cannot be undone.',
+  'worklists.deleteDrawer.confirmText':
+    'Are you sure you want to delete worklist "{code} — {title}" and its {count} well(s)?',
+  'worklists.deleteDrawer.lockedWarning':
+    'This worklist is currently "{status}" (locked). Check the confirmation box below to force delete, or use "Revert to Draft" first.',
+  'worklists.deleteDrawer.forceConfirmLabel':
+    'I understand the locked/linked record warning and confirm permanent deletion',
+  'worklists.deleteDrawer.submit': 'Delete Worklist',
+  'worklists.deleteDrawer.submitting': 'Deleting...',
 
   // Create worklist drawer
   'worklists.createDrawer.title': 'Create New Worklist',
@@ -173,4 +204,11 @@ export const enWorklists: Record<keyof typeof trWorklists, string> = {
   'worklists.error.commit': 'Failed to commit results to target.',
   'worklists.notice.approved': 'Worklist approved and locked.',
   'worklists.error.approve': 'Failed to approve worklist.',
+  'worklists.notice.updated': 'Worklist updated.',
+  'worklists.error.update': 'Failed to update worklist.',
+  'worklists.notice.reopened': 'Worklist reverted to draft and unlocked.',
+  'worklists.error.reopen': 'Failed to revert worklist to draft.',
+  'worklists.notice.deleted': 'Worklist deleted: {code}',
+  'worklists.error.delete': 'Failed to delete worklist.',
+  'worklists.notice.wellAdded': 'Item added to well {label}.',
 };

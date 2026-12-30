@@ -394,39 +394,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="dashboard-layout">
-      <TopBar
+      <SidebarNav
         session={session}
-        activeSectionTitle={activeModule?.displayName ?? t('nav.workspaceFallback')}
-        sidebarCollapsed={sidebarCollapsed}
+        modules={visibleModules}
+        activeTabKey={activeModule?.tabKey ?? activeTab}
+        projectsCount={projects.length}
+        collapsed={sidebarCollapsed}
+        mobileOpen={mobileSidebarOpen}
         switchingLab={switchingLab}
         theme={theme}
-        onToggleSidebar={handleToggleSidebar}
+        onSelectTab={handleSelectTab}
+        onCloseMobile={() => setMobileSidebarOpen(false)}
         onLabChange={(labId) => {
           void switchToLab(labId);
         }}
-        onOpenCommandPalette={() => setCommandPaletteOpen(true)}
-        onOpenQuickScan={() => setQuickScanOpen(true)}
-        onNavigateNotification={handleNavigateNotification}
         onToggleTheme={toggleTheme}
         onLogout={() => {
           void onLogout();
         }}
       />
 
-      <div className="app-shell-body">
-        <SidebarNav
-          modules={visibleModules}
-          activeTabKey={activeModule?.tabKey ?? activeTab}
-          projectsCount={projects.length}
-          collapsed={sidebarCollapsed}
-          mobileOpen={mobileSidebarOpen}
-          onSelectTab={handleSelectTab}
-          onCloseMobile={() => setMobileSidebarOpen(false)}
+      <div className="app-main-column">
+        <TopBar
+          session={session}
+          activeSectionTitle={activeModule?.displayName ?? t('nav.workspaceFallback')}
+          sidebarCollapsed={sidebarCollapsed}
+          theme={theme}
+          onToggleSidebar={handleToggleSidebar}
+          onOpenCommandPalette={() => setCommandPaletteOpen(true)}
+          onOpenQuickScan={() => setQuickScanOpen(true)}
+          onNavigateNotification={handleNavigateNotification}
+          onToggleTheme={toggleTheme}
         />
 
         <main className="dashboard-main">
           {registryError && (
-            <div className="error-banner" role="alert" style={{ marginBottom: '1rem' }}>
+            <div className="error-banner dashboard-registry-error" role="alert">
               {t('nav.registryErrorBanner', { error: registryError })}
             </div>
           )}

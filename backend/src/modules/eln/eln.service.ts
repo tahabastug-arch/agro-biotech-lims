@@ -1777,3 +1777,380 @@ export async function archiveAuthorizedElnEntry(
     }
   );
 }
+
+export async function reopenAuthorizedElnEntry(
+  pool: DbPool,
+  params: ElnWriteActorParams & { entryId: string }
+): Promise<ElnEntryDetailItem> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ELN_REOPEN',
+      'Arşivlenmiş veya kesinleştirilmiş ELN kaydını yalnızca laboratuvar yöneticisi (lab_admin) taslağa geri alabilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        entry_code: string;
+        experiment_id: string;
+        status: ElnEntryStatus;
+      }>(
+        `SELECT id, entry_code, experiment_id, status
+         FROM public.eln_entries
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [params.entryId, params.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ELN_ENTRY_NOT_FOUND', 'Laboratuvar defteri kaydı bulunamadı.');
+      }
+
+      if (existing.status === 'draft') {
+        throw new AppError(409, 'ELN_ENTRY_ALREADY_DRAFT', 'Bu defter kaydı zaten taslak durumunda.');
+      }
+
+      const sigRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.electronic_signatures
+         WHERE lab_id = $1 AND entity_type = 'eln_entry' AND entity_id = $2`,
+        [params.labId, existing.id]
+      );
+      if ((sigRes.rows[0]?.cnt ?? 0) > 0) {
+        throw new AppError(
+          409,
+          'ELN_ENTRY_SIGNED_IMMUTABLE',
+          'Kriptografik e-imzalı ELN kaydı taslağa geri alınamaz. Değişiklik gerekiyorsa yeni bir düzeltme kaydı oluşturun.',
+          {
+            signed: true,
+            canForceDelete: false,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      await client.query(
+        `UPDATE public.eln_entries
+         SET status = 'draft'
+         WHERE id = $1 AND lab_id = $2`,
+        [existing.id, params.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'eln.entry_reopened',
+        entityType: 'eln_entry',
+        entityId: existing.id,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          entryCode: existing.entry_code,
+          previousStatus: existing.status,
+          newStatus: 'draft',
+        },
+      });
+
+      return fetchElnEntryDetailInternal(client, existing.id, params.labId);
+    }
+  );
+}
+
+export async function deleteAuthorizedElnEntry(
+  pool: DbPool,
+  params: ElnWriteActorParams & { entryId: string; force?: boolean }
+): Promise<{ deletedId: string; entryCode: string; cleanedDependencies: Record<string, number> }> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ELN_DELETE',
+      'Laboratuvar defteri kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        entry_code: string;
+        title: string;
+        status: ElnEntryStatus;
+      }>(
+        `SELECT id, entry_code, title, status
+         FROM public.eln_entries
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [params.entryId, params.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ELN_ENTRY_NOT_FOUND', 'Silinecek defter kaydı bulunamadı.');
+      }
+
+      const sigRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.electronic_signatures
+         WHERE lab_id = $1 AND entity_type = 'eln_entry' AND entity_id = $2`,
+        [params.labId, existing.id]
+      );
+      if ((sigRes.rows[0]?.cnt ?? 0) > 0) {
+        throw new AppError(
+          409,
+          'ELN_ENTRY_SIGNED_IMMUTABLE',
+          'Kriptografik e-imzalı ELN kayıtları 21 CFR Part 11 / denetim izi gereği kalıcı olarak silinemez. Bunun yerine kaydı arşivleyin.',
+          {
+            signed: true,
+            canForceDelete: false,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      const depRes = await client.query<{
+        corrections: number;
+        sample_links: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.eln_entries WHERE corrects_entry_id = $1 AND lab_id = $2) AS corrections,
+           (SELECT COUNT(*)::int FROM public.eln_entry_samples WHERE eln_entry_id = $1 AND lab_id = $2) AS sample_links`,
+        [existing.id, params.labId]
+      );
+
+      const counts = depRes.rows[0] ?? { corrections: 0, sample_links: 0 };
+      const dependencies: Record<string, number> = {};
+      if (counts.corrections > 0) dependencies.corrections = counts.corrections;
+      if (counts.sample_links > 0) dependencies.sampleLinks = counts.sample_links;
+      if (existing.status === 'finalized') dependencies.finalizedLock = 1;
+
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !params.force) {
+        throw new AppError(
+          409,
+          existing.status === 'finalized' && counts.corrections === 0 && counts.sample_links === 0
+            ? 'ELN_ENTRY_FINALIZED_DELETE_REQUIRES_FORCE'
+            : 'ELN_ENTRY_HAS_DEPENDENCIES',
+          `Bu defter kaydına bağlı ${totalDependencies} bağımlılık/kilit bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için zorunlu silmeyi (force=true) onaylayın veya kaydı arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      if (params.force && counts.corrections > 0) {
+        const signedCorrRes = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM public.eln_entries c
+           JOIN public.electronic_signatures es
+             ON es.lab_id = c.lab_id
+            AND es.entity_type = 'eln_entry'
+            AND es.entity_id = c.id
+           WHERE c.corrects_entry_id = $1 AND c.lab_id = $2`,
+          [existing.id, params.labId]
+        );
+        if ((signedCorrRes.rows[0]?.cnt ?? 0) > 0) {
+          throw new AppError(
+            409,
+            'ELN_ENTRY_SIGNED_IMMUTABLE',
+            'Bu defter kaydına bağlı kriptografik e-imzalı düzeltme kaydı bulunduğu için kalıcı olarak silinemez. Bunun yerine kaydı arşivleyin.',
+            {
+              signed: true,
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.eln_entry_samples
+           WHERE lab_id = $2 AND eln_entry_id IN (
+             SELECT id FROM public.eln_entries WHERE corrects_entry_id = $1 AND lab_id = $2
+           )`,
+          [existing.id, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.eln_entries WHERE corrects_entry_id = $1 AND lab_id = $2`,
+          [existing.id, params.labId]
+        );
+      }
+
+      try {
+        await client.query(
+          `DELETE FROM public.eln_entry_samples WHERE eln_entry_id = $1 AND lab_id = $2`,
+          [existing.id, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.eln_entries WHERE id = $1 AND lab_id = $2`,
+          [existing.id, params.labId]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23503') {
+          throw new AppError(
+            409,
+            'ELN_ENTRY_HAS_PROTECTED_DEPENDENCIES',
+            'Bu defter kaydına bağlı korumalı kayıtlar (ör. veri seti, kalite veya bitki materyali kaydı) bulunduğu için kalıcı olarak silinemez. Bunun yerine kaydı arşivleyin.',
+            {
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+        throw err;
+      }
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'eln.entry_deleted',
+        entityType: 'eln_entry',
+        entityId: existing.id,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          entryCode: existing.entry_code,
+          title: existing.title,
+          previousStatus: existing.status,
+          force: Boolean(params.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: existing.id,
+        entryCode: existing.entry_code,
+        cleanedDependencies: dependencies,
+      };
+    }
+  );
+}
+
+export async function deleteAuthorizedProtocol(
+  pool: DbPool,
+  params: ElnWriteActorParams & { protocolId: string; force?: boolean }
+): Promise<{ deletedId: string; protocolCode: string; cleanedDependencies: Record<string, number> }> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_PROTOCOL_DELETE',
+      'Protokolü kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        protocol_code: string;
+        title: string;
+        status: ProtocolStatus;
+      }>(
+        `SELECT id, protocol_code, title, status
+         FROM public.protocols
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [params.protocolId, params.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'PROTOCOL_NOT_FOUND', 'Silinecek protokol bulunamadı.');
+      }
+
+      const depRes = await client.query<{ versions: number; eln_entries: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.protocol_versions WHERE protocol_id = $1 AND lab_id = $2) AS versions,
+           (SELECT COUNT(*)::int FROM public.eln_entries WHERE protocol_id = $1 AND lab_id = $2) AS eln_entries`,
+        [existing.id, params.labId]
+      );
+      const counts = depRes.rows[0] ?? { versions: 0, eln_entries: 0 };
+      const dependencies: Record<string, number> = {};
+      if (counts.versions > 0) dependencies.versions = counts.versions;
+      if (counts.eln_entries > 0) dependencies.elnEntries = counts.eln_entries;
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !params.force) {
+        throw new AppError(
+          409,
+          'PROTOCOL_HAS_DEPENDENCIES',
+          `Bu protokole bağlı ${totalDependencies} sürüm veya defter kaydı bulunuyor. Zorunlu silmeyi (force=true) onaylayın veya protokolü arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: counts.eln_entries === 0,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      try {
+        await client.query(
+          `DELETE FROM public.protocol_versions WHERE protocol_id = $1 AND lab_id = $2`,
+          [existing.id, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.protocols WHERE id = $1 AND lab_id = $2`,
+          [existing.id, params.labId]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23503') {
+          throw new AppError(
+            409,
+            'PROTOCOL_HAS_PROTECTED_DEPENDENCIES',
+            'Bu protokol aktif defter kayıtları veya deneylerle ilişkili olduğu için kalıcı olarak silinemez. Bunun yerine protokolü arşivleyin.',
+            {
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+        throw err;
+      }
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'protocol.deleted',
+        entityType: 'protocol',
+        entityId: existing.id,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          protocolCode: existing.protocol_code,
+          title: existing.title,
+          force: Boolean(params.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: existing.id,
+        protocolCode: existing.protocol_code,
+        cleanedDependencies: dependencies,
+      };
+    }
+  );
+}

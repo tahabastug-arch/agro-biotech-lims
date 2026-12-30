@@ -25,6 +25,12 @@ function assertCanWrite(actor: WorklistActor): void {
   }
 }
 
+function assertCanAdminManageWorklist(actor: WorklistActor, code: string, message: string): void {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(403, code, message);
+  }
+}
+
 export function rowIndexToAlpha(rowIndex: number): string {
   let n = rowIndex;
   let letters = '';
@@ -382,6 +388,19 @@ export async function updateWorklist(
       const existing = await fetchWorklistSummaryInTx(client, actor.labId, worklistId);
       let signatureId: string | null = null;
 
+      const isReopeningLocked =
+        (existing.status === 'approved' || existing.status === 'cancelled') &&
+        input.status !== undefined &&
+        input.status !== existing.status;
+
+      if (isReopeningLocked) {
+        assertCanAdminManageWorklist(
+          actor,
+          'FORBIDDEN_WORKLIST_REOPEN',
+          'Onaylanmış veya iptal edilmiş çalışma listesinin kilidini yalnızca laboratuvar yöneticisi (lab_admin) açabilir.'
+        );
+      }
+
       if (input.status === 'approved' && existing.status !== 'approved') {
         const sig = await enforceComplianceSignatureIfRequiredInTx(client, actor, {
           entityType: 'worklist',
@@ -426,7 +445,7 @@ export async function updateWorklist(
         await recordAuditEvent(client, {
           labId: actor.labId,
           actorUserId: actor.userId,
-          eventType: 'worklist.updated',
+          eventType: isReopeningLocked ? 'worklist.reopened' : 'worklist.updated',
           entityType: 'worklist',
           entityId: worklistId,
           ipAddress: actor.ipAddress ?? null,
@@ -776,6 +795,102 @@ export async function bulkUpdateWorklistItemResults(
       const worklist = await fetchWorklistSummaryInTx(client, actor.labId, worklistId);
       const items = await fetchWorklistItemsInTx(client, actor.labId, worklistId);
       return { worklist, updatedCount, items };
+    }
+  );
+}
+
+export async function deleteWorklist(
+  pool: DbPool,
+  actor: WorklistActor,
+  worklistId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; removedItemsCount: number }> {
+  assertCanAdminManageWorklist(
+    actor,
+    'FORBIDDEN_WORKLIST_DELETE',
+    'Çalışma listesini yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+  );
+  return withAuthenticatedDbContext(
+    pool,
+    { sessionTokenHash: actor.sessionTokenHash, userId: actor.userId, labId: actor.labId },
+    async (client) => {
+      const wlRes = await client.query<{
+        id: string;
+        code: string;
+        title: string;
+        status: WorklistStatus;
+      }>(
+        `SELECT id, code, title, status
+         FROM public.worklists
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [worklistId, actor.labId]
+      );
+      const wl = wlRes.rows[0];
+      if (!wl) {
+        throw new AppError(404, 'WORKLIST_NOT_FOUND', 'Çalışma listesi bulunamadı.');
+      }
+
+      const countsRes = await client.query<{
+        total_items: number;
+        linked_results: number;
+      }>(
+        `SELECT COUNT(*)::int AS total_items,
+                COUNT(*) FILTER (WHERE analytical_result_id IS NOT NULL)::int AS linked_results
+         FROM public.worklist_items
+         WHERE worklist_id = $1 AND lab_id = $2`,
+        [worklistId, actor.labId]
+      );
+      const totalItems = countsRes.rows[0]?.total_items ?? 0;
+      const linkedResults = countsRes.rows[0]?.linked_results ?? 0;
+
+      if (wl.status === 'approved' && !options?.force) {
+        throw new AppError(
+          409,
+          'WORKLIST_APPROVED_DELETE_REQUIRES_FORCE',
+          'Onaylanmış çalışma listesini silmek için önce taslağa geri alın veya yönetici onaylı silmeyi doğrulayın.'
+        );
+      }
+
+      if (linkedResults > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'WORKLIST_HAS_LINKED_RESULTS',
+          `Bu çalışma listesinde analiz sonuçlarına aktarılmış ${linkedResults} kuyu var. Silmeyi onaylarsanız çalışma listesi kaldırılır, aktarılmış analiz sonuçları korunur.`
+        );
+      }
+
+      try {
+        await client.query(
+          `DELETE FROM public.worklists WHERE id = $1 AND lab_id = $2`,
+          [worklistId, actor.labId]
+        );
+      } catch (err) {
+        handlePgError(err, 'Çalışma listesi silme');
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'worklist.deleted',
+        entityType: 'worklist',
+        entityId: worklistId,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: {
+          code: wl.code,
+          title: wl.title,
+          previousStatus: wl.status,
+          removedItemsCount: totalItems,
+          linkedResultsCount: linkedResults,
+          force: Boolean(options?.force),
+        },
+      });
+
+      return {
+        deletedId: worklistId,
+        code: wl.code,
+        removedItemsCount: totalItems,
+      };
     }
   );
 }

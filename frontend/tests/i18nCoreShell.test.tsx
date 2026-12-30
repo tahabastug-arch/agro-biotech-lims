@@ -581,12 +581,19 @@ describe('i18n Tur 1 — Dictionary Integrity, Core Shell & Shared Modals (TR <-
       'ISO/IEC 17025 Madde 7.11 veri kontrolü destekli (opsiyonel e-imza)'
     );
 
-    // Click EN button in TopBar
-    const topbarEnBtn = getByTestId(container, 'topbar-lang-switcher-en');
-    expect(topbarEnBtn).toBeDefined();
+    // Open Sidebar Account Menu and switch language TR -> EN
+    const accountTrigger = getByTestId(container, 'sidebar-account-trigger');
+    expect(accountTrigger).toBeDefined();
 
     await act(async () => {
-      clickReact(topbarEnBtn);
+      clickReact(accountTrigger);
+    });
+
+    const accountLangBtn = getByTestId(container, 'account-menu-lang');
+    expect(accountLangBtn).toBeDefined();
+
+    await act(async () => {
+      clickReact(accountLangBtn);
     });
 
     // Assert localStorage & document lang updated
@@ -602,6 +609,11 @@ describe('i18n Tur 1 — Dictionary Integrity, Core Shell & Shared Modals (TR <-
     expect(sidebar.textContent).toContain('Analytical Chemistry');
     expect(sidebar.textContent).toContain('Molecular Biology');
     expect(getByTestId(container, 'topbar-section-title')!.textContent).toBe('Experiment Management');
+
+    // Re-open account menu to assert Sign Out label switched to EN
+    await act(async () => {
+      clickReact(accountTrigger);
+    });
     expect(getByTestId(container, 'logout-btn')!.textContent).toContain('Sign Out');
 
     // Assert ProjectsSection switched to EN

@@ -125,13 +125,13 @@ export const SampleLineagePanel: React.FC<SampleLineagePanelProps> = ({
     <div className="lineage-panel" data-testid="sample-lineage-panel">
       <div className="lineage-panel-header">
         <div>
-          <h4 style={{ margin: 0 }}>
+          <h4 className="lineage-panel-title">
             {t('lineage.title', {
               nodes: lineage?.nodes.length ?? 0,
               edges: lineage?.edges.length ?? 0,
             })}
           </h4>
-          <p className="sample-submeta" style={{ margin: '2px 0 0' }}>
+          <p className="sample-submeta lineage-panel-subtitle">
             {t('lineage.subtitle')}
           </p>
         </div>

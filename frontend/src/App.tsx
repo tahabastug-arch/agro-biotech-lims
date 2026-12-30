@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import {
   fetchCurrentSession,
   fetchHealth,
@@ -10,6 +11,7 @@ import {
 import { DashboardView } from './components/DashboardView.js';
 import { FirstRunSetupWizard } from './components/FirstRunSetupWizard.js';
 import { LoginView } from './components/LoginView.js';
+import { UiTooltipProvider } from './components/ui/UiTooltip.js';
 import { useTheme } from './hooks/useTheme.js';
 import { I18nProvider, useI18n } from './i18n/index.js';
 import type { AuthSessionPayload, HealthResponse, SetupStatusResponse } from './types/api.js';
@@ -21,6 +23,16 @@ const AppContent: React.FC = () => {
   const [health, setHealth] = useState<HealthResponse | null>(null);
   const [setupStatus, setSetupStatus] = useState<SetupStatusResponse | null>(null);
   const [initializing, setInitializing] = useState(true);
+
+  useEffect(() => {
+    if (
+      typeof window !== 'undefined' &&
+      typeof document !== 'undefined' &&
+      window.agroDesktop?.platform === 'darwin'
+    ) {
+      document.documentElement.dataset.desktopPlatform = 'darwin';
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -112,7 +124,11 @@ const AppContent: React.FC = () => {
 };
 
 export const App: React.FC = () => (
-  <I18nProvider>
-    <AppContent />
-  </I18nProvider>
+  <MotionConfig reducedMotion="user">
+    <UiTooltipProvider>
+      <I18nProvider>
+        <AppContent />
+      </I18nProvider>
+    </UiTooltipProvider>
+  </MotionConfig>
 );

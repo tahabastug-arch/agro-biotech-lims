@@ -412,7 +412,8 @@ async function verifyLeadResearcherInLab(
 async function lockWritableExperiment(
   client: DbClient,
   experimentId: string,
-  labId: string
+  labId: string,
+  options?: { allowArchivedForAdminReopen?: boolean }
 ): Promise<{
   id: string;
   experiment_code: string;
@@ -447,7 +448,7 @@ async function lockWritableExperiment(
     );
   }
 
-  if (row.status === 'archived') {
+  if (row.status === 'archived' && !options?.allowArchivedForAdminReopen) {
     throw new AppError(
       409,
       'EXPERIMENT_ARCHIVED_READONLY',
@@ -965,10 +966,14 @@ export async function updateAuthorizedExperiment(
       labId: params.labId,
     },
     async (client) => {
+      const allowAdminReopen =
+        params.userRole === 'lab_admin' &&
+        params.input.status !== undefined;
       const locked = await lockWritableExperiment(
         client,
         params.experimentId,
-        params.labId
+        params.labId,
+        { allowArchivedForAdminReopen: allowAdminReopen }
       );
 
       const existingRes = await client.query<{
@@ -1250,6 +1255,306 @@ export async function archiveAuthorizedExperiment(
       });
 
       return detail;
+    }
+  );
+}
+
+export async function unarchiveAuthorizedExperiment(
+  pool: DbPool,
+  params: {
+    sessionTokenHash: string;
+    userId: string;
+    labId: string;
+    userRole: LabRole;
+    experimentId: string;
+    targetStatus?: 'planned' | 'active' | undefined;
+    ipAddress?: string | null | undefined;
+  }
+): Promise<ExperimentDetailItem> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_EXPERIMENT_UNARCHIVE',
+      'Arşivlenmiş deneyi yalnızca laboratuvar yöneticisi (lab_admin) arşivden çıkarabilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        experiment_code: string;
+        project_id: string;
+        status: ExperimentStatus;
+      }>(
+        `SELECT id, experiment_code, project_id, status
+         FROM public.experiments
+         WHERE id = $1
+           AND lab_id = $2
+           AND lab_id = public.app_current_lab_id()
+         FOR UPDATE`,
+        [params.experimentId, params.labId]
+      );
+
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'EXPERIMENT_NOT_FOUND', 'Deney bulunamadı.');
+      }
+
+      if (existing.status !== 'archived') {
+        throw new AppError(
+          409,
+          'EXPERIMENT_NOT_ARCHIVED',
+          'Bu deney arşivli durumda değil.'
+        );
+      }
+
+      const nextStatus = params.targetStatus ?? 'planned';
+      await client.query(
+        `UPDATE public.experiments
+         SET status = $1,
+             archived_at = NULL
+         WHERE id = $2 AND lab_id = $3`,
+        [nextStatus, existing.id, params.labId]
+      );
+
+      const detail = await fetchExperimentDetailByIdWithClient(
+        client,
+        existing.id,
+        params.labId
+      );
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'experiment.unarchived',
+        entityType: 'experiment',
+        entityId: detail.id,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          experimentCode: detail.experimentCode,
+          previousStatus: existing.status,
+          newStatus: nextStatus,
+        },
+      });
+
+      return detail;
+    }
+  );
+}
+
+export async function deleteAuthorizedExperiment(
+  pool: DbPool,
+  params: {
+    sessionTokenHash: string;
+    userId: string;
+    labId: string;
+    userRole: LabRole;
+    experimentId: string;
+    force?: boolean;
+    ipAddress?: string | null | undefined;
+  }
+): Promise<{ deletedId: string; experimentCode: string; cleanedDependencies: Record<string, number> }> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_EXPERIMENT_DELETE',
+      'Deneyi kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        experiment_code: string;
+        title: string;
+        status: ExperimentStatus;
+      }>(
+        `SELECT id, experiment_code, title, status
+         FROM public.experiments
+         WHERE id = $1
+           AND lab_id = $2
+           AND lab_id = public.app_current_lab_id()
+         FOR UPDATE`,
+        [params.experimentId, params.labId]
+      );
+
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'EXPERIMENT_NOT_FOUND', 'Silinecek deney bulunamadı.');
+      }
+
+      const depRes = await client.query<{
+        groups: number;
+        replicates: number;
+        sample_links: number;
+        eln_entries: number;
+        observations: number;
+        spatial_layouts: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.experiment_groups WHERE experiment_id = $1 AND lab_id = $2) AS groups,
+           (SELECT COUNT(*)::int FROM public.experiment_replicates WHERE experiment_id = $1 AND lab_id = $2) AS replicates,
+           (SELECT COUNT(*)::int FROM public.experiment_samples WHERE experiment_id = $1 AND lab_id = $2) AS sample_links,
+           (SELECT COUNT(*)::int FROM public.eln_entries WHERE experiment_id = $1 AND lab_id = $2) AS eln_entries,
+           (SELECT COUNT(*)::int FROM public.experiment_observations WHERE experiment_id = $1 AND lab_id = $2) AS observations,
+           (SELECT COUNT(*)::int FROM public.experiment_spatial_layouts WHERE experiment_id = $1 AND lab_id = $2) AS spatial_layouts`,
+        [params.experimentId, params.labId]
+      );
+
+      const counts = depRes.rows[0] ?? {
+        groups: 0,
+        replicates: 0,
+        sample_links: 0,
+        eln_entries: 0,
+        observations: 0,
+        spatial_layouts: 0,
+      };
+      const dependencies: Record<string, number> = {};
+      if (counts.groups > 0) dependencies.groups = counts.groups;
+      if (counts.replicates > 0) dependencies.replicates = counts.replicates;
+      if (counts.sample_links > 0) dependencies.sampleLinks = counts.sample_links;
+      if (counts.eln_entries > 0) dependencies.elnEntries = counts.eln_entries;
+      if (counts.observations > 0) dependencies.observations = counts.observations;
+      if (counts.spatial_layouts > 0) dependencies.spatialLayouts = counts.spatial_layouts;
+
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !params.force) {
+        throw new AppError(
+          409,
+          'EXPERIMENT_HAS_DEPENDENCIES',
+          `Bu deneye bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için zorunlu silmeyi (force=true) onaylayın veya deneyi arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      if (params.force) {
+        const signedCheck = await client.query<{ cnt: number }>(
+          `SELECT COUNT(*)::int AS cnt
+           FROM public.eln_entries e
+           JOIN public.electronic_signatures es
+             ON es.lab_id = e.lab_id
+            AND es.entity_type = 'eln_entry'
+            AND es.entity_id = e.id
+           WHERE e.experiment_id = $1 AND e.lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+        if ((signedCheck.rows[0]?.cnt ?? 0) > 0) {
+          throw new AppError(
+            409,
+            'EXPERIMENT_HAS_SIGNED_ELN',
+            'Bu deneye bağlı kriptografik e-imzalı ELN kaydı bulunduğu için deney kalıcı olarak silinemez. Bunun yerine deneyi arşivleyin.',
+            {
+              signedElnCount: signedCheck.rows[0]?.cnt ?? 0,
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.experiment_observations WHERE experiment_id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.experiment_spatial_cells
+           WHERE lab_id = $2 AND layout_id IN (
+             SELECT id FROM public.experiment_spatial_layouts WHERE experiment_id = $1 AND lab_id = $2
+           )`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.experiment_spatial_layouts WHERE experiment_id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.eln_entry_samples
+           WHERE lab_id = $2 AND eln_entry_id IN (
+             SELECT id FROM public.eln_entries WHERE experiment_id = $1 AND lab_id = $2
+           )`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.eln_entries WHERE experiment_id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.experiment_samples WHERE experiment_id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.experiment_replicates WHERE experiment_id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+        await client.query(
+          `DELETE FROM public.experiment_groups WHERE experiment_id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+      }
+
+      try {
+        await client.query(
+          `DELETE FROM public.experiments WHERE id = $1 AND lab_id = $2`,
+          [params.experimentId, params.labId]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23503') {
+          throw new AppError(
+            409,
+            'EXPERIMENT_HAS_PROTECTED_DEPENDENCIES',
+            'Bu deneye bağlı korumalı kayıtlar (ör. veri seti, analiz veya kalite kaydı) bulunduğu için kalıcı olarak silinemez. Bunun yerine deneyi arşivleyin.',
+            {
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+        throw err;
+      }
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'experiment.deleted',
+        entityType: 'experiment',
+        entityId: params.experimentId,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          experimentCode: existing.experiment_code,
+          title: existing.title,
+          previousStatus: existing.status,
+          force: Boolean(params.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: params.experimentId,
+        experimentCode: existing.experiment_code,
+        cleanedDependencies: dependencies,
+      };
     }
   );
 }

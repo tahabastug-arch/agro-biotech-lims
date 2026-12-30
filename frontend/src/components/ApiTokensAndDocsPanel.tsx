@@ -151,35 +151,25 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
   }, [exampleLang, createdRawToken, t]);
 
   return (
-    <div style={{ display: 'grid', gap: '1rem', minWidth: 0 }} data-testid="api-tokens-docs-panel">
+    <div className="api-docs-panel" data-testid="api-tokens-docs-panel">
       {/* OpenAPI 3.1 Quick Access Card */}
-      <div className="ui-subcard" data-testid="openapi-quick-access-card">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            flexWrap: 'wrap',
-            gap: '0.75rem',
-            marginBottom: '0.75rem',
-          }}
-        >
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{ margin: '0 0 0.25rem' }}>{t('apiTokens.docs.title')}</h3>
-            <p className="muted-text" style={{ margin: 0 }}>
+      <div className="panel api-docs-card" data-testid="openapi-quick-access-card">
+        <div className="api-docs-card-header">
+          <div className="api-docs-header-copy">
+            <h3 className="api-docs-card-title">{t('apiTokens.docs.title')}</h3>
+            <p className="section-desc">
               {t('apiTokens.docs.subtitlePrefix')}{' '}
               <strong>{t('apiTokens.docs.effectivePermissionFormula')}</strong>
               {t('apiTokens.docs.subtitleSuffix')}
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <div className="section-actions">
             <a
               href={docsUrl}
               target="_blank"
               rel="noreferrer"
-              className="btn-secondary"
+              className="btn-secondary api-docs-link"
               data-testid="openapi-docs-link"
-              style={{ textDecoration: 'none' }}
             >
               {t('apiTokens.docs.interactiveDocsBtn')}
             </a>
@@ -187,16 +177,15 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
               href={openApiUrl}
               target="_blank"
               rel="noreferrer"
-              className="btn-secondary"
+              className="btn-secondary api-docs-link"
               data-testid="openapi-json-link"
-              style={{ textDecoration: 'none' }}
             >
               {t('apiTokens.docs.openApiJsonBtn')}
             </a>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+        <div className="tab-row api-docs-lang-tabs">
           {(
             [
               ['curl', 'cURL'],
@@ -207,42 +196,24 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
             <button
               key={lang}
               type="button"
-              className={`ui-tab-pill ${exampleLang === lang ? 'active' : ''}`}
+              className={`tab-btn ${exampleLang === lang ? 'active' : ''}`}
               onClick={() => setExampleLang(lang)}
             >
               {label}
             </button>
           ))}
         </div>
-        <pre
-          style={{
-            margin: 0,
-            padding: '0.75rem',
-            borderRadius: '8px',
-            overflowX: 'auto',
-            fontSize: '0.8rem',
-            background: 'var(--bg-subtle, var(--bg-surface))',
-            border: '1px solid var(--border-default)',
-          }}
-          data-testid="api-code-example"
-        >
+        <pre className="api-docs-code-block mono-code" data-testid="api-code-example">
           {codeSnippet}
         </pre>
       </div>
 
       {/* One-time raw token warning banner */}
       {createdRawToken && (
-        <div
-          className="ui-subcard"
-          data-testid="pat-onetime-banner"
-          style={{
-            border: '1px solid var(--accent-primary)',
-            background: 'var(--accent-subtle, var(--bg-surface))',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <div className="panel api-docs-token-banner" data-testid="pat-onetime-banner">
+          <div className="api-docs-between-row">
             <strong>{t('apiTokens.onetime.title')}</strong>
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
+            <div className="api-docs-inline-actions">
               <button
                 type="button"
                 className="btn-primary"
@@ -260,21 +231,10 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
               </button>
             </div>
           </div>
-          <p className="muted-text" style={{ margin: '0.4rem 0' }}>
+          <p className="muted-text api-docs-banner-text">
             {t('apiTokens.onetime.warning')}
           </p>
-          <code
-            data-testid="pat-raw-token-value"
-            style={{
-              display: 'block',
-              padding: '0.6rem 0.75rem',
-              borderRadius: '6px',
-              wordBreak: 'break-all',
-              background: 'var(--bg-elevated)',
-              border: '1px solid var(--border-default)',
-              fontWeight: 600,
-            }}
-          >
+          <code data-testid="pat-raw-token-value" className="mono-code api-docs-raw-token">
             {createdRawToken}
           </code>
         </div>
@@ -284,34 +244,27 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
       {notice && <div className="ui-notice-success">{notice}</div>}
 
       {/* PAT List Card */}
-      <div className="ui-subcard" style={{ minWidth: 0 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '0.75rem',
-            marginBottom: '0.75rem',
-          }}
-        >
-          <div>
-            <h3 style={{ margin: 0 }}>{t('apiTokens.list.title')}</h3>
-            <p className="muted-text" style={{ margin: '0.2rem 0 0' }}>
+      <div className="panel api-docs-card">
+        <div className="api-docs-card-header">
+          <div className="api-docs-header-copy">
+            <h3 className="api-docs-card-title">{t('apiTokens.list.title')}</h3>
+            <p className="section-desc">
               {t('apiTokens.list.subtitle')}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn-primary"
-            data-testid="open-create-pat-drawer-btn"
-            onClick={() => {
-              setError(null);
-              setDrawerOpen(true);
-            }}
-          >
-            {t('apiTokens.list.newBtn')}
-          </button>
+          <div className="section-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="open-create-pat-drawer-btn"
+              onClick={() => {
+                setError(null);
+                setDrawerOpen(true);
+              }}
+            >
+              {t('apiTokens.list.newBtn')}
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -321,17 +274,17 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
             {t('apiTokens.list.empty')}
           </p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>{t('apiTokens.table.namePrefix')}</th>
                   <th>{t('apiTokens.table.owner')}</th>
                   <th>{t('apiTokens.table.scopes')}</th>
-                  <th>{t('apiTokens.table.lastUsed')}</th>
-                  <th>{t('apiTokens.table.expires')}</th>
+                  <th className="col-numeric">{t('apiTokens.table.lastUsed')}</th>
+                  <th className="col-numeric">{t('apiTokens.table.expires')}</th>
                   <th>{t('apiTokens.table.status')}</th>
-                  <th>{t('apiTokens.table.actions')}</th>
+                  <th className="col-actions">{t('apiTokens.table.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -343,7 +296,7 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
                       <td>
                         <strong>{token.name}</strong>
                         <div className="muted-text">
-                          <code>{token.tokenPrefix}••••••••</code>
+                          <code className="mono-code">{token.tokenPrefix}••••••••</code>
                         </div>
                       </td>
                       <td>
@@ -351,20 +304,20 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
                         <div className="muted-text">{token.userEmail}</div>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                        <div className="api-docs-badge-list">
                           {token.scopes.map((sc) => (
-                            <span key={sc} className="badge">
+                            <span key={sc} className="badge mono-code">
                               {sc}
                             </span>
                           ))}
                         </div>
                       </td>
-                      <td>
+                      <td className="col-numeric">
                         {token.lastUsedAt
                           ? formatDate(token.lastUsedAt, DATE_TIME_OPTIONS)
                           : t('apiTokens.table.neverUsed')}
                       </td>
-                      <td>
+                      <td className="col-numeric">
                         {token.expiresAt
                           ? formatDate(token.expiresAt)
                           : t('apiTokens.table.noExpiry')}
@@ -382,7 +335,7 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
                               : t('apiTokens.status.active')}
                         </span>
                       </td>
-                      <td>
+                      <td className="col-actions">
                         {!isRevoked && (
                           <button
                             type="button"
@@ -431,7 +384,7 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
           </>
         }
       >
-        <form onSubmit={(e) => void handleCreateToken(e)} style={{ display: 'grid', gap: '0.85rem' }}>
+        <form onSubmit={(e) => void handleCreateToken(e)} className="api-docs-drawer-form">
           <label>
             {t('apiTokens.form.nameLabel')}
             <input
@@ -460,35 +413,25 @@ export const ApiTokensAndDocsPanel: React.FC<ApiTokensAndDocsPanelProps> = ({ la
           </label>
 
           <div>
-            <div style={{ fontWeight: 600, marginBottom: '0.4rem' }}>
+            <div className="api-docs-field-label">
               {t('apiTokens.form.scopesLabel', { count: selectedScopes.length })}
             </div>
-            <div style={{ display: 'grid', gap: '0.6rem' }}>
+            <div className="api-docs-scope-groups">
               {scopesByCategory.map(([category, items]) => (
-                <div
-                  key={category}
-                  style={{
-                    padding: '0.6rem 0.75rem',
-                    border: '1px solid var(--border-default)',
-                    borderRadius: '8px',
-                  }}
-                >
-                  <div style={{ fontSize: '0.8rem', fontWeight: 600, marginBottom: '0.35rem' }}>
+                <div key={category} className="api-docs-scope-group">
+                  <div className="api-docs-scope-group-title">
                     {category}
                   </div>
-                  <div style={{ display: 'grid', gap: '0.3rem' }}>
+                  <div className="api-docs-scope-list">
                     {items.map((scope) => (
-                      <label
-                        key={scope.key}
-                        style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem' }}
-                      >
+                      <label key={scope.key} className="api-docs-scope-item">
                         <input
                           type="checkbox"
                           data-testid={`pat-scope-${scope.key}`}
                           checked={selectedScopes.includes(scope.key)}
                           onChange={() => toggleScope(scope.key)}
                         />
-                        <code>{scope.key}</code>
+                        <code className="mono-code">{scope.key}</code>
                         <span className="muted-text">— {scope.label}</span>
                       </label>
                     ))}

@@ -648,6 +648,14 @@ describe('UI Faz 2 — Masaüstü Uygulama Kabuğu (SidebarNav, TopBar, CommandP
 
     expect(getByTestId(container, 'rls-popover')).toBeUndefined();
 
+    const accountTrigger = getByTestId(container, 'sidebar-account-trigger');
+    expect(accountTrigger).toBeDefined();
+    expect(accountTrigger!.textContent).toContain('RLS Aktif');
+
+    await act(async () => {
+      clickReact(accountTrigger);
+    });
+
     const rlsBtn = getByTestId(container, 'rls-status-btn');
     expect(rlsBtn).toBeDefined();
     expect(rlsBtn!.textContent).toContain('RLS Aktif');

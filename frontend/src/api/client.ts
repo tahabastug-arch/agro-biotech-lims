@@ -272,6 +272,16 @@ export async function updateProjectApi(
   });
 }
 
+export async function deleteProjectApi(
+  projectId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/projects/${encodeURIComponent(projectId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchSamples(params?: {
   search?: string;
   sampleType?: string;
@@ -353,6 +363,28 @@ export async function archiveSample(
       body: reason ? { reason } : {},
     }
   );
+}
+
+export async function unarchiveSampleApi(
+  sampleId: string
+): Promise<{ sample: SampleItem }> {
+  return apiRequest<{ sample: SampleItem }>(
+    `/samples/${encodeURIComponent(sampleId)}/unarchive`,
+    {
+      method: 'POST',
+      body: {},
+    }
+  );
+}
+
+export async function deleteSampleApi(
+  sampleId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; sampleCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/samples/${encodeURIComponent(sampleId)}${qs}`, {
+    method: 'DELETE',
+  });
 }
 
 export async function aliquotSampleApi(
@@ -478,6 +510,39 @@ export async function archiveExperiment(
       method: 'POST',
       body: reason ? { reason } : {},
     }
+  );
+}
+
+export async function unarchiveExperimentApi(
+  experimentId: string,
+  targetStatus?: 'planned' | 'active'
+): Promise<{ experiment: ExperimentDetailItem }> {
+  return apiRequest<{ experiment: ExperimentDetailItem }>(
+    `/experiments/${encodeURIComponent(experimentId)}/unarchive`,
+    {
+      method: 'POST',
+      body: targetStatus ? { targetStatus } : {},
+    }
+  );
+}
+
+export async function deleteExperimentApi(
+  experimentId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; experimentCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/experiments/${encodeURIComponent(experimentId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteSpatialLayoutApi(
+  experimentId: string,
+  layoutId: string
+): Promise<{ deletedId: string; code: string }> {
+  return apiRequest(
+    `/experiments/${encodeURIComponent(experimentId)}/spatial-layouts/${encodeURIComponent(layoutId)}`,
+    { method: 'DELETE' }
   );
 }
 
@@ -748,6 +813,38 @@ export async function archiveElnEntryApi(
   );
 }
 
+export async function reopenElnEntryApi(
+  id: string
+): Promise<{ entry: ElnEntryDetailItem }> {
+  return apiRequest<{ entry: ElnEntryDetailItem }>(
+    `/eln/entries/${encodeURIComponent(id)}/reopen`,
+    {
+      method: 'POST',
+      body: {},
+    }
+  );
+}
+
+export async function deleteElnEntryApi(
+  id: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; entryCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/eln/entries/${encodeURIComponent(id)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteProtocolApi(
+  id: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; protocolCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/protocols/${encodeURIComponent(id)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
 // ============================================================================
 // Y6: Laboratory Inventory & Consumables API
 // ============================================================================
@@ -939,6 +1036,17 @@ export async function archiveInventoryItemApi(
     {
       method: 'POST',
       body: {},
+    }
+  );
+}
+
+export async function deleteInventoryItemApi(
+  id: string
+): Promise<{ deletedId: string; itemCode: string }> {
+  return apiRequest<{ deletedId: string; itemCode: string }>(
+    `/inventory/items/${encodeURIComponent(id)}`,
+    {
+      method: 'DELETE',
     }
   );
 }
@@ -2467,6 +2575,33 @@ export async function fetchWorkflowDetailApi(
   return apiRequest(`/workflows/${encodeURIComponent(workflowId)}`);
 }
 
+export async function updateWorkflowApi(
+  workflowId: string,
+  payload: {
+    title?: string;
+    description?: string | null;
+    targetEndDate?: string | null;
+    enforceStageOrder?: boolean;
+    notes?: string | null;
+    status?: import('../types/api.js').WorkflowStatus;
+  }
+): Promise<{ workflow: import('../types/api.js').ResearchWorkflowItem }> {
+  return apiRequest(`/workflows/${encodeURIComponent(workflowId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteWorkflowApi(
+  workflowId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; workflowCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/workflows/${encodeURIComponent(workflowId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function updateWorkflowStageApi(
   workflowId: string,
   stageId: string,
@@ -2860,6 +2995,16 @@ export async function updateActivityApi(
   });
 }
 
+export async function deleteActivityApi(
+  activityId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; activityCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/activities/${encodeURIComponent(activityId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function fetchActivityMembersApi(
   activityId: string
 ): Promise<import('../types/api.js').ActivityMembersResponse> {
@@ -3247,6 +3392,16 @@ export async function bulkUpdateWorklistResultsApi(
   return apiRequest(`/worklists/${encodeURIComponent(worklistId)}/items/bulk-results`, {
     method: 'PATCH',
     body: { items },
+  });
+}
+
+export async function deleteWorklistApi(
+  worklistId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; removedItemsCount: number }> {
+  const qs = options?.force ? '?force=true' : '';
+  return apiRequest(`/worklists/${encodeURIComponent(worklistId)}${qs}`, {
+    method: 'DELETE',
   });
 }
 
@@ -4210,4 +4365,305 @@ export async function deleteMolecularConstructLinkApi(
     `/molecular/constructs/${encodeURIComponent(constructId)}/links/${encodeURIComponent(linkId)}`,
     { method: 'DELETE' }
   );
+}
+
+// ============================================================================
+// Admin CRUD — Round 2 (Equipment, Resources, Datasets, Quality, Plant/Media,
+// Molecular Biology, Analytical Chemistry, Storage Containers)
+// ============================================================================
+
+export async function unarchiveEquipmentApi(
+  equipmentId: string
+): Promise<{ equipment: EquipmentSummaryItem }> {
+  return apiRequest(`/equipment/${encodeURIComponent(equipmentId)}/unarchive`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function deleteEquipmentApi(
+  equipmentId: string,
+  force = false
+): Promise<{ deletedId: string; equipmentCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/equipment/${encodeURIComponent(equipmentId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function deleteEquipmentReservationApi(
+  reservationId: string
+): Promise<{ deletedId: string }> {
+  return apiRequest(`/equipment/reservations/${encodeURIComponent(reservationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteBookableResourceApi(
+  resourceId: string,
+  force = false
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/resources/${encodeURIComponent(resourceId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function deleteResourceReservationApi(
+  reservationId: string
+): Promise<{ deletedId: string }> {
+  return apiRequest(`/resources/reservations/${encodeURIComponent(reservationId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateDatasetApi(
+  datasetId: string,
+  payload: Partial<{
+    title: string;
+    description: string | null;
+  }>
+): Promise<{ dataset: DatasetSummaryItem }> {
+  return apiRequest(`/datasets/${encodeURIComponent(datasetId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function reopenDatasetApi(
+  datasetId: string
+): Promise<{ dataset: DatasetSummaryItem }> {
+  return apiRequest(`/datasets/${encodeURIComponent(datasetId)}/reopen`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function deleteDatasetApi(
+  datasetId: string,
+  force = false
+): Promise<{ deletedId: string; datasetCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/datasets/${encodeURIComponent(datasetId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function updateQualityEventApi(
+  eventId: string,
+  payload: Partial<{
+    title: string;
+    description: string;
+    severity: import('../types/api.js').QualitySeverity;
+    priority: import('../types/api.js').QualityPriority;
+    sourceModule: string;
+    immediateContainmentAction: string | null;
+    targetClosureDate: string | null;
+  }>
+): Promise<{ event: import('../types/api.js').QualityEventItem }> {
+  return apiRequest(`/quality/events/${encodeURIComponent(eventId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteQualityEventApi(
+  eventId: string,
+  force = false
+): Promise<{ deletedId: string; eventCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/quality/events/${encodeURIComponent(eventId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function updateQualityCapaApi(
+  capaId: string,
+  payload: Partial<{
+    description: string;
+    targetDueDate: string;
+    actionType: import('../types/api.js').QualityCapaActionType;
+  }>
+): Promise<{ capa: import('../types/api.js').QualityCapaItem }> {
+  return apiRequest(`/quality/capas/${encodeURIComponent(capaId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteQualityCapaApi(
+  capaId: string,
+  force = false
+): Promise<{ deletedId: string; capaCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/quality/capas/${encodeURIComponent(capaId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function updateControlledDocumentApi(
+  documentId: string,
+  payload: Partial<{
+    title: string;
+    documentType: import('../types/api.js').ControlledDocumentType;
+    isActive: boolean;
+  }>
+): Promise<{ document: import('../types/api.js').ControlledDocumentItem }> {
+  return apiRequest(`/quality/documents/${encodeURIComponent(documentId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteControlledDocumentApi(
+  documentId: string,
+  force = false
+): Promise<{ deletedId: string; documentCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/quality/documents/${encodeURIComponent(documentId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function deleteChangeControlApi(
+  changeControlId: string
+): Promise<{ deletedId: string; changeCode: string }> {
+  return apiRequest(`/quality/change-controls/${encodeURIComponent(changeControlId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteInternalAuditApi(
+  auditId: string,
+  force = false
+): Promise<{ deletedId: string; auditCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/quality/audits/${encodeURIComponent(auditId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function unarchivePlantMaterialApi(
+  materialId: string
+): Promise<{ material: import('../types/api.js').PlantMaterialSummaryItem }> {
+  return apiRequest(`/plant-materials/${encodeURIComponent(materialId)}/unarchive`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function deletePlantMaterialApi(
+  materialId: string,
+  force = false
+): Promise<{ deletedId: string; materialCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/plant-materials/${encodeURIComponent(materialId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function deleteMediaRecipeApi(
+  recipeId: string,
+  force = false
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/plant-materials/media-recipes/${encodeURIComponent(recipeId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteMediaBatchApi(
+  batchId: string,
+  force = false
+): Promise<{ deletedId: string; batchCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/plant-materials/media-batches/${encodeURIComponent(batchId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteMolecularPrimerApi(
+  primerId: string,
+  force = false
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/molecular/primers/${encodeURIComponent(primerId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function deleteMolecularPlasmidApi(
+  plasmidId: string,
+  force = false
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/molecular/plasmids/${encodeURIComponent(plasmidId)}${qs}`, { method: 'DELETE' });
+}
+
+export async function deleteMolecularConstructApi(
+  constructId: string,
+  force = false
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/molecular/constructs/${encodeURIComponent(constructId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateAnalyticalMethodApi(
+  methodId: string,
+  payload: Record<string, unknown>
+): Promise<{ method: Record<string, unknown> }> {
+  return apiRequest(`/analytical-chemistry/methods/${encodeURIComponent(methodId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function unarchiveAnalyticalMethodApi(
+  methodId: string
+): Promise<{ method: Record<string, unknown> }> {
+  return apiRequest(`/analytical-chemistry/methods/${encodeURIComponent(methodId)}/unarchive`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function deleteAnalyticalMethodApi(
+  methodId: string,
+  force = false
+): Promise<{ deletedId: string; methodCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/analytical-chemistry/methods/${encodeURIComponent(methodId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateAnalyticalRunApi(
+  runId: string,
+  payload: Record<string, unknown>
+): Promise<{ run: Record<string, unknown> }> {
+  return apiRequest(`/analytical-chemistry/runs/${encodeURIComponent(runId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function deleteAnalyticalRunApi(
+  runId: string,
+  force = false
+): Promise<{ deletedId: string; runCode: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/analytical-chemistry/runs/${encodeURIComponent(runId)}${qs}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function reopenAnalyticalResultApi(
+  resultId: string
+): Promise<{ result: Record<string, unknown> }> {
+  return apiRequest(`/analytical-chemistry/results/${encodeURIComponent(resultId)}/reopen`, {
+    method: 'POST',
+    body: {},
+  });
+}
+
+export async function deleteAnalyticalResultApi(
+  resultId: string
+): Promise<{ deletedId: string }> {
+  return apiRequest(`/analytical-chemistry/results/${encodeURIComponent(resultId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteStorageContainerApi(
+  containerId: string,
+  force = false
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  const qs = force ? '?force=true' : '';
+  return apiRequest(`/inventory/containers/${encodeURIComponent(containerId)}${qs}`, {
+    method: 'DELETE',
+  });
 }

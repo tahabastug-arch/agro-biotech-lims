@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, safeStorage, session } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -72,13 +72,25 @@ function createElectronSecretProtector(): SecretProtector {
   };
 }
 
+function resolveWindowBackgroundColor(): string {
+  return nativeTheme.shouldUseDarkColors ? '#0b0d0e' : '#f6f8fa';
+}
+
 function createMainWindow(): BrowserWindow {
+  const isMac = process.platform === 'darwin';
   const win = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 1024,
     minHeight: 680,
     title: 'Agro-Biotech LIMS',
+    backgroundColor: resolveWindowBackgroundColor(),
+    ...(isMac
+      ? {
+          titleBarStyle: 'hiddenInset' as const,
+          trafficLightPosition: { x: 16, y: 16 },
+        }
+      : {}),
     show: !process.env.AGRO_LIMS_HEADLESS_SMOKE,
     webPreferences: {
       nodeIntegration: false,
@@ -87,6 +99,13 @@ function createMainWindow(): BrowserWindow {
       preload: path.join(__dirname, 'preload.cjs'),
     },
   });
+
+  const handleNativeThemeUpdated = () => {
+    if (!win.isDestroyed()) {
+      win.setBackgroundColor(resolveWindowBackgroundColor());
+    }
+  };
+  nativeTheme.on('updated', handleNativeThemeUpdated);
 
   // Block arbitrary popups / external windows
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -103,6 +122,7 @@ function createMainWindow(): BrowserWindow {
   win.webContents.on('will-redirect', enforceNavigationGuard);
 
   win.on('closed', () => {
+    nativeTheme.removeListener('updated', handleNativeThemeUpdated);
     if (mainWindow === win) {
       mainWindow = null;
     }

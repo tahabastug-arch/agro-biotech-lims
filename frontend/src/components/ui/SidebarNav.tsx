@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import type { ThemeMode } from '../../hooks/useTheme.js';
 import { useI18n } from '../../i18n/index.js';
 import {
   getLifecycleBadgeLabel,
@@ -7,6 +8,10 @@ import {
   type ResolvedModuleNavItem,
   type SidebarGroupKey,
 } from '../../modules/moduleRegistry.js';
+import type { AuthSessionPayload } from '../../types/api.js';
+import { getRoleLabel } from './TopBar.js';
+import { UiDropdownMenu } from './UiDropdownMenu.js';
+import { UiSelect } from './UiSelect.js';
 
 export const SIDEBAR_COLLAPSED_STORAGE_KEY = 'agrolims-sidebar-collapsed';
 
@@ -52,7 +57,6 @@ function getWithinGroupSortRank(group: SidebarGroupKey, mod: ResolvedModuleNavIt
     const idx = DATA_QUALITY_ORDER.indexOf(mod.tabKey);
     return idx >= 0 ? idx : 100 + mod.order;
   }
-  // disciplines_admin: active discipline modules first, then governance/system
   if (mod.navigationGroup === 'discipline') {
     return mod.order;
   }
@@ -77,6 +81,13 @@ export function groupModulesForSidebar(
       (a, b) => getWithinGroupSortRank(group.key, a) - getWithinGroupSortRank(group.key, b)
     ),
   })).filter((entry) => entry.items.length > 0);
+}
+
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]![0] ?? ''}${parts[parts.length - 1]![0] ?? ''}`.toUpperCase();
 }
 
 export const NavIcon: React.FC<{ name: string; className?: string }> = ({ name, className }) => {
@@ -229,26 +240,77 @@ export const NavIcon: React.FC<{ name: string; className?: string }> = ({ name, 
 };
 
 export interface SidebarNavProps {
+  session?: AuthSessionPayload;
   modules: ResolvedModuleNavItem[];
   activeTabKey: string;
   projectsCount: number;
   collapsed: boolean;
   mobileOpen: boolean;
+  switchingLab?: boolean;
+  theme?: ThemeMode;
   onSelectTab: (tabKey: string) => void;
   onCloseMobile: () => void;
+  onLabChange?: (labId: string) => void;
+  onToggleTheme?: () => void;
+  onLogout?: () => void;
 }
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({
+  session,
   modules,
   activeTabKey,
   projectsCount,
   collapsed,
   mobileOpen,
+  switchingLab = false,
+  theme = 'light',
   onSelectTab,
   onCloseMobile,
+  onLabChange,
+  onToggleTheme,
+  onLogout,
 }) => {
-  const { locale, t } = useI18n();
+  const { locale, setLocale, t } = useI18n();
   const grouped = groupModulesForSidebar(modules);
+  const [rlsOpen, setRlsOpen] = useState(false);
+  const rlsPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!rlsOpen) return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setRlsOpen(false);
+      }
+    };
+
+    const handlePointerDown = (event: MouseEvent) => {
+      const container = rlsPopoverRef.current;
+      const target = event.target as Node | null;
+      if (
+        container &&
+        target &&
+        typeof container.contains === 'function' &&
+        !container.contains(target)
+      ) {
+        setRlsOpen(false);
+      }
+    };
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('keydown', handleKeyDown);
+      window.addEventListener('mousedown', handlePointerDown);
+    }
+    return () => {
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('keydown', handleKeyDown);
+        window.removeEventListener('mousedown', handlePointerDown);
+      }
+    };
+  }, [rlsOpen]);
+
+  const roleLabel = session ? getRoleLabel(session.activeLab.role, t) : '';
+  const nextLocale = locale === 'tr' ? 'en' : 'tr';
 
   return (
     <>
@@ -264,6 +326,46 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
         data-testid="app-sidebar"
         data-collapsed={collapsed ? 'true' : 'false'}
       >
+        <div className="sidebar-traffic-spacer" aria-hidden="true" />
+
+        {session && (
+          <div className="sidebar-header">
+            <div className="sidebar-brand" title="Agro-Biotech LIMS">
+              <span className="sidebar-brand-mark" aria-hidden="true">
+                <span className="sidebar-brand-dot" />
+              </span>
+              <span className="sidebar-brand-name">Agro-Biotech LIMS</span>
+            </div>
+
+            <div className="sidebar-lab-block">
+              {session.memberships.length > 1 && onLabChange ? (
+                <UiSelect
+                  id="lab-select"
+                  testId="sidebar-lab-select"
+                  size="sm"
+                  ariaLabel={t('topbar.activeLabContext')}
+                  value={session.activeLab.id}
+                  disabled={switchingLab}
+                  onValueChange={onLabChange}
+                  className="sidebar-lab-select"
+                  options={session.memberships.map((m) => ({
+                    value: m.labId,
+                    label: `${m.labCode} — ${m.labName}`,
+                  }))}
+                />
+              ) : (
+                <div
+                  className="sidebar-lab-static"
+                  title={`${session.activeLab.name} · ${session.activeLab.department}`}
+                >
+                  <span className="sidebar-lab-code mono-code">{session.activeLab.code}</span>
+                  <span className="sidebar-lab-name">{session.activeLab.name}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
         <nav
           className="sidebar-nav"
           aria-label={t('nav.ariaLabel')}
@@ -332,6 +434,137 @@ export const SidebarNav: React.FC<SidebarNavProps> = ({
             );
           })}
         </nav>
+
+        {session && (
+          <div className="sidebar-footer" ref={rlsPopoverRef}>
+            {rlsOpen && (
+              <div
+                className="sidebar-rls-popover"
+                role="dialog"
+                aria-label={t('topbar.rlsPopoverAria')}
+                data-testid="rls-popover"
+              >
+                <div className="rls-popover-header">
+                  <span className="rls-popover-title">{t('topbar.rlsPopoverTitle')}</span>
+                  <span className="rls-popover-pill">{t('topbar.rlsVerified')}</span>
+                </div>
+                <dl className="rls-popover-list">
+                  <div>
+                    <dt>{t('topbar.rlsDbRole')}</dt>
+                    <dd className="mono-code">lims_app (NOBYPASSRLS)</dd>
+                  </div>
+                  <div>
+                    <dt>{t('topbar.rlsRowLevelSecurity')}</dt>
+                    <dd className="mono-code">FORCE RLS</dd>
+                  </div>
+                  <div>
+                    <dt>{t('topbar.rlsSessionContext')}</dt>
+                    <dd className="mono-code">app.current_session_token_hash</dd>
+                  </div>
+                  <div>
+                    <dt>{t('topbar.rlsActiveLabId')}</dt>
+                    <dd className="mono-code">{session.activeLab.id}</dd>
+                  </div>
+                  <div>
+                    <dt>{t('topbar.rlsActiveRoleMembership')}</dt>
+                    <dd>
+                      {roleLabel} · {t('topbar.labsCount', { count: session.memberships.length })}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+            )}
+
+            <UiDropdownMenu
+              side="top"
+              align="start"
+              sideOffset={8}
+              ariaLabel={t('topbar.accountMenuAria')}
+              contentTestId="sidebar-account-menu"
+              label={
+                <span className="sidebar-account-menu-header">
+                  <span>{session.user.fullName}</span>
+                  <span className="sidebar-account-menu-email">{session.user.email}</span>
+                </span>
+              }
+              items={[
+                ...(onToggleTheme
+                  ? [
+                      {
+                        id: 'theme',
+                        testId: 'account-menu-theme',
+                        label:
+                          theme === 'dark' ? t('common.lightTheme') : t('common.darkTheme'),
+                        shortcut: theme === 'dark' ? '☀' : '☾',
+                        onSelect: onToggleTheme,
+                      },
+                    ]
+                  : []),
+                {
+                  id: 'language',
+                  testId: 'account-menu-lang',
+                  label: t('topbar.accountSwitchLanguage'),
+                  shortcut: locale.toUpperCase(),
+                  onSelect: () => setLocale(nextLocale),
+                },
+                {
+                  id: 'rls',
+                  testId: 'rls-status-btn',
+                  label: t('topbar.rlsActive'),
+                  shortcut: 'RLS',
+                  onSelect: () => setRlsOpen((prev) => !prev),
+                },
+                ...(onLogout
+                  ? [
+                      {
+                        id: 'logout',
+                        testId: 'logout-btn',
+                        label: t('topbar.logoutLabel'),
+                        danger: true,
+                        onSelect: onLogout,
+                      },
+                    ]
+                  : []),
+              ]}
+              trigger={
+                <button
+                  type="button"
+                  className="sidebar-profile-trigger"
+                  data-testid="sidebar-account-trigger"
+                  aria-label={t('topbar.accountMenuAria')}
+                  title={`${session.user.fullName} · ${roleLabel} · ${t('topbar.rlsActive')}`}
+                >
+                  <span className="sidebar-avatar" aria-hidden="true">
+                    {getInitials(session.user.fullName)}
+                    <span className="sidebar-rls-indicator" />
+                  </span>
+                  <span className="sidebar-profile-meta">
+                    <span className="sidebar-profile-name">{session.user.fullName}</span>
+                    <span className="sidebar-profile-sub">
+                      <span className="sidebar-profile-role">{roleLabel}</span>
+                      <span className="sidebar-profile-dot" aria-hidden="true">·</span>
+                      <span className="sidebar-profile-rls">{t('topbar.rlsActive')}</span>
+                    </span>
+                  </span>
+                  <svg
+                    className="sidebar-profile-chevron"
+                    width="14"
+                    height="14"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 6.5 3-3 3 3M5 9.5l3 3 3-3" />
+                  </svg>
+                </button>
+              }
+            />
+          </div>
+        )}
       </aside>
     </>
   );

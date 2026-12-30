@@ -3024,3 +3024,239 @@ export async function listAuthorizedMaterialsByDatasetId(
     }
   );
 }
+
+export async function unarchiveAuthorizedPlantMaterial(
+  pool: DbPool,
+  actor: PlantMaterialActor,
+  materialId: string
+): Promise<PlantMaterialSummaryItem> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_PLANT_MATERIAL_UNARCHIVE',
+      'Arşivlenmiş bitkisel materyali yalnızca laboratuvar yöneticisi (lab_admin) arşivden çıkarabilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const res = await client.query<{ id: string; material_code: string }>(
+        `UPDATE public.plant_materials
+         SET status = 'active', archived_at = NULL, updated_at = now()
+         WHERE id = $1 AND lab_id = $2
+         RETURNING id, material_code`,
+        [materialId, actor.labId]
+      );
+      if (res.rowCount === 0) {
+        throw new AppError(404, 'PLANT_MATERIAL_NOT_FOUND', 'Bitkisel materyal bulunamadı.');
+      }
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'plant_material.unarchived',
+        entityType: 'plant_material',
+        entityId: materialId,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { materialCode: res.rows[0]!.material_code },
+      });
+      const detail = await getAuthorizedPlantMaterialById(pool, actor, materialId);
+      return detail;
+    }
+  );
+}
+
+export async function deleteAuthorizedPlantMaterial(
+  pool: DbPool,
+  actor: PlantMaterialActor,
+  materialId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; materialCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_PLANT_MATERIAL_DELETE',
+      'Bitkisel materyal kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; material_code: string; name: string; status: string }>(
+        `SELECT id, material_code, name, status
+         FROM public.plant_materials
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [materialId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'PLANT_MATERIAL_NOT_FOUND', 'Silinecek bitkisel materyal bulunamadı.');
+      }
+
+      const depRes = await client.query<{
+        seed_lots: number;
+        explants: number;
+        cultures: number;
+        regenerations: number;
+        synthetic_seeds: number;
+        storage_records: number;
+        ploidy: number;
+        sample_links: number;
+        experiment_links: number;
+        dataset_links: number;
+        equipment_links: number;
+        relationships: number;
+        quality_events: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.seed_lots WHERE material_id = $1 AND lab_id = $2) AS seed_lots,
+           (SELECT COUNT(*)::int FROM public.plant_explants WHERE material_id = $1 AND lab_id = $2) AS explants,
+           (SELECT COUNT(*)::int FROM public.in_vitro_cultures WHERE material_id = $1 AND lab_id = $2) AS cultures,
+           (SELECT COUNT(*)::int FROM public.plant_regenerations WHERE (material_id = $1 OR generated_material_id = $1) AND lab_id = $2) AS regenerations,
+           (SELECT COUNT(*)::int FROM public.synthetic_seed_batches WHERE material_id = $1 AND lab_id = $2) AS synthetic_seeds,
+           (SELECT COUNT(*)::int FROM public.material_storage_records WHERE material_id = $1 AND lab_id = $2) AS storage_records,
+           (SELECT COUNT(*)::int FROM public.plant_ploidy_verifications WHERE material_id = $1 AND lab_id = $2) AS ploidy,
+           (SELECT COUNT(*)::int FROM public.plant_material_samples WHERE material_id = $1 AND lab_id = $2) AS sample_links,
+           (SELECT COUNT(*)::int FROM public.plant_material_experiments WHERE material_id = $1 AND lab_id = $2) AS experiment_links,
+           (SELECT COUNT(*)::int FROM public.plant_material_dataset_links WHERE material_id = $1 AND lab_id = $2) AS dataset_links,
+           (SELECT COUNT(*)::int FROM public.plant_material_equipment_links WHERE material_id = $1 AND lab_id = $2) AS equipment_links,
+           (SELECT COUNT(*)::int FROM public.plant_material_relationships WHERE (parent_material_id = $1 OR child_material_id = $1) AND lab_id = $2) AS relationships,
+           (SELECT COUNT(*)::int FROM public.quality_events WHERE plant_material_id = $1 AND lab_id = $2) AS quality_events`,
+        [materialId, actor.labId]
+      );
+      const c = depRes.rows[0] ?? {
+        seed_lots: 0,
+        explants: 0,
+        cultures: 0,
+        regenerations: 0,
+        synthetic_seeds: 0,
+        storage_records: 0,
+        ploidy: 0,
+        sample_links: 0,
+        experiment_links: 0,
+        dataset_links: 0,
+        equipment_links: 0,
+        relationships: 0,
+        quality_events: 0,
+      };
+      const dependencies: Record<string, number> = {};
+      if (c.seed_lots > 0) dependencies.seedLots = c.seed_lots;
+      if (c.explants > 0) dependencies.explants = c.explants;
+      if (c.cultures > 0) dependencies.cultures = c.cultures;
+      if (c.regenerations > 0) dependencies.regenerations = c.regenerations;
+      if (c.synthetic_seeds > 0) dependencies.syntheticSeedBatches = c.synthetic_seeds;
+      if (c.storage_records > 0) dependencies.storageRecords = c.storage_records;
+      if (c.ploidy > 0) dependencies.ploidyVerifications = c.ploidy;
+      if (c.sample_links > 0) dependencies.sampleLinks = c.sample_links;
+      if (c.experiment_links > 0) dependencies.experimentLinks = c.experiment_links;
+      if (c.dataset_links > 0) dependencies.datasetLinks = c.dataset_links;
+      if (c.equipment_links > 0) dependencies.equipmentLinks = c.equipment_links;
+      if (c.relationships > 0) dependencies.pedigreeLinks = c.relationships;
+      if (c.quality_events > 0) dependencies.qualityEvents = c.quality_events;
+
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+      if (totalDependencies > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'PLANT_MATERIAL_HAS_DEPENDENCIES',
+          `Bu bitkisel materyale bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın veya materyali arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      if (options?.force) {
+        await client.query(
+          `UPDATE public.quality_events
+           SET plant_material_id = CASE WHEN plant_material_id = $1 THEN NULL ELSE plant_material_id END,
+               culture_id = CASE WHEN culture_id IN (SELECT id FROM public.in_vitro_cultures WHERE material_id = $1 AND lab_id = $2) THEN NULL ELSE culture_id END
+           WHERE lab_id = $2 AND (plant_material_id = $1 OR culture_id IN (SELECT id FROM public.in_vitro_cultures WHERE material_id = $1 AND lab_id = $2))`,
+          [materialId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.storage_slot_assignments
+           WHERE lab_id = $2 AND target_type = 'plant_material_storage'
+             AND target_id IN (SELECT id FROM public.material_storage_records WHERE material_id = $1 AND lab_id = $2)`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.plant_material_equipment_links WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(`DELETE FROM public.plant_material_dataset_links WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(`DELETE FROM public.plant_material_experiments WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(`DELETE FROM public.plant_ploidy_verifications WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(
+          `DELETE FROM public.material_storage_movements
+           WHERE lab_id = $2 AND storage_record_id IN (SELECT id FROM public.material_storage_records WHERE material_id = $1 AND lab_id = $2)`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.material_storage_records WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(
+          `DELETE FROM public.synthetic_seed_tests
+           WHERE lab_id = $2 AND synthetic_seed_batch_id IN (SELECT id FROM public.synthetic_seed_batches WHERE material_id = $1 AND lab_id = $2)`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.synthetic_seed_batches WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(
+          `UPDATE public.plant_regenerations SET generated_material_id = NULL WHERE generated_material_id = $1 AND lab_id = $2`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.plant_regenerations WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(
+          `DELETE FROM public.subculture_events
+           WHERE lab_id = $2 AND (
+             parent_culture_id IN (SELECT id FROM public.in_vitro_cultures WHERE material_id = $1 AND lab_id = $2)
+             OR child_culture_id IN (SELECT id FROM public.in_vitro_cultures WHERE material_id = $1 AND lab_id = $2)
+           )`,
+          [materialId, actor.labId]
+        );
+        await client.query(
+          `UPDATE public.in_vitro_cultures SET parent_culture_id = NULL WHERE material_id = $1 AND lab_id = $2`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.in_vitro_cultures WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(`DELETE FROM public.plant_explants WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(
+          `DELETE FROM public.seed_lot_movements
+           WHERE lab_id = $2 AND seed_lot_id IN (SELECT id FROM public.seed_lots WHERE material_id = $1 AND lab_id = $2)`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.seed_lots WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+        await client.query(
+          `DELETE FROM public.plant_material_relationships WHERE (parent_material_id = $1 OR child_material_id = $1) AND lab_id = $2`,
+          [materialId, actor.labId]
+        );
+        await client.query(`DELETE FROM public.plant_material_samples WHERE material_id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+      }
+
+      await client.query(`DELETE FROM public.plant_materials WHERE id = $1 AND lab_id = $2`, [materialId, actor.labId]);
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'plant_material.deleted',
+        entityType: 'plant_material',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: {
+          materialCode: existing.material_code,
+          name: existing.name,
+          force: Boolean(options?.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: existing.id,
+        materialCode: existing.material_code,
+        cleanedDependencies: dependencies,
+      };
+    }
+  );
+}

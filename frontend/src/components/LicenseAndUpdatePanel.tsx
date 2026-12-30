@@ -429,7 +429,7 @@ export function LicenseAndUpdatePanel({
                 )}
 
                 {activeLegalDoc && (
-                  <pre className="ui-code-block" style={{ maxHeight: '420px', overflow: 'auto' }}>
+                  <pre className="ui-code-block legal-doc-pre">
                     {activeLegalDoc.content}
                   </pre>
                 )}

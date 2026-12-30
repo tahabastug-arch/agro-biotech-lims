@@ -49,6 +49,8 @@ export const enInventory: Record<keyof typeof trInventory, string> = {
   'inventory.error.saveItem': 'Failed to save inventory item.',
   'inventory.success.itemArchived': 'Inventory item archived.',
   'inventory.error.archiveItem': 'Failed to archive item.',
+  'inventory.success.itemDeleted': 'Inventory item deleted: {code}',
+  'inventory.error.deleteItem': 'Failed to delete inventory item.',
   'inventory.success.lotCreated': 'New lot recorded.',
   'inventory.error.saveLot': 'Failed to save lot.',
   'inventory.error.createItemFirst': 'You must create an inventory item first.',
@@ -124,6 +126,8 @@ export const enInventory: Record<keyof typeof trInventory, string> = {
   'inventory.badge.normal': 'Normal',
   'inventory.items.actionDetail': 'Details',
   'inventory.items.actionMovement': 'Movement',
+  'inventory.items.actionEdit': 'Edit',
+  'inventory.items.actionDelete': 'Delete',
 
   // Inventory — Pagination
   'inventory.pagination.previous': 'Previous',
@@ -164,6 +168,16 @@ export const enInventory: Record<keyof typeof trInventory, string> = {
   'inventory.detail.actionAddLot': '+ Add New Lot',
   'inventory.detail.actionEdit': 'Edit',
   'inventory.detail.actionArchive': 'Archive',
+  'inventory.detail.actionDelete': 'Delete',
+  'inventory.deleteDrawer.title': 'Delete Inventory Item',
+  'inventory.deleteDrawer.subtitle': 'Permanent deletion is recorded in the audit log and cannot be undone.',
+  'inventory.deleteDrawer.confirmText':
+    'Are you sure you want to permanently delete inventory item "{code} — {name}"?',
+  'inventory.deleteDrawer.hasLotsWarning':
+    'This item has linked lot or movement records. To preserve the audit trail, use "Archive" instead of permanent deletion.',
+  'inventory.deleteDrawer.archiveInsteadBtn': 'Archive Instead',
+  'inventory.deleteDrawer.confirmDeleteBtn': 'Permanently Delete',
+  'inventory.deleteDrawer.deletingBtn': 'Deleting...',
   'inventory.detail.manufacturerSupplier': 'Manufacturer / Supplier:',
   'inventory.detail.catalogCas': 'Catalog No / CAS:',
   'inventory.detail.formulaMw': 'Formula / Molecular Weight:',

@@ -7,6 +7,8 @@ export interface ActivityActor {
   sessionTokenHash: string;
   userId: string;
   labId: string;
+  role?: string | undefined;
+  ipAddress?: string | null | undefined;
 }
 
 export type ActivityStatus =
@@ -344,15 +346,22 @@ export async function updateAuthorizedActivity(
 
       const existing = existingRes.rows[0]!;
 
-      if (existing.status === 'archived' || existing.status === 'cancelled') {
+      const isAdminReopening =
+        actor.role === 'lab_admin' &&
+        (existing.status === 'archived' || existing.status === 'cancelled') &&
+        input.status !== undefined &&
+        input.status !== 'archived' &&
+        input.status !== 'cancelled';
+
+      if ((existing.status === 'archived' || existing.status === 'cancelled') && !isAdminReopening) {
         throw new AppError(
           409,
           'ACTIVITY_TERMINAL_STATUS',
-          'Arşivlenmiş veya iptal edilmiş aktiviteler düzenlenemez.'
+          'Arşivlenmiş veya iptal edilmiş aktiviteler düzenlenemez. Yönetici olarak yeniden açmak için durumu aktif/planlandı olarak değiştirin.'
         );
       }
 
-      if (!existing.canEdit) {
+      if (!existing.canEdit && !isAdminReopening) {
         throw new AppError(
           403,
           'FORBIDDEN_ACTIVITY_UPDATE',
@@ -465,7 +474,10 @@ export async function updateAuthorizedActivity(
           actorUserId: actor.userId,
           entityType: 'laboratory_activity',
           entityId: activityId,
-          eventType: 'laboratory_activity.updated',
+          eventType: isAdminReopening
+            ? 'laboratory_activity.reopened'
+            : 'laboratory_activity.updated',
+          ipAddress: actor.ipAddress ?? null,
           metadata: {
             updatedFields: Object.keys(input).filter(
               (k) => input[k as keyof UpdateActivityInput] !== undefined
@@ -634,4 +646,160 @@ export async function revokeAuthorizedActivityMember(
   );
 
   return listAuthorizedActivityMembers(pool, actor, activityId);
+}
+
+export async function deleteAuthorizedActivity(
+  pool: DbPool,
+  actor: ActivityActor,
+  activityId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; activityCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_ACTIVITY_DELETE',
+      'Laboratuvar aktivitesini kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        activity_code: string;
+        title: string;
+        status: ActivityStatus;
+      }>(
+        `SELECT id, activity_code, title, status
+         FROM public.laboratory_activities
+         WHERE id = $1 AND lab_id = $2
+         FOR UPDATE`,
+        [activityId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'ACTIVITY_NOT_FOUND', 'Silinecek laboratuvar aktivitesi bulunamadı.');
+      }
+
+      const depRes = await client.query<{
+        sample_links: number;
+        experiments: number;
+        eln_entries: number;
+        worklists: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.sample_activity_links WHERE activity_id = $1 AND lab_id = $2) AS sample_links,
+           (SELECT COUNT(*)::int FROM public.experiments WHERE activity_id = $1 AND lab_id = $2) AS experiments,
+           (SELECT COUNT(*)::int FROM public.eln_entries WHERE activity_id = $1 AND lab_id = $2) AS eln_entries,
+           (SELECT COUNT(*)::int FROM public.worklists WHERE activity_id = $1 AND lab_id = $2) AS worklists`,
+        [activityId, actor.labId]
+      );
+
+      const counts = depRes.rows[0] ?? {
+        sample_links: 0,
+        experiments: 0,
+        eln_entries: 0,
+        worklists: 0,
+      };
+      const dependencies: Record<string, number> = {};
+      if (counts.sample_links > 0) dependencies.sampleLinks = counts.sample_links;
+      if (counts.experiments > 0) dependencies.experiments = counts.experiments;
+      if (counts.eln_entries > 0) dependencies.elnEntries = counts.eln_entries;
+      if (counts.worklists > 0) dependencies.worklists = counts.worklists;
+
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'ACTIVITY_HAS_DEPENDENCIES',
+          `Bu aktiviteye bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için zorunlu silmeyi (force=true) onaylayın veya aktiviteyi arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      try {
+        if (options?.force) {
+          await client.query(
+            `UPDATE public.experiments SET activity_id = NULL WHERE activity_id = $1 AND lab_id = $2`,
+            [activityId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.eln_entries SET activity_id = NULL WHERE activity_id = $1 AND lab_id = $2`,
+            [activityId, actor.labId]
+          );
+          await client.query(
+            `UPDATE public.worklists SET activity_id = NULL WHERE activity_id = $1 AND lab_id = $2`,
+            [activityId, actor.labId]
+          );
+          await client.query(
+            `DELETE FROM public.sample_activity_links WHERE activity_id = $1 AND lab_id = $2`,
+            [activityId, actor.labId]
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.activity_disciplines WHERE activity_id = $1 AND lab_id = $2`,
+          [activityId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.laboratory_activity_memberships WHERE activity_id = $1 AND lab_id = $2`,
+          [activityId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.laboratory_activity_membership_history WHERE activity_id = $1 AND lab_id = $2`,
+          [activityId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.laboratory_activities WHERE id = $1 AND lab_id = $2`,
+          [activityId, actor.labId]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23503') {
+          throw new AppError(
+            409,
+            'ACTIVITY_HAS_PROTECTED_DEPENDENCIES',
+            'Bu aktiviteye bağlı harici laboratuvar kayıtları bulunduğu için kalıcı olarak silinemez. Bunun yerine aktiviteyi arşivleyin.',
+            {
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+        mapActivityPgError(err);
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        entityType: 'laboratory_activity',
+        entityId: activityId,
+        eventType: 'laboratory_activity.deleted',
+        ipAddress: actor.ipAddress ?? null,
+        metadata: {
+          activityCode: existing.activity_code,
+          title: existing.title,
+          previousStatus: existing.status,
+          force: Boolean(options?.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: activityId,
+        activityCode: existing.activity_code,
+        cleanedDependencies: dependencies,
+      };
+    }
+  );
 }

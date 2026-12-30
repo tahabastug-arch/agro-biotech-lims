@@ -6,6 +6,7 @@ import { AppError } from '../../security/errors.js';
 import { createRequireAuthPreHandler } from '../auth/auth.middleware.js';
 import {
   createAuthorizedActivity,
+  deleteAuthorizedActivity,
   getAuthorizedActivityById,
   grantAuthorizedActivityMember,
   listAuthorizedActivities,
@@ -204,12 +205,46 @@ export async function registerActivityRoutes(
         sessionTokenHash: sessionContext.tokenHash,
         userId: sessionContext.user.id,
         labId: sessionContext.activeLab.id,
+        role: sessionContext.activeLab.role,
+        ipAddress: request.ip,
       },
       paramsParsed.data.activityId,
       bodyParsed.data
     );
 
     return reply.code(200).send({ activity });
+  });
+
+  app.delete('/activities/:activityId', { preHandler: [requireAuth] }, async (request, reply) => {
+    const sessionContext = request.sessionContext;
+    if (!sessionContext) {
+      throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+    }
+
+    const paramsParsed = ActivityParamsSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz aktivite kimliği.');
+    }
+
+    const queryParsed = z
+      .object({ force: z.enum(['true', 'false']).optional() })
+      .safeParse(request.query);
+    const force = queryParsed.success && queryParsed.data.force === 'true';
+
+    const result = await deleteAuthorizedActivity(
+      pool,
+      {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        role: sessionContext.activeLab.role,
+        ipAddress: request.ip,
+      },
+      paramsParsed.data.activityId,
+      { force }
+    );
+
+    return reply.code(200).send(result);
   });
 
   app.get('/activities/:activityId/members', { preHandler: [requireAuth] }, async (request, reply) => {

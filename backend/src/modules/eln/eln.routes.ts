@@ -12,12 +12,15 @@ import {
   createAuthorizedProtocol,
   createElnCorrectionEntry,
   createProtocolVersion,
+  deleteAuthorizedElnEntry,
+  deleteAuthorizedProtocol,
   finalizeAuthorizedElnEntry,
   getAuthorizedElnEntryById,
   getAuthorizedProtocolById,
   listAuthorizedElnEntries,
   listAuthorizedProtocols,
   listProtocolVersions,
+  reopenAuthorizedElnEntry,
   updateAuthorizedElnEntry,
   updateAuthorizedProtocol,
 } from './eln.service.js';
@@ -598,5 +601,80 @@ export async function registerElnRoutes(
     });
 
     return reply.code(200).send({ entry });
+  });
+
+  app.post('/eln/entries/:id/reopen', { preHandler: [requireAuth] }, async (request, reply) => {
+    const session = request.sessionContext;
+    if (!session) throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+
+    const paramsParsed = UuidParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz defter kaydı kimliği.');
+    }
+
+    const entry = await reopenAuthorizedElnEntry(pool, {
+      sessionTokenHash: session.tokenHash,
+      userId: session.user.id,
+      labId: session.activeLab.id,
+      userRole: session.activeLab.role,
+      ipAddress: request.ip,
+      entryId: paramsParsed.data.id,
+    });
+
+    return reply.code(200).send({ entry });
+  });
+
+  app.delete('/eln/entries/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const session = request.sessionContext;
+    if (!session) throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+
+    const paramsParsed = UuidParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz defter kaydı kimliği.');
+    }
+
+    const queryParsed = z
+      .object({ force: z.enum(['true', 'false']).optional() })
+      .safeParse(request.query);
+    const force = queryParsed.success && queryParsed.data.force === 'true';
+
+    const result = await deleteAuthorizedElnEntry(pool, {
+      sessionTokenHash: session.tokenHash,
+      userId: session.user.id,
+      labId: session.activeLab.id,
+      userRole: session.activeLab.role,
+      ipAddress: request.ip,
+      entryId: paramsParsed.data.id,
+      force,
+    });
+
+    return reply.code(200).send(result);
+  });
+
+  app.delete('/protocols/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const session = request.sessionContext;
+    if (!session) throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+
+    const paramsParsed = UuidParamSchema.safeParse(request.params);
+    if (!paramsParsed.success) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz protokol kimliği.');
+    }
+
+    const queryParsed = z
+      .object({ force: z.enum(['true', 'false']).optional() })
+      .safeParse(request.query);
+    const force = queryParsed.success && queryParsed.data.force === 'true';
+
+    const result = await deleteAuthorizedProtocol(pool, {
+      sessionTokenHash: session.tokenHash,
+      userId: session.user.id,
+      labId: session.activeLab.id,
+      userRole: session.activeLab.role,
+      ipAddress: request.ip,
+      protocolId: paramsParsed.data.id,
+      force,
+    });
+
+    return reply.code(200).send(result);
   });
 }

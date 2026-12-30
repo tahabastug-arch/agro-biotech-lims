@@ -16,6 +16,8 @@ import type {
   DatasetSummaryResponse,
   DatasetVariableSummary,
 } from '../types/api.js';
+import { EChartView } from './ui/EChartView.js';
+import { escapeTooltipHtml, type EChartOptionFactory } from './ui/echartTheme.js';
 
 interface DataSummaryExportSectionProps {
   activeLab: ActiveLabContext;
@@ -169,6 +171,276 @@ function BoxJitterSvgChart({
   const bandBottom = hasToleranceBand ? clampPlotY(yScale(lowerBound)) : 0;
   const unitSuffix = variable.unit ? ` ${variable.unit}` : '';
 
+  const buildBoxOption = useCallback<EChartOptionFactory>(
+    (tokens) => {
+      const categories = groups.map((g) => `${g.groupLabel}\n(n=${g.n})`);
+      const boxData = groups.map((g, gIdx) => ({
+        value:
+          g.min !== null && g.q1 !== null && g.median !== null && g.q3 !== null && g.max !== null
+            ? [g.min, g.q1, g.median, g.q3, g.max]
+            : null,
+        groupIndex: gIdx,
+        groupLabel: g.groupLabel,
+        n: g.n,
+        median: g.median,
+        mean: g.mean,
+        iqr: g.iqr,
+      }));
+
+      const inRangePts: Array<{
+        value: [number, number];
+        groupIndex: number;
+        groupLabel: string;
+        outOfRange: boolean;
+      }> = [];
+      const outlierPts: Array<{
+        value: [number, number];
+        groupIndex: number;
+        groupLabel: string;
+        outOfRange: boolean;
+      }> = [];
+      const meanPts: Array<{
+        value: [number, number];
+        groupIndex: number;
+        groupLabel: string;
+      }> = [];
+
+      groups.forEach((g, gIdx) => {
+        if (g.mean !== null) {
+          meanPts.push({
+            value: [gIdx, g.mean],
+            groupIndex: gIdx,
+            groupLabel: g.groupLabel,
+          });
+        }
+        g.values.forEach((val, vIdx) => {
+          const isOut =
+            (lowerBound !== null && val < lowerBound) ||
+            (upperBound !== null && val > upperBound);
+          const pt = {
+            value: [gIdx + deterministicJitter(gIdx * 1000 + vIdx, 0.16), val] as [number, number],
+            groupIndex: gIdx,
+            groupLabel: g.groupLabel,
+            outOfRange: isOut,
+          };
+          if (isOut) outlierPts.push(pt);
+          else inRangePts.push(pt);
+        });
+      });
+
+      const markLineData: Array<Record<string, unknown>> = [];
+      if (lowerVisible && lowerBound !== null) {
+        markLineData.push({
+          yAxis: lowerBound,
+          name: t('dataSummary.chart.lowerBoundPrefix'),
+          lineStyle: { color: tokens.tolerance, type: 'dashed', width: 1.5 },
+          label: {
+            formatter: `Min: ${formatAxisTick(lowerBound)}`,
+            color: tokens.tolerance,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+            position: 'insideEndTop',
+          },
+        });
+      }
+      if (upperVisible && upperBound !== null) {
+        markLineData.push({
+          yAxis: upperBound,
+          name: t('dataSummary.chart.upperBoundPrefix'),
+          lineStyle: { color: tokens.tolerance, type: 'dashed', width: 1.5 },
+          label: {
+            formatter: `Max: ${formatAxisTick(upperBound)}`,
+            color: tokens.tolerance,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+            position: 'insideEndTop',
+          },
+        });
+      }
+
+      const markArea =
+        lowerVisible && upperVisible && lowerBound !== null && upperBound !== null
+          ? {
+              silent: true,
+              itemStyle: { color: tokens.toleranceFill },
+              data: [[{ yAxis: lowerBound }, { yAxis: upperBound }]],
+            }
+          : undefined;
+
+      return {
+        grid: { top: 24, right: 24, bottom: groups.length > 6 ? 64 : 48, left: 56, containLabel: true },
+        tooltip: {
+          trigger: 'item',
+          formatter: (params: unknown) => {
+            const p = params as {
+              seriesName?: string;
+              data?: {
+                groupIndex?: number;
+                groupLabel?: string;
+                value?: number[] | [number, number];
+                outOfRange?: boolean;
+              };
+            };
+            const gIdx = p.data?.groupIndex;
+            const g = typeof gIdx === 'number' ? groups[gIdx] : undefined;
+            if (!g) return '';
+            const label = escapeTooltipHtml(g.groupLabel);
+            if (p.seriesName === 'boxplot') {
+              return [
+                `<div style="font-weight:600;margin-bottom:4px">${label} (n=${g.n})</div>`,
+                `<div>Med: <strong>${formatStat(g.median)}${escapeTooltipHtml(unitSuffix)}</strong></div>`,
+                `<div>Ort: <strong>${formatStat(g.mean)}${escapeTooltipHtml(unitSuffix)}</strong></div>`,
+                `<div>IQR: <strong>${formatStat(g.iqr)}</strong> (${formatStat(g.q1, 2)}–${formatStat(g.q3, 2)})</div>`,
+                `<div>Min–Max: ${formatStat(g.min)} – ${formatStat(g.max)}</div>`,
+              ].join('');
+            }
+            const val = Array.isArray(p.data?.value) ? p.data.value[1] : undefined;
+            const statusText = p.data?.outOfRange
+              ? ` <span style="color:${tokens.outlier};font-weight:600">${escapeTooltipHtml(t('dataSummary.chart.outOfRangeSuffix'))}</span>`
+              : '';
+            return [
+              `<div style="font-weight:600;margin-bottom:2px">${label}</div>`,
+              `<div>${escapeTooltipHtml(p.seriesName ?? '')}: <strong>${formatStat(val)}${escapeTooltipHtml(unitSuffix)}</strong>${statusText}</div>`,
+            ].join('');
+          },
+        },
+        xAxis: [
+          {
+            type: 'category',
+            data: categories,
+            axisLine: { lineStyle: { color: tokens.axis } },
+            axisTick: { show: false },
+            axisLabel: {
+              color: tokens.textPrimary,
+              fontFamily: tokens.fontSans,
+              fontSize: 11,
+              interval: 0,
+            },
+          },
+          {
+            type: 'value',
+            min: -0.5,
+            max: Math.max(0.5, groups.length - 0.5),
+            show: false,
+          },
+        ],
+        yAxis: {
+          type: 'value',
+          min: yMin,
+          max: yMax,
+          splitNumber: 5,
+          axisLine: { show: true, lineStyle: { color: tokens.axis } },
+          axisLabel: {
+            color: tokens.axis,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+            formatter: (v: number) => formatAxisTick(v),
+          },
+          splitLine: { lineStyle: { color: tokens.grid, type: 'dashed' } },
+        },
+        dataZoom: [
+          {
+            type: 'inside',
+            yAxisIndex: 0,
+            filterMode: 'none',
+          },
+        ],
+        series: [
+          {
+            name: 'boxplot',
+            type: 'boxplot',
+            xAxisIndex: 0,
+            boxWidth: [16, 48],
+            itemStyle: {
+              color: tokens.primaryFill,
+              borderColor: tokens.primary,
+              borderWidth: 1.5,
+            },
+            emphasis: {
+              itemStyle: {
+                borderWidth: 2,
+              },
+            },
+            markLine:
+              markLineData.length > 0
+                ? {
+                    symbol: 'none',
+                    silent: true,
+                    data: markLineData,
+                  }
+                : undefined,
+            markArea,
+            data: boxData,
+          },
+          {
+            name: t('dataSummary.chart.legend.mean'),
+            type: 'scatter',
+            xAxisIndex: 1,
+            symbol: 'diamond',
+            symbolSize: 10,
+            z: 6,
+            itemStyle: {
+              color: tokens.mean,
+              borderColor: tokens.bgSurface,
+              borderWidth: 1.5,
+            },
+            data: meanPts,
+          },
+          {
+            name: t('dataSummary.chart.legend.normal'),
+            type: 'scatter',
+            xAxisIndex: 1,
+            symbolSize: 6.5,
+            z: 5,
+            itemStyle: {
+              color: tokens.primary,
+              opacity: 0.78,
+            },
+            data: inRangePts,
+          },
+          {
+            name: t('dataSummary.chart.legend.outOfRange'),
+            type: 'scatter',
+            xAxisIndex: 1,
+            symbolSize: 8,
+            z: 7,
+            itemStyle: {
+              color: tokens.outlier,
+              borderColor: tokens.bgSurface,
+              borderWidth: 1.2,
+            },
+            data: outlierPts,
+          },
+        ],
+      };
+    },
+    [groups, yMin, yMax, lowerBound, upperBound, lowerVisible, upperVisible, unitSuffix, t]
+  );
+
+  const handleBoxHover = useCallback(
+    (params: Record<string, unknown>) => {
+      const data = params.data as
+        | { groupIndex?: number; value?: number[]; outOfRange?: boolean }
+        | undefined;
+      const gIdx = data?.groupIndex;
+      if (typeof gIdx !== 'number') return;
+      const g = groups[gIdx];
+      if (!g) return;
+      const isPoint = params.seriesType === 'scatter' && params.seriesName !== t('dataSummary.chart.legend.mean');
+      setHovered({
+        groupIndex: gIdx,
+        groupLabel: g.groupLabel,
+        n: g.n,
+        median: g.median,
+        mean: g.mean,
+        iqr: g.iqr,
+        pointValue: isPoint && Array.isArray(data?.value) ? data.value[1] : undefined,
+        pointOutOfRange: isPoint ? Boolean(data?.outOfRange) : undefined,
+      });
+    },
+    [groups, t]
+  );
+
   return (
     <div className="chart-card">
       <div className="chart-header">
@@ -298,14 +570,22 @@ function BoxJitterSvgChart({
               </span>
             </div>
           )}
-          <svg
-            data-testid="box-jitter-chart"
-            className="chart-svg"
-            role="img"
-            aria-label={t('dataSummary.chart.boxAriaLabel', { name: variable.name })}
-            viewBox={`0 0 ${width} ${height}`}
-            onMouseLeave={() => setHovered(null)}
-          >
+          <EChartView
+            buildOption={buildBoxOption}
+            ariaLabel={t('dataSummary.chart.boxAriaLabel', { name: variable.name })}
+            size="lg"
+            testId="box-jitter-chart"
+            onChartHover={handleBoxHover}
+            onChartLeave={() => setHovered(null)}
+            fallback={
+              <svg
+                data-testid="box-jitter-chart"
+                className="chart-svg"
+                role="img"
+                aria-label={t('dataSummary.chart.boxAriaLabel', { name: variable.name })}
+                viewBox={`0 0 ${width} ${height}`}
+                onMouseLeave={() => setHovered(null)}
+              >
           {/* Optional tolerance band */}
           {hasToleranceBand && (
             <rect
@@ -600,6 +880,8 @@ function BoxJitterSvgChart({
             );
           })}
         </svg>
+            }
+          />
           {lowerOffScale && lowerBound !== null && (
             <div
               className="chart-bound-indicator chart-bound-indicator-bottom"
@@ -702,6 +984,181 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
   const bandTop = hasToleranceBand ? yScale(variable.appliedUpperBound!) : 0;
   const bandBottom = hasToleranceBand ? yScale(variable.appliedLowerBound!) : 0;
 
+  const buildTsOption = useCallback<EChartOptionFactory>(
+    (tokens) => {
+      const useTimeAxis = spanT > 0 && points.every((p) => !Number.isNaN(Date.parse(p.observedAt)));
+      const markLineData: Array<Record<string, unknown>> = [];
+      if (variable.appliedLowerBound !== null) {
+        markLineData.push({
+          yAxis: variable.appliedLowerBound,
+          lineStyle: { color: tokens.tolerance, type: 'dashed', width: 1.5 },
+          label: {
+            formatter: `Min: ${formatAxisTick(variable.appliedLowerBound)}`,
+            color: tokens.tolerance,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+            position: 'insideEndTop',
+          },
+        });
+      }
+      if (variable.appliedUpperBound !== null) {
+        markLineData.push({
+          yAxis: variable.appliedUpperBound,
+          lineStyle: { color: tokens.tolerance, type: 'dashed', width: 1.5 },
+          label: {
+            formatter: `Max: ${formatAxisTick(variable.appliedUpperBound)}`,
+            color: tokens.tolerance,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+            position: 'insideEndTop',
+          },
+        });
+      }
+
+      const markArea =
+        hasToleranceBand && variable.appliedLowerBound !== null && variable.appliedUpperBound !== null
+          ? {
+              silent: true,
+              itemStyle: { color: tokens.toleranceFill },
+              data: [[{ yAxis: variable.appliedLowerBound }, { yAxis: variable.appliedUpperBound }]],
+            }
+          : undefined;
+
+      const series = groupNames.map((name, idx) => {
+        const seriesColor = tokens.series[idx % tokens.series.length] ?? tokens.primary;
+        const pts = groupedSeries.get(name) ?? [];
+        return {
+          name,
+          type: 'line',
+          smooth: false,
+          showSymbol: true,
+          symbolSize: 6.5,
+          lineStyle: { color: seriesColor, width: 2 },
+          itemStyle: { color: seriesColor },
+          emphasis: { focus: 'series' as const },
+          markLine:
+            idx === 0 && markLineData.length > 0
+              ? { symbol: 'none', silent: true, data: markLineData }
+              : undefined,
+          markArea: idx === 0 ? markArea : undefined,
+          data: pts.map(({ pt }, pIdx) => ({
+            value: useTimeAxis ? [Date.parse(pt.observedAt), pt.value] : [pIdx, pt.value],
+            observedAt: pt.observedAt,
+            groupLabel: pt.groupLabel,
+            sampleCode: pt.sampleCode,
+            outOfRange: pt.outOfRange,
+            symbolSize: pt.outOfRange ? 9 : 6.5,
+            itemStyle: pt.outOfRange
+              ? { color: tokens.outlier, borderColor: tokens.bgSurface, borderWidth: 1.5 }
+              : { color: seriesColor },
+          })),
+        };
+      });
+
+      return {
+        grid: { top: 20, right: 24, bottom: points.length > 12 ? 56 : 36, left: 56, containLabel: true },
+        tooltip: {
+          trigger: 'item',
+          formatter: (params: unknown) => {
+            const p = params as {
+              data?: {
+                observedAt?: string;
+                groupLabel?: string;
+                value?: [number, number];
+                sampleCode?: string | null;
+                outOfRange?: boolean;
+              };
+            };
+            const d = p.data;
+            if (!d || !Array.isArray(d.value)) return '';
+            const statusText = d.outOfRange
+              ? ` <span style="color:${tokens.outlier};font-weight:600">${escapeTooltipHtml(t('dataSummary.chart.outOfRangeSuffix'))}</span>`
+              : '';
+            return [
+              `<div style="font-weight:600;margin-bottom:2px">${escapeTooltipHtml(formatShortDate(d.observedAt ?? ''))} · ${escapeTooltipHtml(d.groupLabel ?? '')}</div>`,
+              `<div><strong>${formatStat(d.value[1])}${escapeTooltipHtml(unitSuffix)}</strong>${statusText}</div>`,
+              d.sampleCode ? `<div style="font-family:${tokens.fontMono};opacity:0.85">${escapeTooltipHtml(d.sampleCode)}</div>` : '',
+            ].join('');
+          },
+        },
+        xAxis: useTimeAxis
+          ? {
+              type: 'time',
+              axisLine: { lineStyle: { color: tokens.axis } },
+              axisLabel: {
+                color: tokens.axis,
+                fontFamily: tokens.fontMono,
+                fontSize: 11,
+                formatter: (val: number) => formatShortDate(new Date(val).toISOString()),
+              },
+              splitLine: { show: false },
+            }
+          : {
+              type: 'category',
+              data: points.map((p) => formatShortDate(p.observedAt)),
+              axisLine: { lineStyle: { color: tokens.axis } },
+              axisLabel: {
+                color: tokens.axis,
+                fontFamily: tokens.fontMono,
+                fontSize: 11,
+              },
+            },
+        yAxis: {
+          type: 'value',
+          min: yMin,
+          max: yMax,
+          splitNumber: 4,
+          axisLine: { show: true, lineStyle: { color: tokens.axis } },
+          axisLabel: {
+            color: tokens.axis,
+            fontFamily: tokens.fontMono,
+            fontSize: 11,
+            formatter: (v: number) => formatAxisTick(v),
+          },
+          splitLine: { lineStyle: { color: tokens.grid, type: 'dashed' } },
+        },
+        dataZoom: [
+          { type: 'inside', xAxisIndex: 0 },
+          ...(points.length > 12
+            ? [
+                {
+                  type: 'slider' as const,
+                  xAxisIndex: 0,
+                  height: 16,
+                  bottom: 6,
+                  borderColor: tokens.borderSubtle,
+                  fillerColor: tokens.primaryFill,
+                  textStyle: { color: tokens.axis, fontFamily: tokens.fontMono, fontSize: 10 },
+                },
+              ]
+            : []),
+        ],
+        series,
+      };
+    },
+    [points, groupNames, groupedSeries, spanT, yMin, yMax, variable.appliedLowerBound, variable.appliedUpperBound, hasToleranceBand, unitSuffix, t]
+  );
+
+  const handleTsHover = useCallback((params: Record<string, unknown>) => {
+    const d = params.data as
+      | {
+          observedAt?: string;
+          groupLabel?: string;
+          value?: [number, number];
+          sampleCode?: string | null;
+          outOfRange?: boolean;
+        }
+      | undefined;
+    if (!d || !Array.isArray(d.value) || typeof d.value[1] !== 'number') return;
+    setHoveredPoint({
+      observedAt: d.observedAt ?? '',
+      groupLabel: d.groupLabel ?? '',
+      value: d.value[1],
+      sampleCode: d.sampleCode ?? null,
+      outOfRange: Boolean(d.outOfRange),
+    });
+  }, []);
+
   return (
     <div className="chart-card">
       <div className="chart-header">
@@ -714,8 +1171,7 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
             {groupNames.map((name, idx) => (
               <span
                 key={name}
-                className="chart-legend-item chart-legend-series"
-                style={{ color: SERIES_PALETTE[idx % SERIES_PALETTE.length] }}
+                className={`chart-legend-item chart-legend-series chart-series-text-${(idx % 8) + 1}`}
               >
                 ● {name}
               </span>
@@ -765,14 +1221,22 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
         </div>
       </div>
 
-      <svg
-        data-testid="time-series-chart"
-        className="chart-svg chart-svg-ts"
-        role="img"
-        aria-label={t('dataSummary.chart.tsAriaLabel', { name: variable.name })}
-        viewBox={`0 0 ${width} ${height}`}
-        onMouseLeave={() => setHoveredPoint(null)}
-      >
+      <EChartView
+        buildOption={buildTsOption}
+        ariaLabel={t('dataSummary.chart.tsAriaLabel', { name: variable.name })}
+        size="md"
+        testId="time-series-chart"
+        onChartHover={handleTsHover}
+        onChartLeave={() => setHoveredPoint(null)}
+        fallback={
+          <svg
+            data-testid="time-series-chart"
+            className="chart-svg chart-svg-ts"
+            role="img"
+            aria-label={t('dataSummary.chart.tsAriaLabel', { name: variable.name })}
+            viewBox={`0 0 ${width} ${height}`}
+            onMouseLeave={() => setHoveredPoint(null)}
+          >
         {hasToleranceBand && (
           <rect
             x={pad.left}
@@ -915,6 +1379,8 @@ function TimeSeriesSvgChart({ variable }: { variable: DatasetVariableSummary }) 
           </text>
         ))}
       </svg>
+        }
+      />
     </div>
   );
 }

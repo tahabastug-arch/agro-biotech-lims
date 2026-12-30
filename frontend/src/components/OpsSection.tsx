@@ -333,8 +333,8 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
       )}
 
       {opsTab === 'jobs' && (
-        <div style={{ display: 'grid', gap: '0.9rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="ops-subpanel-stack">
+          <div className="ops-toolbar-row">
             <select value={newJobType} onChange={(e) => setNewJobType(e.target.value as BackgroundJobType)}>
               <option value="file_integrity_check">{t('ops.jobType.file_integrity_check')}</option>
               <option value="expired_invitations_cleanup">
@@ -373,59 +373,63 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
             </button>
           </div>
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('ops.jobs.table.jobType')}</th>
-                <th>{t('ops.jobs.table.status')}</th>
-                <th>{t('ops.jobs.table.progress')}</th>
-                <th>{t('ops.jobs.table.attempts')}</th>
-                <th>{t('ops.jobs.table.createdBy')}</th>
-                <th>{t('ops.jobs.table.infoError')}</th>
-                <th>{t('ops.jobs.table.actions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.map((j) => (
-                <tr key={j.id}>
-                  <td>{resolveJobTypeLabel(j.jobType)}</td>
-                  <td>{resolveJobStatusLabel(j.status)}</td>
-                  <td>{t('ops.jobs.progressPct', { percent: j.progressPercent })}</td>
-                  <td>{j.attemptCount} / {j.maxAttempts}</td>
-                  <td>{j.createdByName}</td>
-                  <td style={{ fontSize: '0.82rem' }}>{j.errorMessage || j.progressMessage || '—'}</td>
-                  <td style={{ display: 'flex', gap: '0.35rem' }}>
-                    {(j.status === 'pending' || j.status === 'failed') && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          await cancelOpsJobApi(j.id);
-                          setNotice(t('ops.jobs.cancelledNotice'));
-                          await loadData();
-                        }}
-                      >
-                        {t('ops.jobs.cancelBtn')}
-                      </button>
-                    )}
-                    {(j.status === 'failed' || j.status === 'cancelled') && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={async () => {
-                          await retryOpsJobApi(j.id);
-                          setNotice(t('ops.jobs.retriedNotice'));
-                          await loadData();
-                        }}
-                      >
-                        {t('ops.jobs.retryBtn')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('ops.jobs.table.jobType')}</th>
+                  <th>{t('ops.jobs.table.status')}</th>
+                  <th className="col-numeric">{t('ops.jobs.table.progress')}</th>
+                  <th className="col-numeric">{t('ops.jobs.table.attempts')}</th>
+                  <th>{t('ops.jobs.table.createdBy')}</th>
+                  <th>{t('ops.jobs.table.infoError')}</th>
+                  <th className="col-actions">{t('ops.jobs.table.actions')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {jobs.map((j) => (
+                  <tr key={j.id}>
+                    <td>{resolveJobTypeLabel(j.jobType)}</td>
+                    <td>{resolveJobStatusLabel(j.status)}</td>
+                    <td className="col-numeric">{t('ops.jobs.progressPct', { percent: j.progressPercent })}</td>
+                    <td className="col-numeric">{j.attemptCount} / {j.maxAttempts}</td>
+                    <td>{j.createdByName}</td>
+                    <td className="ops-job-info-cell">{j.errorMessage || j.progressMessage || '—'}</td>
+                    <td className="col-actions">
+                      <div className="ops-job-actions">
+                        {(j.status === 'pending' || j.status === 'failed') && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={async () => {
+                              await cancelOpsJobApi(j.id);
+                              setNotice(t('ops.jobs.cancelledNotice'));
+                              await loadData();
+                            }}
+                          >
+                            {t('ops.jobs.cancelBtn')}
+                          </button>
+                        )}
+                        {(j.status === 'failed' || j.status === 'cancelled') && (
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={async () => {
+                              await retryOpsJobApi(j.id);
+                              setNotice(t('ops.jobs.retriedNotice'));
+                              await loadData();
+                            }}
+                          >
+                            {t('ops.jobs.retryBtn')}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1024,8 +1028,8 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
       )}
 
       {opsTab === 'logs' && (
-        <div style={{ display: 'grid', gap: '0.75rem' }}>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
+        <div className="ops-logs-stack">
+          <div className="ops-toolbar-row">
             <select value={logLevelFilter} onChange={(e) => setLogLevelFilter(e.target.value as '' | 'info' | 'warn' | 'error' | 'fatal')}>
               <option value="">{t('ops.logs.allLevels')}</option>
               <option value="info">{t('ops.logs.level.info')}</option>
@@ -1034,34 +1038,36 @@ export function OpsSection({ caps }: OpsSectionProps): React.JSX.Element {
               <option value="fatal">{t('ops.logs.level.fatal')}</option>
             </select>
           </div>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('ops.logs.table.time')}</th>
-                <th>{t('ops.logs.table.level')}</th>
-                <th>{t('ops.logs.table.moduleAction')}</th>
-                <th>{t('ops.logs.table.errorCode')}</th>
-                <th>{t('ops.logs.table.message')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.map((l) => (
-                <tr key={l.id}>
-                  <td>{formatDate(l.createdAt, DATE_TIME_OPTIONS)}</td>
-                  <td><strong>{l.level.toUpperCase()}</strong></td>
-                  <td>{l.module} / {l.action}</td>
-                  <td>{l.errorCode || '—'}</td>
-                  <td>{l.message}</td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('ops.logs.table.time')}</th>
+                  <th>{t('ops.logs.table.level')}</th>
+                  <th>{t('ops.logs.table.moduleAction')}</th>
+                  <th>{t('ops.logs.table.errorCode')}</th>
+                  <th>{t('ops.logs.table.message')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {logs.map((l) => (
+                  <tr key={l.id}>
+                    <td className="mono-code">{formatDate(l.createdAt, DATE_TIME_OPTIONS)}</td>
+                    <td><strong>{l.level.toUpperCase()}</strong></td>
+                    <td>{l.module} / {l.action}</td>
+                    <td className="mono-code">{l.errorCode || '—'}</td>
+                    <td className="ops-job-info-cell">{l.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {opsTab === 'diagnostics' && diag && (
-        <div className="card" style={{ padding: '1rem', display: 'grid', gap: '0.6rem', fontSize: '0.9rem' }}>
-          <h4 style={{ margin: 0 }}>{t('ops.diagnostics.title')}</h4>
+        <div className="card ops-diagnostics-card">
+          <h4 className="ops-diagnostics-title">{t('ops.diagnostics.title')}</h4>
           <div>
             <strong>{t('ops.diagnostics.nodePidLabel')}</strong> {diag.liveness.nodeVersion}{' '}
             {t('ops.diagnostics.pidValue', { pid: diag.liveness.pid })}

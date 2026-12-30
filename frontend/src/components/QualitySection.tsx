@@ -11,6 +11,11 @@ import {
   createQualityEventApi,
   createQualityRiskAssessmentApi,
   createQualityRootCauseApi,
+  deleteChangeControlApi,
+  deleteControlledDocumentApi,
+  deleteInternalAuditApi,
+  deleteQualityCapaApi,
+  deleteQualityEventApi,
   downloadQualityEventsCsvApi,
   fetchAuditFindingsApi,
   fetchChangeControlsApi,
@@ -28,7 +33,12 @@ import {
   transitionControlledDocumentVersionApi,
   transitionQualityCapaApi,
   transitionQualityEventApi,
+  updateControlledDocumentApi,
+  updateQualityCapaApi,
+  updateQualityEventApi,
 } from '../api/client.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
+import { Drawer } from './ui/Drawer.js';
 import type {
   ControlledDocumentItem,
   ControlledDocumentType,
@@ -58,6 +68,7 @@ import type {
 import { useI18n } from '../i18n/index.js';
 import type { trQuality } from '../i18n/locales/tr/quality.js';
 import { ElectronicSignatureModal } from './ElectronicSignatureModal.js';
+import { AnimatedNumber } from './ui/AnimatedNumber.js';
 
 interface QualitySectionProps {
   labId: string;
@@ -73,9 +84,14 @@ const WRITE_ROLES: ReadonlySet<LabRole> = new Set([
   'researcher',
   'analyst',
   'technician',
+  'quality_manager',
 ]);
 
-const APPROVER_ROLES: ReadonlySet<LabRole> = new Set(['lab_admin', 'principal_investigator']);
+const APPROVER_ROLES: ReadonlySet<LabRole> = new Set([
+  'lab_admin',
+  'principal_investigator',
+  'quality_manager',
+]);
 
 type QualityTranslationKey = keyof typeof trQuality;
 
@@ -200,6 +216,22 @@ export function QualitySection({
   const { t } = useI18n();
   const canWrite = WRITE_ROLES.has(userRole);
   const canApprove = APPROVER_ROLES.has(userRole);
+  const isLabAdmin = userRole === 'lab_admin';
+  const [adminEditTarget, setAdminEditTarget] = useState<
+    | { kind: 'event'; id: string; code: string; title: string; description: string; severity: QualitySeverity; priority: QualityPriority }
+    | { kind: 'capa'; id: string; code: string; description: string; targetDueDate: string }
+    | { kind: 'document'; id: string; code: string; title: string; documentType: ControlledDocumentType }
+    | null
+  >(null);
+  const [adminEditSaving, setAdminEditSaving] = useState(false);
+  const [adminDeleteTarget, setAdminDeleteTarget] = useState<
+    | { kind: 'event'; id: string; label: string }
+    | { kind: 'capa'; id: string; label: string }
+    | { kind: 'document'; id: string; label: string }
+    | { kind: 'change'; id: string; label: string }
+    | { kind: 'audit'; id: string; label: string }
+    | null
+  >(null);
 
   const resolveLabel = useCallback(
     (map: Record<string, QualityTranslationKey>, value: string): string => {
@@ -772,20 +804,22 @@ export function QualitySection({
   }
 
   return (
-    <section className="panel-card">
-      <div className="panel-header-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem' }}>
+    <section className="module-section quality-section">
+      <div className="section-header">
         <div>
-          <h2 style={{ margin: 0 }}>{t('quality.title')}</h2>
+          <h2 className="section-title">{t('quality.title')}</h2>
           <p className="section-desc">
             {t('quality.subtitle')}
           </p>
         </div>
-        <button type="button" className="btn-secondary" onClick={() => void handleExportCsv()}>
-          {t('quality.actions.exportCsv')}
-        </button>
+        <div className="section-actions">
+          <button type="button" className="btn-secondary" onClick={() => void handleExportCsv()}>
+            {t('quality.actions.exportCsv')}
+          </button>
+        </div>
       </div>
 
-      <div className="ui-tab-strip">
+      <div className="tab-row">
         {(
           [
             ['dashboard', 'quality.tabs.dashboard'],
@@ -799,7 +833,7 @@ export function QualitySection({
           <button
             key={key}
             type="button"
-            className={`ui-tab-pill ${subTab === key ? 'active' : ''}`}
+            className={`tab-btn ${subTab === key ? 'active' : ''}`}
             onClick={() => setSubTab(key)}
           >
             {t(labelKey)}
@@ -808,7 +842,7 @@ export function QualitySection({
       </div>
 
       {error && (
-        <div className="error-banner" style={{ marginBottom: '1rem' }}>
+        <div className="error-banner quality-error-banner">
           {error}
         </div>
       )}
@@ -820,36 +854,45 @@ export function QualitySection({
       {loading && <p>{t('quality.loading')}</p>}
 
       {subTab === 'dashboard' && dashboard && (
-        <div style={{ display: 'grid', gap: '1.25rem' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
+        <div className="quality-stack">
+          <div className="quality-kpi-grid">
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.openEvents')}</div>
-              <div className="metric-value">{dashboard.openEventsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={dashboard.openEventsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.highRiskEvents')}</div>
-              <div className="metric-value">{dashboard.highRiskEventsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={dashboard.highRiskEventsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.overdueCapa')}</div>
-              <div className="metric-value">{dashboard.overdueCapaCount}</div>
+              <div className="metric-value"><AnimatedNumber value={dashboard.overdueCapaCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.pendingChanges')}</div>
-              <div className="metric-value">{dashboard.pendingChangeControlsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={dashboard.pendingChangeControlsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.upcomingDocReviews')}</div>
-              <div className="metric-value">{dashboard.upcomingDocumentReviewsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={dashboard.upcomingDocumentReviewsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.openAudits')}</div>
-              <div className="metric-value">{dashboard.openAuditsCount}</div>
+              <div className="metric-value"><AnimatedNumber value={dashboard.openAuditsCount} /></div>
             </div>
             <div className="metric-card">
               <div className="metric-label">{t('quality.dashboard.capaCompletionRate')}</div>
               <div className="metric-value">
-                {t('quality.dashboard.percentValue', { value: dashboard.capaCompletionRatePercent })}
+                {(() => {
+                  const pctParts = t('quality.dashboard.percentValue', { value: '__N__' }).split('__N__');
+                  return (
+                    <AnimatedNumber
+                      value={dashboard.capaCompletionRatePercent}
+                      prefix={pctParts[0] || undefined}
+                      suffix={pctParts[1] || undefined}
+                    />
+                  );
+                })()}
               </div>
             </div>
             <div className="metric-card">
@@ -863,11 +906,11 @@ export function QualitySection({
           </div>
 
           <div>
-            <h3>{t('quality.dashboard.suggestionsTitle', { count: suggestions.length })}</h3>
+            <h3 className="quality-subheading">{t('quality.dashboard.suggestionsTitle', { count: suggestions.length })}</h3>
             {suggestions.length === 0 ? (
               <p className="muted-text">{t('quality.dashboard.noSuggestions')}</p>
             ) : (
-              <div style={{ display: 'grid', gap: '0.6rem' }}>
+              <div className="quality-list">
                 {suggestions.map((s) => (
                   <div key={s.sourceEventKey} className="ui-list-row">
                     <div>
@@ -893,7 +936,7 @@ export function QualitySection({
           </div>
 
           <div>
-            <h3>
+            <h3 className="quality-subheading">
               {t('quality.dashboard.notificationsTitle', {
                 count: notifications.filter((n) => !n.isRead).length,
               })}
@@ -901,7 +944,7 @@ export function QualitySection({
             {notifications.length === 0 ? (
               <p className="muted-text">{t('quality.dashboard.noNotifications')}</p>
             ) : (
-              <div style={{ display: 'grid', gap: '0.5rem' }}>
+              <div className="quality-list">
                 {notifications.map((n) => (
                   <div
                     key={n.id}
@@ -932,8 +975,8 @@ export function QualitySection({
       )}
 
       {subTab === 'events' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="quality-stack">
+          <div className="quality-filter-bar">
             <input
               type="text"
               placeholder={t('quality.events.searchPlaceholder')}
@@ -1032,59 +1075,109 @@ export function QualitySection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('quality.common.colCode')}</th>
-                <th>{t('quality.common.colTitle')}</th>
-                <th>{t('quality.common.colType')}</th>
-                <th>{t('quality.events.colSeverity')}</th>
-                <th>{t('quality.events.colRisk')}</th>
-                <th>{t('quality.common.colStatus')}</th>
-                <th>{t('quality.common.colAction')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.map((ev) => (
-                <tr key={ev.id}>
-                  <td>{ev.eventCode}</td>
-                  <td>{ev.title}</td>
-                  <td>{t(EVENT_TYPE_KEYS[ev.eventType])}</td>
-                  <td>{t(SEVERITY_KEYS[ev.severity])}</td>
-                  <td>
-                    {ev.latestRiskScore !== null
-                      ? `${ev.latestRiskScore} (${ev.latestRiskLevel ? t(SEVERITY_KEYS[ev.latestRiskLevel]) : '—'})`
-                      : '—'}
-                  </td>
-                  <td>{t(EVENT_STATUS_KEYS[ev.status])}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => void loadEventDetail(ev.id)}
-                    >
-                      {t('quality.events.detail')}
-                    </button>
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('quality.common.colCode')}</th>
+                  <th>{t('quality.common.colTitle')}</th>
+                  <th>{t('quality.common.colType')}</th>
+                  <th>{t('quality.events.colSeverity')}</th>
+                  <th className="col-numeric">{t('quality.events.colRisk')}</th>
+                  <th>{t('quality.common.colStatus')}</th>
+                  <th className="col-actions">{t('quality.common.colAction')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {events.map((ev) => (
+                  <tr key={ev.id}>
+                    <td className="mono-code">{ev.eventCode}</td>
+                    <td>{ev.title}</td>
+                    <td>{t(EVENT_TYPE_KEYS[ev.eventType])}</td>
+                    <td>{t(SEVERITY_KEYS[ev.severity])}</td>
+                    <td className="col-numeric">
+                      {ev.latestRiskScore !== null
+                        ? `${ev.latestRiskScore} (${ev.latestRiskLevel ? t(SEVERITY_KEYS[ev.latestRiskLevel]) : '—'})`
+                        : '—'}
+                    </td>
+                    <td>{t(EVENT_STATUS_KEYS[ev.status])}</td>
+                    <td className="col-actions">
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void loadEventDetail(ev.id)}
+                      >
+                        {t('quality.events.detail')}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {selectedEventDetail && (
-            <div className="ui-subcard ui-card-stack">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <h3 style={{ margin: 0 }}>
-                  {selectedEventDetail.event.eventCode} — {selectedEventDetail.event.title}
+            <div className="panel quality-detail-card">
+              <div className="quality-between-row">
+                <h3 className="quality-detail-title">
+                  <span className="mono-code">{selectedEventDetail.event.eventCode}</span> — {selectedEventDetail.event.title}
                 </h3>
-                <button type="button" className="btn-secondary" onClick={() => setSelectedEventDetail(null)}>
-                  {t('quality.common.close')}
-                </button>
+                <div className="quality-row-actions">
+                  {isLabAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        data-testid="quality-event-edit-btn"
+                        onClick={() =>
+                          setAdminEditTarget({
+                            kind: 'event',
+                            id: selectedEventDetail.event.id,
+                            code: selectedEventDetail.event.eventCode,
+                            title: selectedEventDetail.event.title,
+                            description: selectedEventDetail.event.description,
+                            severity: selectedEventDetail.event.severity,
+                            priority: selectedEventDetail.event.priority,
+                          })
+                        }
+                      >
+                        {t('adminCrud.actions.edit')}
+                      </button>
+                      {(selectedEventDetail.event.status === 'closed' || selectedEventDetail.event.status === 'rejected') && (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          data-testid="quality-event-reopen-btn"
+                          onClick={() => void handleEventTransition(selectedEventDetail.event.id, 'open')}
+                        >
+                          {t('adminCrud.actions.reopenActive')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ui-btn-danger"
+                        data-testid="quality-event-delete-btn"
+                        onClick={() =>
+                          setAdminDeleteTarget({
+                            kind: 'event',
+                            id: selectedEventDetail.event.id,
+                            label: `${selectedEventDetail.event.eventCode} — ${selectedEventDetail.event.title}`,
+                          })
+                        }
+                      >
+                        {t('adminCrud.actions.delete')}
+                      </button>
+                    </>
+                  )}
+                  <button type="button" className="btn-secondary" onClick={() => setSelectedEventDetail(null)}>
+                    {t('quality.common.close')}
+                  </button>
+                </div>
               </div>
-              <p style={{ margin: 0 }}>{selectedEventDetail.event.description}</p>
+              <p className="quality-desc-text">{selectedEventDetail.event.description}</p>
 
               {canWrite && (
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                <div className="quality-inline-row">
                   <input
                     placeholder={t('quality.events.transitionNotesPlaceholder')}
                     value={eventTransitionNotes}
@@ -1107,11 +1200,11 @@ export function QualitySection({
               )}
 
               <div>
-                <h4>{t('quality.fmea.title', { count: selectedEventDetail.riskAssessments.length })}</h4>
+                <h4 className="quality-subheading">{t('quality.fmea.title', { count: selectedEventDetail.riskAssessments.length })}</h4>
                 {canWrite && (
                   <form
                     onSubmit={(e) => void handleAddRiskAssessment(e, selectedEventDetail.event.id)}
-                    style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}
+                    className="quality-inline-form"
                   >
                     <label>
                       {t('quality.fmea.likelihoodLabel')}
@@ -1154,18 +1247,18 @@ export function QualitySection({
                   </form>
                 )}
                 {selectedEventDetail.riskAssessments.map((r) => (
-                  <div key={r.id} style={{ fontSize: '0.9rem', padding: '0.35rem 0' }}>
+                  <div key={r.id} className="quality-detail-item">
                     {t('quality.fmea.abbrLikelihood')}:{r.likelihood} × {t('quality.fmea.abbrImpact')}:{r.impact} × {t('quality.fmea.abbrDetectability')}:{r.detectability} = <strong>{r.riskScore}</strong> ({t(SEVERITY_KEYS[r.riskLevel])}) — {r.assessedByName}
                   </div>
                 ))}
               </div>
 
               <div>
-                <h4>{t('quality.rca.title', { count: selectedEventDetail.rootCauses.length })}</h4>
+                <h4 className="quality-subheading">{t('quality.rca.title', { count: selectedEventDetail.rootCauses.length })}</h4>
                 {canWrite && (
                   <form
                     onSubmit={(e) => void handleAddRca(e, selectedEventDetail.event.id)}
-                    style={{ display: 'grid', gap: '0.4rem', marginBottom: '0.5rem' }}
+                    className="quality-form-stack"
                   >
                     <select
                       value={rcaForm.method}
@@ -1188,7 +1281,7 @@ export function QualitySection({
                       value={rcaForm.rootCause}
                       onChange={(e) => setRcaForm({ ...rcaForm, rootCause: e.target.value })}
                     />
-                    <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                    <label className="quality-check-label">
                       <input
                         type="checkbox"
                         checked={rcaForm.completeImmediately}
@@ -1202,18 +1295,18 @@ export function QualitySection({
                   </form>
                 )}
                 {selectedEventDetail.rootCauses.map((rc) => (
-                  <div key={rc.id} style={{ fontSize: '0.9rem', padding: '0.35rem 0' }}>
+                  <div key={rc.id} className="quality-detail-item">
                     [{t(RCA_METHOD_KEYS[rc.method])}] <strong>{rc.investigationQuestion}</strong> — {t('quality.rca.rootCausePrefix')} {rc.rootCause ?? '—'} ({t(RCA_STATUS_KEYS[rc.status])})
                   </div>
                 ))}
               </div>
 
               <div>
-                <h4>{t('quality.capa.title', { count: selectedEventDetail.capas.length })}</h4>
+                <h4 className="quality-subheading">{t('quality.capa.title', { count: selectedEventDetail.capas.length })}</h4>
                 {canWrite && (
                   <form
                     onSubmit={(e) => void handleAddCapa(e, selectedEventDetail.event.id)}
-                    style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}
+                    className="quality-inline-form"
                   >
                     <input
                       required
@@ -1251,12 +1344,12 @@ export function QualitySection({
                 {selectedEventDetail.capas.map((c) => (
                   <div key={c.id} className="ui-feed-row ui-toolbar-row">
                     <div>
-                      <strong>{c.capaCode}</strong> ({t(CAPA_ACTION_TYPE_KEYS[c.actionType])}) — {c.description} · {t('quality.capa.dueLabel')} {c.targetDueDate} ·{' '}
+                      <strong className="mono-code">{c.capaCode}</strong> ({t(CAPA_ACTION_TYPE_KEYS[c.actionType])}) — {c.description} · {t('quality.capa.dueLabel')} <span className="tabular-nums">{c.targetDueDate}</span> ·{' '}
                       <span>{resolveLabel(CAPA_STATUS_KEYS, c.status)}</span>
                       {c.isOverdue && <span className="text-danger eln-inline-badge">{t('quality.capa.overdueBadge')}</span>}
                     </div>
                     {canWrite && (
-                      <div style={{ display: 'flex', gap: '0.35rem' }}>
+                      <div className="quality-row-actions">
                         {c.status === 'planned' && (
                           <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'in_progress')}>
                             {t('quality.capa.actions.start')}
@@ -1288,8 +1381,8 @@ export function QualitySection({
       )}
 
       {subTab === 'capas' && (
-        <div style={{ display: 'grid', gap: '0.75rem' }}>
-          <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+        <div className="quality-stack">
+          <label className="quality-check-label">
             <input
               type="checkbox"
               checked={overdueOnly}
@@ -1297,52 +1390,90 @@ export function QualitySection({
             />
             {t('quality.capa.overdueOnlyLabel')}
           </label>
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('quality.capa.colCode')}</th>
-                <th>{t('quality.capa.colLinkedEvent')}</th>
-                <th>{t('quality.common.colType')}</th>
-                <th>{t('quality.capa.colDescription')}</th>
-                <th>{t('quality.capa.colDueDate')}</th>
-                <th>{t('quality.common.colStatus')}</th>
-                <th>{t('quality.common.colAction')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {capas.map((c) => (
-                <tr key={c.id}>
-                  <td>{c.capaCode}</td>
-                  <td>{c.qualityEventCode}</td>
-                  <td>{t(CAPA_ACTION_TYPE_KEYS[c.actionType])}</td>
-                  <td>{c.description}</td>
-                  <td>
-                    {c.targetDueDate} {c.isOverdue ? t('quality.capa.overdueBadge') : ''}
-                  </td>
-                  <td>{resolveLabel(CAPA_STATUS_KEYS, c.status)}</td>
-                  <td>
-                    {canWrite && c.status === 'in_progress' && (
-                      <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'completed')}>
-                        {t('quality.common.complete')}
-                      </button>
-                    )}
-                    {canApprove && c.status === 'completed' && (
-                      <button type="button" className="btn-primary" onClick={() => void handleCapaTransition(c.id, 'verified')}>
-                        {t('quality.common.verify')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('quality.capa.colCode')}</th>
+                  <th>{t('quality.capa.colLinkedEvent')}</th>
+                  <th>{t('quality.common.colType')}</th>
+                  <th>{t('quality.capa.colDescription')}</th>
+                  <th className="col-numeric">{t('quality.capa.colDueDate')}</th>
+                  <th>{t('quality.common.colStatus')}</th>
+                  <th className="col-actions">{t('quality.common.colAction')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {capas.map((c) => (
+                  <tr key={c.id}>
+                    <td className="mono-code">{c.capaCode}</td>
+                    <td className="mono-code">{c.qualityEventCode}</td>
+                    <td>{t(CAPA_ACTION_TYPE_KEYS[c.actionType])}</td>
+                    <td>{c.description}</td>
+                    <td className="col-numeric">
+                      {c.targetDueDate} {c.isOverdue ? t('quality.capa.overdueBadge') : ''}
+                    </td>
+                    <td>{resolveLabel(CAPA_STATUS_KEYS, c.status)}</td>
+                    <td className="col-actions">
+                      <div className="quality-row-actions">
+                        {canWrite && c.status === 'in_progress' && (
+                          <button type="button" className="btn-secondary" onClick={() => void handleCapaTransition(c.id, 'completed')}>
+                            {t('quality.common.complete')}
+                          </button>
+                        )}
+                        {canApprove && c.status === 'completed' && (
+                          <button type="button" className="btn-primary" onClick={() => void handleCapaTransition(c.id, 'verified')}>
+                            {t('quality.common.verify')}
+                          </button>
+                        )}
+                        {isLabAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              data-testid={`quality-capa-edit-${c.capaCode}`}
+                              onClick={() =>
+                                setAdminEditTarget({
+                                  kind: 'capa',
+                                  id: c.id,
+                                  code: c.capaCode,
+                                  description: c.description,
+                                  targetDueDate: c.targetDueDate,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.edit')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid={`quality-capa-delete-${c.capaCode}`}
+                              onClick={() =>
+                                setAdminDeleteTarget({
+                                  kind: 'capa',
+                                  id: c.id,
+                                  label: c.capaCode,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'changes' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="quality-stack">
           {canWrite && (
-            <div>
+            <div className="quality-inline-row">
               <button type="button" className="btn-primary" onClick={() => setShowNewChangeForm((p) => !p)}>
                 {showNewChangeForm ? t('quality.common.closeForm') : t('quality.changes.newRequest')}
               </button>
@@ -1397,66 +1528,70 @@ export function QualitySection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('quality.common.colCode')}</th>
-                <th>{t('quality.common.colTitle')}</th>
-                <th>{t('quality.common.colType')}</th>
-                <th>{t('quality.common.colStatus')}</th>
-                <th>{t('quality.common.colActions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {changeControls.map((cc) => (
-                <tr key={cc.id}>
-                  <td>{cc.changeCode}</td>
-                  <td>{cc.title}</td>
-                  <td>{t(CHANGE_TYPE_KEYS[cc.changeType])}</td>
-                  <td>{resolveLabel(CHANGE_STATUS_KEYS, cc.status)}</td>
-                  <td style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                    {canWrite && cc.status === 'draft' && (
-                      <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'submitted')}>
-                        {t('quality.changes.actions.submit')}
-                      </button>
-                    )}
-                    {canApprove && (cc.status === 'submitted' || cc.status === 'under_review') && (
-                      <>
-                        <button type="button" className="btn-primary" onClick={() => void handleChangeTransition(cc.id, 'approved')}>
-                          {t('quality.common.approve')}
-                        </button>
-                        <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'rejected')}>
-                          {t('quality.changes.actions.reject')}
-                        </button>
-                      </>
-                    )}
-                    {canWrite && cc.status === 'approved' && (
-                      <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'implementing')}>
-                        {t('quality.changes.actions.implement')}
-                      </button>
-                    )}
-                    {canWrite && cc.status === 'implementing' && (
-                      <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'verification')}>
-                        {t('quality.common.verify')}
-                      </button>
-                    )}
-                    {canApprove && cc.status === 'verification' && (
-                      <button type="button" className="btn-primary" onClick={() => void handleChangeTransition(cc.id, 'closed')}>
-                        {t('quality.common.close')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('quality.common.colCode')}</th>
+                  <th>{t('quality.common.colTitle')}</th>
+                  <th>{t('quality.common.colType')}</th>
+                  <th>{t('quality.common.colStatus')}</th>
+                  <th className="col-actions">{t('quality.common.colActions')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {changeControls.map((cc) => (
+                  <tr key={cc.id}>
+                    <td className="mono-code">{cc.changeCode}</td>
+                    <td>{cc.title}</td>
+                    <td>{t(CHANGE_TYPE_KEYS[cc.changeType])}</td>
+                    <td>{resolveLabel(CHANGE_STATUS_KEYS, cc.status)}</td>
+                    <td className="col-actions">
+                      <div className="quality-row-actions">
+                        {canWrite && cc.status === 'draft' && (
+                          <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'submitted')}>
+                            {t('quality.changes.actions.submit')}
+                          </button>
+                        )}
+                        {canApprove && (cc.status === 'submitted' || cc.status === 'under_review') && (
+                          <>
+                            <button type="button" className="btn-primary" onClick={() => void handleChangeTransition(cc.id, 'approved')}>
+                              {t('quality.common.approve')}
+                            </button>
+                            <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'rejected')}>
+                              {t('quality.changes.actions.reject')}
+                            </button>
+                          </>
+                        )}
+                        {canWrite && cc.status === 'approved' && (
+                          <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'implementing')}>
+                            {t('quality.changes.actions.implement')}
+                          </button>
+                        )}
+                        {canWrite && cc.status === 'implementing' && (
+                          <button type="button" className="btn-secondary" onClick={() => void handleChangeTransition(cc.id, 'verification')}>
+                            {t('quality.common.verify')}
+                          </button>
+                        )}
+                        {canApprove && cc.status === 'verification' && (
+                          <button type="button" className="btn-primary" onClick={() => void handleChangeTransition(cc.id, 'closed')}>
+                            {t('quality.common.close')}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {subTab === 'audits' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="quality-stack">
           {canWrite && (
-            <div>
+            <div className="quality-inline-row">
               <button type="button" className="btn-primary" onClick={() => setShowNewAuditForm((p) => !p)}>
                 {showNewAuditForm ? t('quality.common.closeForm') : t('quality.audits.newAudit')}
               </button>
@@ -1495,63 +1630,67 @@ export function QualitySection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('quality.common.colCode')}</th>
-                <th>{t('quality.common.colTitle')}</th>
-                <th>{t('quality.audits.colPlannedDate')}</th>
-                <th>{t('quality.audits.colFindingCount')}</th>
-                <th>{t('quality.common.colStatus')}</th>
-                <th>{t('quality.common.colAction')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {audits.map((a) => (
-                <tr key={a.id}>
-                  <td>{a.auditCode}</td>
-                  <td>{a.title}</td>
-                  <td>{a.plannedDate}</td>
-                  <td>{a.findingCount}</td>
-                  <td>{t(AUDIT_STATUS_KEYS[a.status])}</td>
-                  <td style={{ display: 'flex', gap: '0.35rem' }}>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setSelectedAuditId(a.id);
-                        void loadAuditFindings(a.id);
-                      }}
-                    >
-                      {t('quality.audits.actions.findings')}
-                    </button>
-                    {canApprove && a.status !== 'completed' && a.status !== 'archived' && (
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        onClick={async () => {
-                          await completeInternalAuditApi(a.id, {
-                            auditResult: t('quality.audits.defaultAuditResult'),
-                            reportSummary: t('quality.audits.defaultReportSummary'),
-                          });
-                          await loadAudits();
-                          setNotice(t('quality.notice.auditCompleted'));
-                        }}
-                      >
-                        {t('quality.common.complete')}
-                      </button>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('quality.common.colCode')}</th>
+                  <th>{t('quality.common.colTitle')}</th>
+                  <th className="col-numeric">{t('quality.audits.colPlannedDate')}</th>
+                  <th className="col-numeric">{t('quality.audits.colFindingCount')}</th>
+                  <th>{t('quality.common.colStatus')}</th>
+                  <th className="col-actions">{t('quality.common.colAction')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {audits.map((a) => (
+                  <tr key={a.id}>
+                    <td className="mono-code">{a.auditCode}</td>
+                    <td>{a.title}</td>
+                    <td className="col-numeric">{a.plannedDate}</td>
+                    <td className="col-numeric">{a.findingCount}</td>
+                    <td>{t(AUDIT_STATUS_KEYS[a.status])}</td>
+                    <td className="col-actions">
+                      <div className="quality-row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setSelectedAuditId(a.id);
+                            void loadAuditFindings(a.id);
+                          }}
+                        >
+                          {t('quality.audits.actions.findings')}
+                        </button>
+                        {canApprove && a.status !== 'completed' && a.status !== 'archived' && (
+                          <button
+                            type="button"
+                            className="btn-primary"
+                            onClick={async () => {
+                              await completeInternalAuditApi(a.id, {
+                                auditResult: t('quality.audits.defaultAuditResult'),
+                                reportSummary: t('quality.audits.defaultReportSummary'),
+                              });
+                              await loadAudits();
+                              setNotice(t('quality.notice.auditCompleted'));
+                            }}
+                          >
+                            {t('quality.common.complete')}
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {selectedAuditId && (
-            <div className="ui-subcard ui-card-stack">
-              <h4 style={{ margin: 0 }}>{t('quality.audits.findingsTitle', { count: auditFindings.length })}</h4>
+            <div className="panel quality-detail-card">
+              <h4 className="quality-heading-reset">{t('quality.audits.findingsTitle', { count: auditFindings.length })}</h4>
               {canWrite && (
-                <form onSubmit={(e) => void handleAddFinding(e, selectedAuditId)} style={{ display: 'grid', gap: '0.45rem' }}>
+                <form onSubmit={(e) => void handleAddFinding(e, selectedAuditId)} className="quality-form-stack">
                   <input
                     required
                     placeholder={t('quality.audits.findingForm.codePlaceholder')}
@@ -1580,7 +1719,7 @@ export function QualitySection({
                     value={newFindingForm.description}
                     onChange={(e) => setNewFindingForm({ ...newFindingForm, description: e.target.value })}
                   />
-                  <label style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                  <label className="quality-check-label">
                     <input
                       type="checkbox"
                       checked={newFindingForm.convertToQualityEvent}
@@ -1595,7 +1734,7 @@ export function QualitySection({
               )}
               {auditFindings.map((f) => (
                 <div key={f.id} className="ui-feed-row">
-                  <strong>{f.findingCode}</strong> [{t(AUDIT_FINDING_SEVERITY_KEYS[f.severity])}] — {f.title}
+                  <strong className="mono-code">{f.findingCode}</strong> [{t(AUDIT_FINDING_SEVERITY_KEYS[f.severity])}] — {f.title}
                   {f.linkedQualityEventCode && (
                     <span className="link-button-info eln-inline-badge">
                       {t('quality.audits.linkedEventBadge', { code: f.linkedQualityEventCode })}
@@ -1610,9 +1749,9 @@ export function QualitySection({
       )}
 
       {subTab === 'documents' && (
-        <div style={{ display: 'grid', gap: '1rem' }}>
+        <div className="quality-stack">
           {canWrite && (
-            <div>
+            <div className="quality-inline-row">
               <button type="button" className="btn-primary" onClick={() => setShowNewDocForm((p) => !p)}>
                 {showNewDocForm ? t('quality.common.closeForm') : t('quality.documents.newDocument')}
               </button>
@@ -1661,47 +1800,85 @@ export function QualitySection({
             </form>
           )}
 
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{t('quality.common.colCode')}</th>
-                <th>{t('quality.common.colTitle')}</th>
-                <th>{t('quality.common.colType')}</th>
-                <th>{t('quality.documents.colCurrentVersion')}</th>
-                <th>{t('quality.common.colStatus')}</th>
-                <th>{t('quality.common.colAction')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {documents.map((d) => (
-                <tr key={d.id}>
-                  <td>{d.documentCode}</td>
-                  <td>{d.title}</td>
-                  <td>{t(DOC_TYPE_KEYS[d.documentType])}</td>
-                  <td>v{d.currentVersionNumber}</td>
-                  <td>{resolveLabel(DOC_STATUS_KEYS, d.status)}</td>
-                  <td>
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setSelectedDocId(d.id);
-                        void loadDocVersions(d.id);
-                      }}
-                    >
-                      {t('quality.documents.actions.versions')}
-                    </button>
-                  </td>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{t('quality.common.colCode')}</th>
+                  <th>{t('quality.common.colTitle')}</th>
+                  <th>{t('quality.common.colType')}</th>
+                  <th className="col-numeric">{t('quality.documents.colCurrentVersion')}</th>
+                  <th>{t('quality.common.colStatus')}</th>
+                  <th className="col-actions">{t('quality.common.colAction')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {documents.map((d) => (
+                  <tr key={d.id}>
+                    <td className="mono-code">{d.documentCode}</td>
+                    <td>{d.title}</td>
+                    <td>{t(DOC_TYPE_KEYS[d.documentType])}</td>
+                    <td className="col-numeric mono-code">v{d.currentVersionNumber}</td>
+                    <td>{resolveLabel(DOC_STATUS_KEYS, d.status)}</td>
+                    <td className="col-actions">
+                      <div className="quality-row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setSelectedDocId(d.id);
+                            void loadDocVersions(d.id);
+                          }}
+                        >
+                          {t('quality.documents.actions.versions')}
+                        </button>
+                        {isLabAdmin && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              data-testid={`quality-doc-edit-${d.documentCode}`}
+                              onClick={() =>
+                                setAdminEditTarget({
+                                  kind: 'document',
+                                  id: d.id,
+                                  code: d.documentCode,
+                                  title: d.title,
+                                  documentType: d.documentType,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.edit')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid={`quality-doc-delete-${d.documentCode}`}
+                              onClick={() =>
+                                setAdminDeleteTarget({
+                                  kind: 'document',
+                                  id: d.id,
+                                  label: `${d.documentCode} — ${d.title}`,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {selectedDocId && (
-            <div className="ui-subcard ui-card-stack">
-              <h4 style={{ margin: 0 }}>{t('quality.documents.versionHistoryTitle')}</h4>
+            <div className="panel quality-detail-card">
+              <h4 className="quality-heading-reset">{t('quality.documents.versionHistoryTitle')}</h4>
               {canWrite && (
-                <form onSubmit={(e) => void handleAddDocVersion(e, selectedDocId)} style={{ display: 'grid', gap: '0.45rem' }}>
+                <form onSubmit={(e) => void handleAddDocVersion(e, selectedDocId)} className="quality-form-stack">
                   <input
                     required
                     placeholder={t('quality.documents.versionForm.changeDescriptionPlaceholder')}
@@ -1722,10 +1899,10 @@ export function QualitySection({
               {docVersions.map((v) => (
                 <div key={v.id} className="ui-feed-row ui-toolbar-row">
                   <div>
-                    <strong>v{v.versionNumber}</strong> — {resolveLabel(DOC_STATUS_KEYS, v.status)}
+                    <strong className="mono-code">v{v.versionNumber}</strong> — {resolveLabel(DOC_STATUS_KEYS, v.status)}
                     <div className="small-text muted-text">{v.contentSummary}</div>
                   </div>
-                  <div style={{ display: 'flex', gap: '0.35rem' }}>
+                  <div className="quality-row-actions">
                     {canWrite && v.status === 'draft' && (
                       <button
                         type="button"
@@ -1801,6 +1978,165 @@ export function QualitySection({
           )}
         </div>
       )}
+
+      <Drawer
+        open={Boolean(adminEditTarget)}
+        onClose={() => setAdminEditTarget(null)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setAdminEditTarget(null)}
+              disabled={adminEditSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="quality-edit-save-btn"
+              disabled={adminEditSaving || !adminEditTarget}
+              onClick={async () => {
+                if (!adminEditTarget) return;
+                setAdminEditSaving(true);
+                setError(null);
+                try {
+                  if (adminEditTarget.kind === 'event') {
+                    await updateQualityEventApi(adminEditTarget.id, {
+                      title: adminEditTarget.title.trim(),
+                      description: adminEditTarget.description.trim(),
+                      severity: adminEditTarget.severity,
+                      priority: adminEditTarget.priority,
+                    });
+                    await Promise.all([loadEvents(), loadEventDetail(adminEditTarget.id)]);
+                  } else if (adminEditTarget.kind === 'capa') {
+                    await updateQualityCapaApi(adminEditTarget.id, {
+                      description: adminEditTarget.description.trim(),
+                      targetDueDate: adminEditTarget.targetDueDate,
+                    });
+                    await loadCapas();
+                  } else {
+                    await updateControlledDocumentApi(adminEditTarget.id, {
+                      title: adminEditTarget.title.trim(),
+                      documentType: adminEditTarget.documentType,
+                    });
+                    await loadDocuments();
+                  }
+                  setNotice(t('adminCrud.feedback.updated', { label: adminEditTarget.code }));
+                  setAdminEditTarget(null);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+                } finally {
+                  setAdminEditSaving(false);
+                }
+              }}
+            >
+              {adminEditSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        {adminEditTarget && (
+          <div className="phase2-drawer-body">
+            {adminEditTarget.kind === 'event' && (
+              <>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.title')}</span>
+                  <input
+                    type="text"
+                    className="ui-input"
+                    value={adminEditTarget.title}
+                    onChange={(e) => setAdminEditTarget({ ...adminEditTarget, title: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.description')}</span>
+                  <textarea
+                    className="ui-textarea"
+                    rows={3}
+                    value={adminEditTarget.description}
+                    onChange={(e) => setAdminEditTarget({ ...adminEditTarget, description: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
+            {adminEditTarget.kind === 'capa' && (
+              <>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.description')}</span>
+                  <textarea
+                    className="ui-textarea"
+                    rows={3}
+                    value={adminEditTarget.description}
+                    onChange={(e) => setAdminEditTarget({ ...adminEditTarget, description: e.target.value })}
+                  />
+                </label>
+                <label className="field-label">
+                  <span>{t('adminCrud.fields.targetDate')}</span>
+                  <input
+                    type="date"
+                    className="ui-input"
+                    value={adminEditTarget.targetDueDate}
+                    onChange={(e) => setAdminEditTarget({ ...adminEditTarget, targetDueDate: e.target.value })}
+                  />
+                </label>
+              </>
+            )}
+            {adminEditTarget.kind === 'document' && (
+              <label className="field-label">
+                <span>{t('adminCrud.fields.title')}</span>
+                <input
+                  type="text"
+                  className="ui-input"
+                  value={adminEditTarget.title}
+                  onChange={(e) => setAdminEditTarget({ ...adminEditTarget, title: e.target.value })}
+                />
+              </label>
+            )}
+          </div>
+        )}
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(adminDeleteTarget)}
+        onClose={() => setAdminDeleteTarget(null)}
+        itemLabel={adminDeleteTarget?.label ?? ''}
+        testIdPrefix="quality"
+        onConfirmDelete={async (force) => {
+          if (!adminDeleteTarget) return;
+          if (adminDeleteTarget.kind === 'event') {
+            await deleteQualityEventApi(adminDeleteTarget.id, force);
+            setSelectedEventDetail(null);
+            await Promise.all([loadEvents(), loadDashboardData()]);
+          } else if (adminDeleteTarget.kind === 'capa') {
+            await deleteQualityCapaApi(adminDeleteTarget.id, force);
+            await Promise.all([loadCapas(), loadDashboardData()]);
+          } else if (adminDeleteTarget.kind === 'document') {
+            await deleteControlledDocumentApi(adminDeleteTarget.id, force);
+            if (selectedDocId === adminDeleteTarget.id) setSelectedDocId(null);
+            await loadDocuments();
+          } else if (adminDeleteTarget.kind === 'change') {
+            await deleteChangeControlApi(adminDeleteTarget.id);
+            await loadChangeControls();
+          } else {
+            await deleteInternalAuditApi(adminDeleteTarget.id, force);
+            await loadAudits();
+          }
+          setNotice(t('adminCrud.feedback.deleted', { label: adminDeleteTarget.label }));
+        }}
+        onArchiveInstead={
+          adminDeleteTarget?.kind === 'document'
+            ? async () => {
+                await updateControlledDocumentApi(adminDeleteTarget.id, { isActive: false });
+                setNotice(t('adminCrud.feedback.archived', { label: adminDeleteTarget.label }));
+                await loadDocuments();
+              }
+            : undefined
+        }
+      />
 
       <ElectronicSignatureModal
         open={Boolean(esignDocTarget)}

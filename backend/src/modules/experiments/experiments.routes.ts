@@ -8,6 +8,7 @@ import { generateExperimentSummaryPdf } from '../pdf/report-exports.service.js';
 import { resolveRequestLocale } from '../shared/locale.js';
 import {
   createAuthorizedSpatialLayout,
+  deleteAuthorizedSpatialLayout,
   getAuthorizedSpatialLayoutById,
   listAuthorizedSpatialLayouts,
   randomizeAuthorizedSpatialLayout,
@@ -21,10 +22,12 @@ import {
   createExperimentGroup,
   createExperimentReplicate,
   deactivateExperimentGroup,
+  deleteAuthorizedExperiment,
   generateReplicatesForGroup,
   getAuthorizedExperimentById,
   linkSampleToExperiment,
   listAuthorizedExperiments,
+  unarchiveAuthorizedExperiment,
   unlinkSampleFromExperiment,
   updateAuthorizedExperiment,
   updateExperimentGroup,
@@ -634,6 +637,72 @@ export async function registerExperimentRoutes(
     }
   );
 
+  app.post(
+    '/experiments/:id/unarchive',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = ExperimentIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz deney kimliği.');
+      }
+
+      const parsedBody = z
+        .object({ targetStatus: z.enum(['planned', 'active']).optional() })
+        .optional()
+        .safeParse(request.body);
+
+      const experiment = await unarchiveAuthorizedExperiment(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        userRole: sessionContext.activeLab.role,
+        experimentId: parsedParams.data.id,
+        targetStatus: parsedBody.success ? parsedBody.data?.targetStatus : undefined,
+        ipAddress: request.ip,
+      });
+
+      return reply.code(200).send({ experiment });
+    }
+  );
+
+  app.delete(
+    '/experiments/:id',
+    { preHandler: [requireAuth] },
+    async (request, reply) => {
+      const sessionContext = request.sessionContext;
+      if (!sessionContext) {
+        throw new AppError(401, 'UNAUTHENTICATED', 'Oturum bulunamadı.');
+      }
+
+      const parsedParams = ExperimentIdParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Geçersiz deney kimliği.');
+      }
+
+      const parsedQuery = z
+        .object({ force: z.enum(['true', 'false']).optional() })
+        .safeParse(request.query);
+      const force = parsedQuery.success && parsedQuery.data.force === 'true';
+
+      const result = await deleteAuthorizedExperiment(pool, {
+        sessionTokenHash: sessionContext.tokenHash,
+        userId: sessionContext.user.id,
+        labId: sessionContext.activeLab.id,
+        userRole: sessionContext.activeLab.role,
+        experimentId: parsedParams.data.id,
+        force,
+        ipAddress: request.ip,
+      });
+
+      return reply.code(200).send(result);
+    }
+  );
+
   // Experiment Groups
   app.post(
     '/experiments/:id/groups',
@@ -1109,6 +1178,30 @@ export async function registerExperimentRoutes(
         parsedBody.data
       );
       return { layout };
+    }
+  );
+
+  app.delete(
+    '/experiments/:id/spatial-layouts/:layoutId',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const sessionContext = request.sessionContext!;
+      const parsedParams = SpatialLayoutParamsSchema.safeParse(request.params);
+      if (!parsedParams.success) {
+        throw new AppError(400, 'VALIDATION_ERROR', parsedParams.error.issues[0]?.message ?? 'Geçersiz parametre.');
+      }
+      return deleteAuthorizedSpatialLayout(
+        pool,
+        {
+          sessionTokenHash: sessionContext.tokenHash,
+          userId: sessionContext.user.id,
+          labId: sessionContext.activeLab.id,
+          role: sessionContext.activeLab.role,
+          ipAddress: request.ip,
+        },
+        parsedParams.data.id,
+        parsedParams.data.layoutId
+      );
     }
   );
 

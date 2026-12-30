@@ -64,11 +64,17 @@ export const trWorklists = {
   'worklists.actions.saveResultsWithCount': 'Toplu Sonuçları Kaydet ({count})',
   'worklists.actions.commitTarget': 'Veri Setine / Analiz Koşusuna Aktar',
   'worklists.actions.approveWorklist': 'Listeyi Onayla',
+  'worklists.actions.approveDisabledEmpty': 'Onaylamak için önce en az bir kuyu ekleyin',
+  'worklists.actions.reopenDraft': 'Taslağa Geri Al',
+  'worklists.actions.editWorklist': 'Düzenle',
+  'worklists.actions.deleteWorklist': 'Sil',
   'worklists.actions.cancel': 'İptal',
 
   // Table view
   'worklists.table.empty':
     'Bu çalışma listesinde henüz kuyu/kalem yok. "+ Toplu Numune & Kontrol Ekle" veya "Cihaz Dosyası Ayrıştır" ile doldurun.',
+  'worklists.table.emptyLocked':
+    'Bu çalışma listesi kilitli ({status}) durumda ve kuyu içermiyor. Düzenleme veya kuyu ekleme için "Taslağa Geri Al" ile kilidi açabilirsiniz.',
   'worklists.table.colWell': 'Kuyu',
   'worklists.table.colRole': 'Rol',
   'worklists.table.colSample': 'Numune',
@@ -92,7 +98,32 @@ export const trWorklists = {
   'worklists.inspector.qcFlag': 'QC Bayrağı',
   'worklists.inspector.status': 'Durum',
   'worklists.inspector.emptyPrompt':
-    'Bu kuyu ({label}) şu an boş. "+ Toplu Numune & Kontrol Ekle" ile doldurabilirsiniz.',
+    'Bu kuyu ({label}) şu an boş. Aşağıdan doğrudan numune/kontrol ekleyebilir veya "+ Toplu Numune & Kontrol Ekle" kullanabilirsiniz.',
+  'worklists.inspector.emptyLockedPrompt':
+    'Bu kuyu ({label}) boş ve çalışma listesi kilitli durumda. Kuyu eklemek için önce "Taslağa Geri Al" ile kilidi açın.',
+  'worklists.inspector.wellRoleLabel': 'Kuyu Rolü',
+  'worklists.inspector.sampleLabel': 'Numune (Opsiyonel)',
+  'worklists.inspector.sampleNone': '-- Numune seçilmedi --',
+  'worklists.inspector.analyteLabel': 'Analit (Opsiyonel)',
+  'worklists.inspector.unitLabel': 'Birim (Opsiyonel)',
+  'worklists.inspector.addWellBtn': '+ Bu Kuyuya Ekle',
+  'worklists.inspector.addingWellBtn': 'Ekleniyor...',
+
+  // Edit & Delete worklist drawers
+  'worklists.editDrawer.title': 'Çalışma Listesini Düzenle',
+  'worklists.editDrawer.subtitle': 'Başlık, proje, cihaz, analitik metot ve not bilgilerini güncelleyin.',
+  'worklists.editDrawer.submit': 'Değişiklikleri Kaydet',
+  'worklists.editDrawer.submitting': 'Kaydediliyor...',
+  'worklists.deleteDrawer.title': 'Çalışma Listesini Sil',
+  'worklists.deleteDrawer.subtitle': 'Bu işlem denetim günlüğüne (audit log) kaydedilir ve geri alınamaz.',
+  'worklists.deleteDrawer.confirmText':
+    '"{code} — {title}" çalışma listesini ve içindeki {count} kuyuyu silmek istediğinize emin misiniz?',
+  'worklists.deleteDrawer.lockedWarning':
+    'Bu çalışma listesi şu an "{status}" (kilitli) durumda. Kalıcı silme işlemini onaylamak için aşağıdaki kutucuğu işaretleyin veya önce "Taslağa Geri Al" aksiyonunu kullanın.',
+  'worklists.deleteDrawer.forceConfirmLabel':
+    'Onaylı / bağlı kayıt uyarısını okudum, çalışma listesini kalıcı olarak silmeyi onaylıyorum',
+  'worklists.deleteDrawer.submit': 'Çalışma Listesini Sil',
+  'worklists.deleteDrawer.submitting': 'Siliniyor...',
 
   // Create worklist drawer
   'worklists.createDrawer.title': 'Yeni Çalışma Listesi Oluştur',
@@ -172,4 +203,11 @@ export const trWorklists = {
   'worklists.error.commit': 'Sonuçlar hedefe aktarılamadı.',
   'worklists.notice.approved': 'Çalışma listesi onaylandı ve kilitlendi.',
   'worklists.error.approve': 'Çalışma listesi onaylanamadı.',
+  'worklists.notice.updated': 'Çalışma listesi güncellendi.',
+  'worklists.error.update': 'Çalışma listesi güncellenemedi.',
+  'worklists.notice.reopened': 'Çalışma listesi taslak durumuna geri alındı ve kilidi açıldı.',
+  'worklists.error.reopen': 'Çalışma listesi taslağa geri alınamadı.',
+  'worklists.notice.deleted': 'Çalışma listesi silindi: {code}',
+  'worklists.error.delete': 'Çalışma listesi silinemedi.',
+  'worklists.notice.wellAdded': '{label} kuyusuna kalem eklendi.',
 } as const;

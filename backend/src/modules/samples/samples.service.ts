@@ -930,7 +930,12 @@ export async function updateAuthorizedSample(
         );
       }
 
-      if (existing.status === 'archived') {
+      const isAdminUnarchiving =
+        params.userRole === 'lab_admin' &&
+        existing.status === 'archived' &&
+        params.input.status !== undefined;
+
+      if (existing.status === 'archived' && !isAdminUnarchiving) {
         throw new AppError(
           409,
           'SAMPLE_ARCHIVED_READONLY',
@@ -1190,6 +1195,276 @@ export async function archiveAuthorizedSample(
       });
 
       return archivedSample;
+    }
+  );
+}
+
+export async function unarchiveAuthorizedSample(
+  pool: DbPool,
+  params: {
+    sessionTokenHash: string;
+    userId: string;
+    labId: string;
+    userRole: LabRole;
+    sampleId: string;
+    targetStatus?: SampleStatus | undefined;
+    ipAddress?: string | null | undefined;
+  }
+): Promise<SampleItem> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_SAMPLE_UNARCHIVE',
+      'Arşivlenmiş numuneyi yalnızca laboratuvar yöneticisi (lab_admin) arşivden çıkarabilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        sample_code: string;
+        status: SampleStatus;
+      }>(
+        `SELECT id, sample_code, status
+         FROM public.samples
+         WHERE id = $1
+           AND lab_id = $2
+           AND lab_id = public.app_current_lab_id()
+         FOR UPDATE`,
+        [params.sampleId, params.labId]
+      );
+
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'SAMPLE_NOT_FOUND', 'Numune bulunamadı.');
+      }
+
+      if (existing.status !== 'archived') {
+        throw new AppError(409, 'SAMPLE_NOT_ARCHIVED', 'Bu numune arşivli durumda değil.');
+      }
+
+      const nextStatus: SampleStatus =
+        params.targetStatus && params.targetStatus !== 'archived'
+          ? params.targetStatus
+          : 'registered';
+
+      await client.query(
+        `UPDATE public.samples
+         SET status = $1,
+             archived_at = NULL
+         WHERE id = $2 AND lab_id = $3`,
+        [nextStatus, params.sampleId, params.labId]
+      );
+
+      const restored = await fetchSampleDetailByIdWithClient(
+        client,
+        params.sampleId,
+        params.labId
+      );
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'sample.unarchived',
+        entityType: 'sample',
+        entityId: restored.id,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          sampleCode: restored.sampleCode,
+          previousStatus: existing.status,
+          newStatus: nextStatus,
+        },
+      });
+
+      return restored;
+    }
+  );
+}
+
+export async function deleteAuthorizedSample(
+  pool: DbPool,
+  params: {
+    sessionTokenHash: string;
+    userId: string;
+    labId: string;
+    userRole: LabRole;
+    sampleId: string;
+    force?: boolean;
+    ipAddress?: string | null | undefined;
+  }
+): Promise<{ deletedId: string; sampleCode: string; cleanedDependencies: Record<string, number> }> {
+  if (params.userRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_SAMPLE_DELETE',
+      'Numuneyi kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    {
+      sessionTokenHash: params.sessionTokenHash,
+      userId: params.userId,
+      labId: params.labId,
+    },
+    async (client) => {
+      const existingRes = await client.query<{
+        id: string;
+        sample_code: string;
+        name: string;
+        status: SampleStatus;
+      }>(
+        `SELECT id, sample_code, name, status
+         FROM public.samples
+         WHERE id = $1
+           AND lab_id = $2
+           AND lab_id = public.app_current_lab_id()
+         FOR UPDATE`,
+        [params.sampleId, params.labId]
+      );
+
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'SAMPLE_NOT_FOUND', 'Silinecek numune bulunamadı.');
+      }
+
+      const depRes = await client.query<{
+        experiment_links: number;
+        eln_links: number;
+        lineage_links: number;
+        activity_links: number;
+        observations: number;
+        worklist_items: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.experiment_samples WHERE sample_id = $1 AND lab_id = $2) AS experiment_links,
+           (SELECT COUNT(*)::int FROM public.eln_entry_samples WHERE sample_id = $1 AND lab_id = $2) AS eln_links,
+           (SELECT COUNT(*)::int FROM public.sample_relationships WHERE (parent_sample_id = $1 OR child_sample_id = $1) AND lab_id = $2) AS lineage_links,
+           (SELECT COUNT(*)::int FROM public.sample_activity_links WHERE sample_id = $1 AND lab_id = $2) AS activity_links,
+           (SELECT COUNT(*)::int FROM public.experiment_observations WHERE sample_id = $1 AND lab_id = $2) AS observations,
+           (SELECT COUNT(*)::int FROM public.worklist_items WHERE sample_id = $1 AND lab_id = $2) AS worklist_items`,
+        [params.sampleId, params.labId]
+      );
+
+      const counts = depRes.rows[0] ?? {
+        experiment_links: 0,
+        eln_links: 0,
+        lineage_links: 0,
+        activity_links: 0,
+        observations: 0,
+        worklist_items: 0,
+      };
+      const dependencies: Record<string, number> = {};
+      if (counts.experiment_links > 0) dependencies.experimentLinks = counts.experiment_links;
+      if (counts.eln_links > 0) dependencies.elnLinks = counts.eln_links;
+      if (counts.lineage_links > 0) dependencies.lineageLinks = counts.lineage_links;
+      if (counts.activity_links > 0) dependencies.activityLinks = counts.activity_links;
+      if (counts.observations > 0) dependencies.observations = counts.observations;
+      if (counts.worklist_items > 0) dependencies.worklistItems = counts.worklist_items;
+
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !params.force) {
+        throw new AppError(
+          409,
+          'SAMPLE_HAS_DEPENDENCIES',
+          `Bu numuneye bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için zorunlu silmeyi (force=true) onaylayın veya numuneyi arşivleyin.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.status !== 'archived',
+          }
+        );
+      }
+
+      try {
+        if (params.force) {
+          await client.query(
+            `UPDATE public.experiment_observations SET sample_id = NULL WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `UPDATE public.experiment_replicates SET sample_id = NULL WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `UPDATE public.experiment_spatial_cells SET sample_id = NULL WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `UPDATE public.worklist_items SET sample_id = NULL WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiment_samples WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.eln_entry_samples WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.sample_relationships WHERE (parent_sample_id = $1 OR child_sample_id = $1) AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.sample_activity_links WHERE sample_id = $1 AND lab_id = $2`,
+            [params.sampleId, params.labId]
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.samples WHERE id = $1 AND lab_id = $2`,
+          [params.sampleId, params.labId]
+        );
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr?.code === '23503') {
+          throw new AppError(
+            409,
+            'SAMPLE_HAS_PROTECTED_DEPENDENCIES',
+            'Bu numuneye bağlı korumalı kayıtlar (ör. analiz sonucu, kalite olayı veya bitki materyali bağlantısı) bulunduğu için kalıcı olarak silinemez. Bunun yerine numuneyi arşivleyin.',
+            {
+              canForceDelete: false,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+        throw err;
+      }
+
+      await recordAuditEvent(client, {
+        labId: params.labId,
+        actorUserId: params.userId,
+        eventType: 'sample.deleted',
+        entityType: 'sample',
+        entityId: params.sampleId,
+        ipAddress: params.ipAddress ?? null,
+        metadata: {
+          sampleCode: existing.sample_code,
+          name: existing.name,
+          previousStatus: existing.status,
+          force: Boolean(params.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: params.sampleId,
+        sampleCode: existing.sample_code,
+        cleanedDependencies: dependencies,
+      };
     }
   );
 }

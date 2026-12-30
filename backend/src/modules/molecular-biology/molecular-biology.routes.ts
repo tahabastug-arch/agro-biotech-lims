@@ -10,7 +10,10 @@ import {
   createMolecularConstructLink,
   createMolecularPlasmid,
   createMolecularPrimer,
+  deleteMolecularConstruct,
   deleteMolecularConstructLink,
+  deleteMolecularPlasmid,
+  deleteMolecularPrimer,
   exportMolecularPlasmidFasta,
   listMolecularConstructLinks,
   listMolecularConstructs,
@@ -378,5 +381,26 @@ export async function registerMolecularBiologyRoutes(
       { linkId: queryLinkId ?? bodyLinkId }
     );
     return deleteMolecularConstructLink(deps.pool, actorFrom(request), id, linkId);
+  });
+
+  app.delete('/molecular/primers/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(IdParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteMolecularPrimer(deps.pool, actorFrom(request), id, { force });
+  });
+
+  app.delete('/molecular/plasmids/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(IdParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteMolecularPlasmid(deps.pool, actorFrom(request), id, { force });
+  });
+
+  app.delete('/molecular/constructs/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(IdParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteMolecularConstruct(deps.pool, actorFrom(request), id, { force });
   });
 }

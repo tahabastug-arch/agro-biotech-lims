@@ -1260,3 +1260,166 @@ export async function getAuthorizedContaminationAnalytics(
     };
   });
 }
+
+export async function deleteAuthorizedMediaRecipe(
+  pool: DbPool,
+  actor: PlantMaterialActor,
+  recipeId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_MEDIA_RECIPE_DELETE',
+      'Besi ortamı reçetesini kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withMediaWriteDb(pool, actor, async (client) => {
+    const existingRes = await client.query<{ id: string; code: string; name: string; is_active: boolean }>(
+      `SELECT id, code, name, is_active FROM public.media_recipes WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+      [recipeId, actor.labId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      throw new AppError(404, 'MEDIA_RECIPE_NOT_FOUND', 'Silinecek besi ortamı reçetesi bulunamadı.');
+    }
+
+    const depRes = await client.query<{ batches: number }>(
+      `SELECT COUNT(*)::int AS batches FROM public.media_batches WHERE recipe_id = $1 AND lab_id = $2`,
+      [recipeId, actor.labId]
+    );
+    const batches = depRes.rows[0]?.batches ?? 0;
+    const dependencies: Record<string, number> = {};
+    if (batches > 0) dependencies.mediaBatches = batches;
+
+    if (batches > 0 && !options?.force) {
+      throw new AppError(
+        409,
+        'MEDIA_RECIPE_HAS_BATCHES',
+        `Bu reçeteye bağlı ${batches} hazırlama lotu bulunuyor. Kalıcı silmek için zorunlu silmeyi (force=true) doğrulayın veya reçeteyi pasife alın.`,
+        {
+          totalDependencies: batches,
+          dependencies,
+          canForceDelete: true,
+          canArchive: existing.is_active,
+        }
+      );
+    }
+
+    if (batches > 0) {
+      await client.query(
+        `UPDATE public.in_vitro_cultures SET media_batch_id = NULL
+         WHERE lab_id = $2 AND media_batch_id IN (SELECT id FROM public.media_batches WHERE recipe_id = $1 AND lab_id = $2)`,
+        [recipeId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.media_batch_stock_usages
+         WHERE lab_id = $2 AND media_batch_id IN (SELECT id FROM public.media_batches WHERE recipe_id = $1 AND lab_id = $2)`,
+        [recipeId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.media_batches WHERE recipe_id = $1 AND lab_id = $2`,
+        [recipeId, actor.labId]
+      );
+    }
+
+    await client.query(
+      `DELETE FROM public.media_recipe_ingredients WHERE recipe_id = $1 AND lab_id = $2`,
+      [recipeId, actor.labId]
+    );
+    await client.query(
+      `DELETE FROM public.media_recipes WHERE id = $1 AND lab_id = $2`,
+      [recipeId, actor.labId]
+    );
+
+    await recordAuditEvent(client, {
+      labId: actor.labId,
+      actorUserId: actor.userId,
+      eventType: 'plant_materials.media_recipe.deleted',
+      entityType: 'media_recipe',
+      entityId: existing.id,
+      ipAddress: actor.ipAddress ?? null,
+      metadata: { code: existing.code, name: existing.name, force: Boolean(options?.force), cleanedDependencies: dependencies },
+    });
+
+    return { deletedId: existing.id, code: existing.code, cleanedDependencies: dependencies };
+  });
+}
+
+export async function deleteAuthorizedMediaBatch(
+  pool: DbPool,
+  actor: PlantMaterialActor,
+  batchId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; batchCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_MEDIA_BATCH_DELETE',
+      'Besi ortamı hazırlama lotunu kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withMediaWriteDb(pool, actor, async (client) => {
+    const existingRes = await client.query<{ id: string; batch_code: string; status: string }>(
+      `SELECT id, batch_code, status FROM public.media_batches WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+      [batchId, actor.labId]
+    );
+    const existing = existingRes.rows[0];
+    if (!existing) {
+      throw new AppError(404, 'MEDIA_BATCH_NOT_FOUND', 'Silinecek besi ortamı lotu bulunamadı.');
+    }
+
+    const depRes = await client.query<{ cultures: number; stock_usages: number }>(
+      `SELECT
+         (SELECT COUNT(*)::int FROM public.in_vitro_cultures WHERE media_batch_id = $1 AND lab_id = $2) AS cultures,
+         (SELECT COUNT(*)::int FROM public.media_batch_stock_usages WHERE media_batch_id = $1 AND lab_id = $2) AS stock_usages`,
+      [batchId, actor.labId]
+    );
+    const c = depRes.rows[0] ?? { cultures: 0, stock_usages: 0 };
+    const dependencies: Record<string, number> = {};
+    if (c.cultures > 0) dependencies.cultures = c.cultures;
+    if (c.stock_usages > 0) dependencies.stockUsages = c.stock_usages;
+    const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+    if (totalDependencies > 0 && !options?.force) {
+      throw new AppError(
+        409,
+        'MEDIA_BATCH_HAS_DEPENDENCIES',
+        `Bu besi ortamı lotuna bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(', ')}). Kalıcı silmek için zorunlu silmeyi (force=true) doğrulayın veya lotu imha/tükendi durumuna alın.`,
+        {
+          totalDependencies,
+          dependencies,
+          canForceDelete: true,
+          canArchive: existing.status !== 'discarded',
+        }
+      );
+    }
+
+    await client.query(
+      `UPDATE public.in_vitro_cultures SET media_batch_id = NULL WHERE media_batch_id = $1 AND lab_id = $2`,
+      [batchId, actor.labId]
+    );
+    await client.query(
+      `DELETE FROM public.media_batch_stock_usages WHERE media_batch_id = $1 AND lab_id = $2`,
+      [batchId, actor.labId]
+    );
+    await client.query(
+      `DELETE FROM public.media_batches WHERE id = $1 AND lab_id = $2`,
+      [batchId, actor.labId]
+    );
+
+    await recordAuditEvent(client, {
+      labId: actor.labId,
+      actorUserId: actor.userId,
+      eventType: 'plant_materials.media_batch.deleted',
+      entityType: 'media_batch',
+      entityId: existing.id,
+      ipAddress: actor.ipAddress ?? null,
+      metadata: { batchCode: existing.batch_code, force: Boolean(options?.force), cleanedDependencies: dependencies },
+    });
+
+    return { deletedId: existing.id, batchCode: existing.batch_code, cleanedDependencies: dependencies };
+  });
+}

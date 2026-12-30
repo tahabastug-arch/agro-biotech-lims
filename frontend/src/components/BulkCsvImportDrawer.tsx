@@ -7,6 +7,7 @@ import {
 import { useI18n } from '../i18n/index.js';
 import type { BulkCsvImportResult, BulkImportEntity } from '../types/api.js';
 import { Drawer } from './ui/Drawer.js';
+import { UiDropzone } from './ui/UiDropzone.js';
 
 export interface BulkCsvImportDrawerProps {
   open: boolean;
@@ -52,9 +53,7 @@ export const BulkCsvImportDrawer: React.FC<BulkCsvImportDrawerProps> = ({
     }
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const handleFileSelected = async (file: File) => {
     setFileName(file.name);
     const text = await file.text();
     setCsvContent(text);
@@ -176,20 +175,24 @@ export const BulkCsvImportDrawer: React.FC<BulkCsvImportDrawerProps> = ({
           </div>
 
           <div className="phase2-form-grid">
-            <label>
-              {t('csvImport.fileInputLabel')}
-              <input
-                type="file"
-                accept=".csv,text/csv"
-                data-testid="csv-file-input"
-                onChange={(e) => void handleFileChange(e)}
+            <div className="ui-dropzone-field">
+              <span className="summary-field-label">{t('csvImport.fileInputLabel')}</span>
+              <UiDropzone
+                compact
+                dropzoneTestId="csv-dropzone"
+                inputTestId="csv-file-input"
+                inputAriaLabel={t('csvImport.fileInputLabel')}
+                inputAccept=".csv,text/csv"
+                accept={{
+                  'text/csv': ['.csv'],
+                  'application/vnd.ms-excel': ['.csv'],
+                }}
+                selectedFileName={fileName}
+                hint=".csv (UTF-8)"
+                disabled={loading}
+                onFileSelect={(file) => handleFileSelected(file)}
               />
-              {fileName && (
-                <span className="muted-text">
-                  {t('csvImport.selectedFilePrefix', { fileName })}
-                </span>
-              )}
-            </label>
+            </div>
             <label>
               {t('csvImport.delimiterLabel')}
               <select

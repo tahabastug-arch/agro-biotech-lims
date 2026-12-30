@@ -585,7 +585,11 @@ export async function transitionAuthorizedQualityEventStatus(
         }
 
         const allowed = VALID_EVENT_TRANSITIONS[cur.status] ?? [];
-        if (!allowed.includes(input.toStatus)) {
+        const isAdminReopen =
+          actor.role === 'lab_admin' &&
+          (cur.status === 'closed' || cur.status === 'rejected') &&
+          input.toStatus === 'open';
+        if (!allowed.includes(input.toStatus) && !isAdminReopen) {
           throw new AppError(
             409,
             'INVALID_QUALITY_EVENT_TRANSITION',
@@ -597,8 +601,8 @@ export async function transitionAuthorizedQualityEventStatus(
           `UPDATE public.quality_events
            SET status = $3::text,
                responsible_user_id = COALESCE($4::uuid, responsible_user_id),
-               closed_at = CASE WHEN $3::text IN ('closed', 'rejected') THEN now() ELSE closed_at END,
-               closed_by_user_id = CASE WHEN $3::text IN ('closed', 'rejected') THEN $5::uuid ELSE closed_by_user_id END,
+               closed_at = CASE WHEN $3::text IN ('closed', 'rejected') THEN now() WHEN $3::text = 'open' THEN NULL ELSE closed_at END,
+               closed_by_user_id = CASE WHEN $3::text IN ('closed', 'rejected') THEN $5::uuid WHEN $3::text = 'open' THEN NULL ELSE closed_by_user_id END,
                updated_at = now()
            WHERE id = $1 AND lab_id = $2`,
           [eventId, actor.labId, input.toStatus, input.responsibleUserId ?? null, actor.userId]
@@ -2162,6 +2166,671 @@ export async function markAuthorizedNotificationRead(
          WHERE id = $1 AND lab_id = $2 AND recipient_user_id = $3`,
         [notificationId, actor.labId, actor.userId]
       );
+    }
+  );
+}
+
+export async function updateAuthorizedQualityEvent(
+  pool: DbPool,
+  actor: QualityActor,
+  eventId: string,
+  input: {
+    title?: string;
+    description?: string;
+    severity?: QualitySeverity;
+    priority?: QualityPriority;
+    sourceModule?: string;
+    immediateContainmentAction?: string | null;
+    targetClosureDate?: string | null;
+  }
+): Promise<QualityEventItem> {
+  assertCanWriteQuality(actor.role);
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; event_code: string; status: QualityEventStatus }>(
+        `SELECT id, event_code, status FROM public.quality_events WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [eventId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'QUALITY_EVENT_NOT_FOUND', 'Kalite olayı bulunamadı.');
+      }
+      if ((existing.status === 'closed' || existing.status === 'rejected') && actor.role !== 'lab_admin') {
+        throw new AppError(
+          403,
+          'FORBIDDEN_QUALITY_EVENT_EDIT',
+          'Kapatılmış veya reddedilmiş kalite olayını yalnızca laboratuvar yöneticisi (lab_admin) düzenleyebilir.'
+        );
+      }
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+      if (input.title !== undefined) {
+        sets.push(`title = $${idx++}`);
+        values.push(input.title.trim());
+      }
+      if (input.description !== undefined) {
+        sets.push(`description = $${idx++}`);
+        values.push(input.description.trim());
+      }
+      if (input.severity !== undefined) {
+        sets.push(`severity = $${idx++}`);
+        values.push(input.severity);
+      }
+      if (input.priority !== undefined) {
+        sets.push(`priority = $${idx++}`);
+        values.push(input.priority);
+      }
+      if (input.sourceModule !== undefined) {
+        sets.push(`source_module = $${idx++}`);
+        values.push(input.sourceModule.trim());
+      }
+      if (input.immediateContainmentAction !== undefined) {
+        sets.push(`immediate_containment_action = $${idx++}`);
+        values.push(input.immediateContainmentAction?.trim() || null);
+      }
+      if (input.targetClosureDate !== undefined) {
+        sets.push(`target_closure_date = $${idx++}`);
+        values.push(input.targetClosureDate || null);
+      }
+
+      if (sets.length > 0) {
+        sets.push(`updated_at = now()`);
+        values.push(eventId, actor.labId);
+        await client.query(
+          `UPDATE public.quality_events SET ${sets.join(', ')} WHERE id = $${idx++} AND lab_id = $${idx++}`,
+          values
+        );
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.event.updated',
+        entityType: 'quality_event',
+        entityId: eventId,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { eventCode: existing.event_code },
+      });
+
+      const detail = await getAuthorizedQualityEventDetail(pool, actor, eventId);
+      return detail.event;
+    }
+  );
+}
+
+export async function deleteAuthorizedQualityEvent(
+  pool: DbPool,
+  actor: QualityActor,
+  eventId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; eventCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_QUALITY_DELETE',
+      'Kalite olayını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; event_code: string; title: string; status: string }>(
+        `SELECT id, event_code, title, status FROM public.quality_events WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [eventId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'QUALITY_EVENT_NOT_FOUND', 'Silinecek kalite olayı bulunamadı.');
+      }
+
+      const depRes = await client.query<{
+        capas: number;
+        risk_assessments: number;
+        root_causes: number;
+        status_history: number;
+        audit_findings: number;
+      }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.quality_capa_actions WHERE quality_event_id = $1 AND lab_id = $2) AS capas,
+           (SELECT COUNT(*)::int FROM public.quality_risk_assessments WHERE quality_event_id = $1 AND lab_id = $2) AS risk_assessments,
+           (SELECT COUNT(*)::int FROM public.quality_root_cause_analyses WHERE quality_event_id = $1 AND lab_id = $2) AS root_causes,
+           (SELECT COUNT(*)::int FROM public.quality_event_status_history WHERE quality_event_id = $1 AND lab_id = $2) AS status_history,
+           (SELECT COUNT(*)::int FROM public.quality_audit_findings WHERE linked_quality_event_id = $1 AND lab_id = $2) AS audit_findings`,
+        [eventId, actor.labId]
+      );
+      const c = depRes.rows[0] ?? {
+        capas: 0,
+        risk_assessments: 0,
+        root_causes: 0,
+        status_history: 0,
+        audit_findings: 0,
+      };
+      const dependencies: Record<string, number> = {};
+      if (c.capas > 0) dependencies.capas = c.capas;
+      if (c.risk_assessments > 0) dependencies.riskAssessments = c.risk_assessments;
+      if (c.root_causes > 0) dependencies.rootCauses = c.root_causes;
+      if (c.audit_findings > 0) dependencies.auditFindings = c.audit_findings;
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'QUALITY_EVENT_HAS_DEPENDENCIES',
+          `Bu kalite olayına bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+            .map(([k, v]) => `${k}: ${v}`)
+            .join(', ')}). Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+
+      await client.query(
+        `UPDATE public.quality_audit_findings SET linked_quality_event_id = NULL WHERE linked_quality_event_id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_capa_history
+         WHERE lab_id = $2 AND capa_id IN (SELECT id FROM public.quality_capa_actions WHERE quality_event_id = $1 AND lab_id = $2)`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `UPDATE public.quality_capa_actions SET replaces_capa_id = NULL
+         WHERE lab_id = $2 AND replaces_capa_id IN (SELECT id FROM public.quality_capa_actions WHERE quality_event_id = $1 AND lab_id = $2)`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_capa_actions WHERE quality_event_id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_risk_assessments WHERE quality_event_id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_root_cause_analyses WHERE quality_event_id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_event_status_history WHERE quality_event_id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_notifications WHERE entity_type = 'quality_event' AND entity_id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_events WHERE id = $1 AND lab_id = $2`,
+        [eventId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.event.deleted',
+        entityType: 'quality_event',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: {
+          eventCode: existing.event_code,
+          title: existing.title,
+          force: Boolean(options?.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return {
+        deletedId: existing.id,
+        eventCode: existing.event_code,
+        cleanedDependencies: dependencies,
+      };
+    }
+  );
+}
+
+export async function updateAuthorizedCapaAction(
+  pool: DbPool,
+  actor: QualityActor,
+  capaId: string,
+  input: {
+    description?: string;
+    targetDueDate?: string;
+    actionType?: CapaActionType;
+  }
+): Promise<QualityCapaItem> {
+  assertCanWriteQuality(actor.role);
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; capa_code: string; status: CapaStatus }>(
+        `SELECT id, capa_code, status FROM public.quality_capa_actions WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [capaId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'CAPA_NOT_FOUND', 'CAPA kaydı bulunamadı.');
+      }
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+      if (input.description !== undefined) {
+        sets.push(`description = $${idx++}`);
+        values.push(input.description.trim());
+      }
+      if (input.targetDueDate !== undefined) {
+        sets.push(`target_due_date = $${idx++}`);
+        values.push(input.targetDueDate);
+      }
+      if (input.actionType !== undefined) {
+        sets.push(`action_type = $${idx++}`);
+        values.push(input.actionType);
+      }
+      if (sets.length > 0) {
+        sets.push(`updated_at = now()`);
+        values.push(capaId, actor.labId);
+        await client.query(
+          `UPDATE public.quality_capa_actions SET ${sets.join(', ')} WHERE id = $${idx++} AND lab_id = $${idx++}`,
+          values
+        );
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.capa.updated',
+        entityType: 'quality_capa_action',
+        entityId: capaId,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { capaCode: existing.capa_code },
+      });
+
+      const res = await client.query<QualityCapaItem>(
+        `SELECT c.id, c.quality_event_id AS "qualityEventId", e.event_code AS "eventCode",
+                c.capa_code AS "capaCode", c.action_type AS "actionType", c.description,
+                c.responsible_user_id AS "responsibleUserId", u.full_name AS "responsibleUserName",
+                c.start_date::text AS "startDate", c.target_due_date::text AS "targetDueDate",
+                c.completion_date::text AS "completionDate", c.status,
+                c.completion_evidence AS "completionEvidence",
+                c.effectiveness_evaluation AS "effectivenessEvaluation",
+                c.verified_at::text AS "verifiedAt",
+                (c.status IN ('planned', 'in_progress') AND c.target_due_date < CURRENT_DATE) AS "isOverdue",
+                c.created_at::text AS "createdAt"
+         FROM public.quality_capa_actions c
+         JOIN public.quality_events e ON e.id = c.quality_event_id AND e.lab_id = c.lab_id
+         JOIN public.users u ON u.id = c.responsible_user_id
+         WHERE c.id = $1 AND c.lab_id = $2`,
+        [capaId, actor.labId]
+      );
+      return res.rows[0]!;
+    }
+  );
+}
+
+export async function deleteAuthorizedCapaAction(
+  pool: DbPool,
+  actor: QualityActor,
+  capaId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; capaCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_QUALITY_DELETE',
+      'CAPA kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; capa_code: string }>(
+        `SELECT id, capa_code FROM public.quality_capa_actions WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [capaId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'CAPA_NOT_FOUND', 'Silinecek CAPA kaydı bulunamadı.');
+      }
+
+      const depRes = await client.query<{ history: number; replacements: number }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM public.quality_capa_history WHERE capa_id = $1 AND lab_id = $2) AS history,
+           (SELECT COUNT(*)::int FROM public.quality_capa_actions WHERE replaces_capa_id = $1 AND lab_id = $2) AS replacements`,
+        [capaId, actor.labId]
+      );
+      const c = depRes.rows[0] ?? { history: 0, replacements: 0 };
+      const dependencies: Record<string, number> = {};
+      if (c.replacements > 0) dependencies.replacementCapas = c.replacements;
+      const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+      if (totalDependencies > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'CAPA_HAS_DEPENDENCIES',
+          `Bu CAPA kaydına bağlı ${totalDependencies} yerine geçen CAPA bulunuyor. Kalıcı silmek için zorunlu silmeyi (force=true) doğrulayın.`,
+          {
+            totalDependencies,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+
+      await client.query(
+        `UPDATE public.quality_capa_actions SET replaces_capa_id = NULL WHERE replaces_capa_id = $1 AND lab_id = $2`,
+        [capaId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_capa_history WHERE capa_id = $1 AND lab_id = $2`,
+        [capaId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_capa_actions WHERE id = $1 AND lab_id = $2`,
+        [capaId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.capa.deleted',
+        entityType: 'quality_capa_action',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { capaCode: existing.capa_code, force: Boolean(options?.force) },
+      });
+
+      return { deletedId: existing.id, capaCode: existing.capa_code, cleanedDependencies: dependencies };
+    }
+  );
+}
+
+export async function updateAuthorizedControlledDocument(
+  pool: DbPool,
+  actor: QualityActor,
+  documentId: string,
+  input: {
+    title?: string;
+    documentType?: ControlledDocumentType;
+    isActive?: boolean;
+  }
+): Promise<ControlledDocumentItem> {
+  assertCanWriteQuality(actor.role);
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; document_code: string }>(
+        `SELECT id, document_code FROM public.controlled_documents WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [documentId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'CONTROLLED_DOCUMENT_NOT_FOUND', 'Kontrollü doküman bulunamadı.');
+      }
+
+      const sets: string[] = [];
+      const values: unknown[] = [];
+      let idx = 1;
+      if (input.title !== undefined) {
+        sets.push(`title = $${idx++}`);
+        values.push(input.title.trim());
+      }
+      if (input.documentType !== undefined) {
+        sets.push(`document_type = $${idx++}`);
+        values.push(input.documentType);
+      }
+      if (input.isActive !== undefined) {
+        sets.push(`is_active = $${idx++}`);
+        values.push(input.isActive);
+      }
+      if (sets.length > 0) {
+        sets.push(`updated_at = now()`);
+        values.push(documentId, actor.labId);
+        await client.query(
+          `UPDATE public.controlled_documents SET ${sets.join(', ')} WHERE id = $${idx++} AND lab_id = $${idx++}`,
+          values
+        );
+      }
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.document.updated',
+        entityType: 'controlled_document',
+        entityId: documentId,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { documentCode: existing.document_code },
+      });
+
+      const docs = await listAuthorizedControlledDocuments(pool, actor);
+      return docs.find((d) => d.id === documentId)!;
+    }
+  );
+}
+
+export async function deleteAuthorizedControlledDocument(
+  pool: DbPool,
+  actor: QualityActor,
+  documentId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; documentCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_QUALITY_DELETE',
+      'Kontrollü dokümanı kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; document_code: string; title: string; is_active: boolean }>(
+        `SELECT id, document_code, title, is_active FROM public.controlled_documents WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [documentId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'CONTROLLED_DOCUMENT_NOT_FOUND', 'Silinecek kontrollü doküman bulunamadı.');
+      }
+
+      const signedRes = await client.query<{ cnt: number }>(
+        `SELECT COUNT(*)::int AS cnt
+         FROM public.controlled_document_versions v
+         JOIN public.electronic_signatures es
+           ON es.lab_id = v.lab_id
+          AND es.entity_type = 'controlled_document_version'
+          AND es.entity_id = v.id
+         WHERE v.document_id = $1 AND v.lab_id = $2`,
+        [documentId, actor.labId]
+      );
+      const signedCount = signedRes.rows[0]?.cnt ?? 0;
+      if (signedCount > 0) {
+        throw new AppError(
+          409,
+          'CONTROLLED_DOCUMENT_SIGNED_IMMUTABLE',
+          'Bu kontrollü dokümanın kriptografik e-imzalı sürümü bulunduğu için kalıcı olarak silinemez. Bunun yerine dokümanı pasife/arşive alabilirsiniz.',
+          {
+            totalDependencies: signedCount,
+            dependencies: { signedVersions: signedCount },
+            canForceDelete: false,
+            canArchive: existing.is_active,
+            signed: true,
+          }
+        );
+      }
+
+      const verRes = await client.query<{ versions: number }>(
+        `SELECT COUNT(*)::int AS versions FROM public.controlled_document_versions WHERE document_id = $1 AND lab_id = $2`,
+        [documentId, actor.labId]
+      );
+      const versionCount = verRes.rows[0]?.versions ?? 0;
+      const dependencies: Record<string, number> = {};
+      if (versionCount > 0) dependencies.versions = versionCount;
+
+      if (versionCount > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'CONTROLLED_DOCUMENT_HAS_VERSIONS',
+          `Bu dokümana bağlı ${versionCount} sürüm bulunuyor. Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın.`,
+          {
+            totalDependencies: versionCount,
+            dependencies,
+            canForceDelete: true,
+            canArchive: existing.is_active,
+          }
+        );
+      }
+
+      await client.query(
+        `DELETE FROM public.controlled_document_versions WHERE document_id = $1 AND lab_id = $2`,
+        [documentId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.controlled_documents WHERE id = $1 AND lab_id = $2`,
+        [documentId, actor.labId]
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.document.deleted',
+        entityType: 'controlled_document',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: {
+          documentCode: existing.document_code,
+          title: existing.title,
+          force: Boolean(options?.force),
+          cleanedDependencies: dependencies,
+        },
+      });
+
+      return { deletedId: existing.id, documentCode: existing.document_code, cleanedDependencies: dependencies };
+    }
+  );
+}
+
+export async function deleteAuthorizedChangeControl(
+  pool: DbPool,
+  actor: QualityActor,
+  changeControlId: string
+): Promise<{ deletedId: string; changeCode: string }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_QUALITY_DELETE',
+      'Değişiklik kontrol kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; change_code: string }>(
+        `SELECT id, change_code FROM public.quality_change_controls WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [changeControlId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'CHANGE_CONTROL_NOT_FOUND', 'Silinecek değişiklik kontrol kaydı bulunamadı.');
+      }
+      await client.query(
+        `DELETE FROM public.quality_change_control_history WHERE change_control_id = $1 AND lab_id = $2`,
+        [changeControlId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_change_controls WHERE id = $1 AND lab_id = $2`,
+        [changeControlId, actor.labId]
+      );
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.change_control.deleted',
+        entityType: 'quality_change_control',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { changeCode: existing.change_code },
+      });
+      return { deletedId: existing.id, changeCode: existing.change_code };
+    }
+  );
+}
+
+export async function deleteAuthorizedInternalAudit(
+  pool: DbPool,
+  actor: QualityActor,
+  auditId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; auditCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_QUALITY_DELETE',
+      'İç denetim kaydını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      const existingRes = await client.query<{ id: string; audit_code: string }>(
+        `SELECT id, audit_code FROM public.quality_internal_audits WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+        [auditId, actor.labId]
+      );
+      const existing = existingRes.rows[0];
+      if (!existing) {
+        throw new AppError(404, 'AUDIT_NOT_FOUND', 'Silinecek iç denetim bulunamadı.');
+      }
+      const fRes = await client.query<{ findings: number }>(
+        `SELECT COUNT(*)::int AS findings FROM public.quality_audit_findings WHERE audit_id = $1 AND lab_id = $2`,
+        [auditId, actor.labId]
+      );
+      const findingsCount = fRes.rows[0]?.findings ?? 0;
+      const dependencies: Record<string, number> = {};
+      if (findingsCount > 0) dependencies.findings = findingsCount;
+      if (findingsCount > 0 && !options?.force) {
+        throw new AppError(
+          409,
+          'AUDIT_HAS_FINDINGS',
+          `Bu iç denetime bağlı ${findingsCount} bulgu bulunuyor. Kalıcı silmek için zorunlu silmeyi (force=true) doğrulayın.`,
+          {
+            totalDependencies: findingsCount,
+            dependencies,
+            canForceDelete: true,
+            canArchive: false,
+          }
+        );
+      }
+      await client.query(
+        `DELETE FROM public.quality_audit_findings WHERE audit_id = $1 AND lab_id = $2`,
+        [auditId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.quality_internal_audits WHERE id = $1 AND lab_id = $2`,
+        [auditId, actor.labId]
+      );
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        eventType: 'quality.audit.deleted',
+        entityType: 'quality_internal_audit',
+        entityId: existing.id,
+        ipAddress: actor.ipAddress ?? null,
+        metadata: { auditCode: existing.audit_code, force: Boolean(options?.force) },
+      });
+      return { deletedId: existing.id, auditCode: existing.audit_code, cleanedDependencies: dependencies };
     }
   );
 }

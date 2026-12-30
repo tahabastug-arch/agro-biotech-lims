@@ -203,7 +203,7 @@ export const trElnWorkflows = {
   'eln.versionDrawer.activateLabel': 'Protokolü aktif duruma geçir',
 
   // Workflows — Header & Tabs
-  'workflows.heading': 'Uçtan Uca Bilimsel İş Akışları ve İzlenebilirlik (Y14)',
+  'workflows.heading': 'Uçtan Uca Bilimsel İş Akışları ve İzlenebilirlik',
   'workflows.subtitle':
     'Genetik materyalden in vitro kültür, deney gözlemi, bilimsel veri seti, veri özeti ve PDF/DOCX raporlamaya kadar tam izlenebilirlik.',
   'workflows.tabs.workflows': 'İş Akışları ({count})',

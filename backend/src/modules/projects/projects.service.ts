@@ -573,3 +573,302 @@ export async function updateProject(
     throw err;
   }
 }
+
+export async function deleteProject(
+  pool: DbPool,
+  params: {
+    sessionTokenHash: string;
+    userId: string;
+    labId: string;
+    userLabRole: string;
+    projectId: string;
+    force?: boolean;
+    ipAddress?: string | undefined;
+  }
+): Promise<{ deletedId: string; code: string; cleanedDependencies: Record<string, number> }> {
+  if (params.userLabRole !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_PROJECT_DELETE',
+      'Araştırma projesini kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  try {
+    return await withAuthenticatedDbContext(
+      pool,
+      {
+        sessionTokenHash: params.sessionTokenHash,
+        userId: params.userId,
+        labId: params.labId,
+      },
+      async (client) => {
+        const existingRes = await client.query<{
+          id: string;
+          code: string;
+          title: string;
+          status: ProjectStatus;
+        }>(
+          `SELECT id, code, title, status
+           FROM public.projects
+           WHERE id = $1
+             AND lab_id = $2
+             AND lab_id = public.app_current_lab_id()
+           FOR UPDATE`,
+          [params.projectId, params.labId]
+        );
+
+        const existing = existingRes.rows[0];
+        if (!existing) {
+          throw new AppError(404, 'PROJECT_NOT_FOUND', 'Silinecek proje bulunamadı.');
+        }
+
+        const depRes = await client.query<{
+          experiments: number;
+          samples: number;
+          workflows: number;
+          activities: number;
+          datasets: number;
+        }>(
+          `SELECT
+             (SELECT COUNT(*)::int FROM public.experiments WHERE project_id = $1 AND lab_id = $2) AS experiments,
+             (SELECT COUNT(*)::int FROM public.samples WHERE project_id = $1 AND lab_id = $2) AS samples,
+             (SELECT COUNT(*)::int FROM public.research_workflows WHERE project_id = $1 AND lab_id = $2) AS workflows,
+             (SELECT COUNT(*)::int FROM public.laboratory_activities WHERE project_id = $1 AND lab_id = $2) AS activities,
+             (SELECT COUNT(*)::int FROM public.scientific_datasets WHERE project_id = $1 AND lab_id = $2) AS datasets`,
+          [params.projectId, params.labId]
+        );
+
+        const counts = depRes.rows[0] ?? {
+          experiments: 0,
+          samples: 0,
+          workflows: 0,
+          activities: 0,
+          datasets: 0,
+        };
+        const dependencies: Record<string, number> = {};
+        if (counts.experiments > 0) dependencies.experiments = counts.experiments;
+        if (counts.samples > 0) dependencies.samples = counts.samples;
+        if (counts.workflows > 0) dependencies.workflows = counts.workflows;
+        if (counts.activities > 0) dependencies.activities = counts.activities;
+        if (counts.datasets > 0) dependencies.datasets = counts.datasets;
+
+        const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+        if (totalDependencies > 0 && !params.force) {
+          throw new AppError(
+            409,
+            'PROJECT_HAS_DEPENDENCIES',
+            `Bu projeye bağlı ${totalDependencies} kayıt bulunuyor (${Object.entries(dependencies)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(', ')}). Kalıcı silmek için yönetici onaylı zorunlu silmeyi (force=true) doğrulayın veya bunun yerine projeyi arşivleyin.`,
+            {
+              totalDependencies,
+              dependencies,
+              canForceDelete: counts.datasets === 0,
+              canArchive: existing.status !== 'archived',
+            }
+          );
+        }
+
+        if (params.force) {
+          // Verify no linked ELN entry under this project's experiments is cryptographically signed
+          const signedCheck = await client.query<{ cnt: number }>(
+            `SELECT COUNT(*)::int AS cnt
+             FROM public.eln_entries e
+             JOIN public.experiments ex ON ex.id = e.experiment_id AND ex.lab_id = e.lab_id
+             JOIN public.electronic_signatures es
+               ON es.lab_id = e.lab_id
+              AND es.entity_type = 'eln_entry'
+              AND es.entity_id = e.id
+             WHERE ex.project_id = $1 AND ex.lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+          if ((signedCheck.rows[0]?.cnt ?? 0) > 0) {
+            throw new AppError(
+              409,
+              'PROJECT_HAS_SIGNED_ELN',
+              'Bu projeye bağlı deneylerde kriptografik e-imzalı ELN kaydı bulunduğu için proje kalıcı olarak silinemez. Bunun yerine projeyi arşivleyin.',
+              {
+                signedElnCount: signedCheck.rows[0]?.cnt ?? 0,
+                canForceDelete: false,
+                canArchive: existing.status !== 'archived',
+              }
+            );
+          }
+
+          // Clean up workflows linked to this project
+          await client.query(
+            `UPDATE public.experiment_observations SET workflow_id = NULL
+             WHERE lab_id = $2 AND workflow_id IN (
+               SELECT id FROM public.research_workflows WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.research_workflow_links
+             WHERE lab_id = $2 AND workflow_id IN (
+               SELECT id FROM public.research_workflows WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.research_workflow_history
+             WHERE lab_id = $2 AND workflow_id IN (
+               SELECT id FROM public.research_workflows WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.research_workflow_stages
+             WHERE lab_id = $2 AND workflow_id IN (
+               SELECT id FROM public.research_workflows WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.research_workflows WHERE project_id = $1 AND lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+
+          // Clean up experiments and their owned child records
+          await client.query(
+            `DELETE FROM public.experiment_observations
+             WHERE lab_id = $2 AND experiment_id IN (
+               SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiment_spatial_cells
+             WHERE lab_id = $2 AND layout_id IN (
+               SELECT id FROM public.experiment_spatial_layouts
+               WHERE lab_id = $2 AND experiment_id IN (
+                 SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+               )
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiment_spatial_layouts
+             WHERE lab_id = $2 AND experiment_id IN (
+               SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.eln_entry_samples
+             WHERE lab_id = $2 AND eln_entry_id IN (
+               SELECT id FROM public.eln_entries
+               WHERE lab_id = $2 AND experiment_id IN (
+                 SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+               )
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.eln_entries
+             WHERE lab_id = $2 AND experiment_id IN (
+               SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiment_samples
+             WHERE lab_id = $2 AND experiment_id IN (
+               SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiment_replicates
+             WHERE lab_id = $2 AND experiment_id IN (
+               SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiment_groups
+             WHERE lab_id = $2 AND experiment_id IN (
+               SELECT id FROM public.experiments WHERE project_id = $1 AND lab_id = $2
+             )`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.experiments WHERE project_id = $1 AND lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+
+          // Detach nullable project_id on samples & activities & worklists
+          await client.query(
+            `UPDATE public.samples SET project_id = NULL WHERE project_id = $1 AND lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `UPDATE public.laboratory_activities SET project_id = NULL WHERE project_id = $1 AND lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `UPDATE public.worklists SET project_id = NULL WHERE project_id = $1 AND lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+          await client.query(
+            `DELETE FROM public.project_disciplines WHERE project_id = $1 AND lab_id = $2`,
+            [params.projectId, params.labId]
+          );
+        }
+
+        await client.query(
+          `DELETE FROM public.projects
+           WHERE id = $1
+             AND lab_id = $2
+             AND lab_id = public.app_current_lab_id()`,
+          [params.projectId, params.labId]
+        );
+
+        await recordAuditEvent(client, {
+          labId: params.labId,
+          actorUserId: params.userId,
+          eventType: 'project.deleted',
+          entityType: 'project',
+          entityId: params.projectId,
+          ipAddress: params.ipAddress,
+          metadata: {
+            code: existing.code,
+            title: existing.title,
+            previousStatus: existing.status,
+            force: Boolean(params.force),
+            cleanedDependencies: dependencies,
+          },
+        });
+
+        return {
+          deletedId: params.projectId,
+          code: existing.code,
+          cleanedDependencies: dependencies,
+        };
+      }
+    );
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    if (isPgError(err, '23503')) {
+      throw new AppError(
+        409,
+        'PROJECT_HAS_PROTECTED_DEPENDENCIES',
+        'Bu projeye bağlı korumalı kayıtlar (ör. veri seti, analiz, kalite veya envanter hareketi) bulunduğu için kalıcı olarak silinemez. Bunun yerine projeyi arşivleyin.',
+        {
+          canForceDelete: false,
+          canArchive: true,
+        }
+      );
+    }
+    if (isPgError(err, '42501')) {
+      throw new AppError(
+        403,
+        'FORBIDDEN_PROJECT_DELETE',
+        'Aktif laboratuvarda proje silme yetkiniz bulunmamaktadır.'
+      );
+    }
+    throw err;
+  }
+}

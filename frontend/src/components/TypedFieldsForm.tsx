@@ -223,16 +223,16 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
             !(def.allowedValues ?? []).includes(currentEnumVal);
 
           return (
-            <div key={def.id} style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-              <label style={{ fontWeight: 600 }}>
+            <div key={def.id} className="typed-field-item">
+              <label className="typed-field-label">
                 {def.displayName}
                 {def.isRequired ? ' *' : ''}{' '}
-                <span style={{ fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-secondary)' }}>
+                <span className="typed-field-meta">
                   ({def.dataType}{def.unitDimensionKey ? `, ${def.unitDimensionKey}` : ''})
                 </span>
               </label>
 
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+              <div className="typed-field-controls">
                 {def.dataType === 'boolean' ? (
                   <input
                     type="checkbox"
@@ -263,12 +263,12 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
                     ))}
                   </select>
                 ) : def.dataType === 'multi_select' ? (
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <div className="typed-field-multiselect">
                     {(def.allowedValues ?? []).map((opt) => {
                       const arr = Array.isArray(draft.value) ? (draft.value as string[]) : [];
                       const checked = arr.includes(opt);
                       return (
-                        <label key={opt} style={{ display: 'flex', gap: '0.25rem', alignItems: 'center' }}>
+                        <label key={opt} className="typed-field-option">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -313,7 +313,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
       )}
 
       {archivedSaved.length > 0 && (
-        <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: '0.75rem' }}>
+        <div className="typed-field-archived">
           <strong>{t('fields.archivedHeading')}</strong>
           <ul>
             {archivedSaved.map((v) => (
@@ -337,10 +337,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
 
   if (hideSubmitButton || !entityId) {
     return (
-      <div
-        className="card"
-        style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginTop: '1rem' }}
-      >
+      <div className="card typed-fields-card">
         {content}
       </div>
     );
@@ -349,8 +346,7 @@ export const TypedFieldsForm: React.FC<TypedFieldsFormProps> = ({
   return (
     <form
       onSubmit={(e) => void handleSave(e)}
-      className="card"
-      style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', marginTop: '1rem' }}
+      className="card typed-fields-card"
     >
       {content}
     </form>

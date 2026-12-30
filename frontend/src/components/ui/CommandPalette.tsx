@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Command } from 'cmdk';
 import type { ThemeMode } from '../../hooks/useTheme.js';
 import { useI18n } from '../../i18n/index.js';
 import {
@@ -8,6 +9,7 @@ import {
   type ResolvedModuleNavItem,
 } from '../../modules/moduleRegistry.js';
 import type { UserLabMembership } from '../../types/api.js';
+import { isFullBrowserDom } from '../../utils/domEnv.js';
 import { NavIcon, resolveSidebarGroup } from './SidebarNav.js';
 import { getRoleLabel } from './TopBar.js';
 
@@ -54,6 +56,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const useCmdk = isFullBrowserDom();
+  const intlLocale = locale === 'tr' ? 'tr-TR' : 'en-US';
 
   const items = useMemo<PaletteItem[]>(() => {
     const modulesCategory = t('palette.category.modules');
@@ -150,8 +154,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     onClose,
   ]);
 
+  const groupedItems = useMemo(() => {
+    const groups: Array<{
+      key: PaletteItem['categoryKey'];
+      label: string;
+      items: PaletteItem[];
+    }> = [];
+    const order: PaletteItem['categoryKey'][] = ['modules', 'labs', 'appearance'];
+    for (const key of order) {
+      const bucket = items.filter((item) => item.categoryKey === key);
+      if (bucket.length > 0) {
+        groups.push({
+          key,
+          label: bucket[0]!.categoryLabel,
+          items: bucket,
+        });
+      }
+    }
+    return groups;
+  }, [items]);
+
   const filteredItems = useMemo(() => {
-    const intlLocale = locale === 'tr' ? 'tr-TR' : 'en-US';
     const normalized = query.trim().toLocaleLowerCase(intlLocale);
     if (!normalized) return items;
     return items.filter(
@@ -159,7 +182,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         item.label.toLocaleLowerCase(intlLocale).includes(normalized) ||
         item.keywords.toLocaleLowerCase(intlLocale).includes(normalized)
     );
-  }, [items, query, locale]);
+  }, [items, query, intlLocale]);
 
   useEffect(() => {
     if (open) {
@@ -184,7 +207,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         onClose();
         return;
       }
-      if (filteredItems.length === 0) return;
+      if (useCmdk || filteredItems.length === 0) return;
 
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -207,10 +230,126 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         window.removeEventListener('keydown', handleKeyDown);
       }
     };
-  }, [open, filteredItems, activeIndex, onClose]);
+  }, [open, useCmdk, filteredItems, activeIndex, onClose]);
 
   if (!open) {
     return null;
+  }
+
+  const searchIcon = (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <circle cx="7.25" cy="7.25" r="4.75" />
+      <path d="m13.75 13.75-3.1-3.1" />
+    </svg>
+  );
+
+  const footer = (
+    <div className="cmd-palette-footer">
+      <span>
+        <kbd className="mono-code">↑↓</kbd> {t('palette.footerNavigate')}
+      </span>
+      <span>
+        <kbd className="mono-code">↵</kbd> {t('palette.footerSelect')}
+      </span>
+      <span>
+        <kbd className="mono-code">ESC</kbd> {t('palette.footerClose')}
+      </span>
+    </div>
+  );
+
+  if (useCmdk) {
+    return (
+      <div
+        className="cmd-palette-backdrop"
+        data-testid="command-palette-backdrop"
+        onClick={onClose}
+      >
+        <Command
+          className="cmd-palette-dialog"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('palette.dialogAria')}
+          label={t('palette.dialogAria')}
+          data-testid="command-palette"
+          loop
+          filter={(value, search, keywords) => {
+            const q = search.trim().toLocaleLowerCase(intlLocale);
+            if (!q) return 1;
+            const haystack = `${value} ${(keywords ?? []).join(' ')}`.toLocaleLowerCase(intlLocale);
+            return haystack.includes(q) ? 1 : 0;
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="cmd-palette-search">
+            {searchIcon}
+            <Command.Input
+              ref={inputRef}
+              className="cmd-palette-input"
+              data-testid="command-palette-input"
+              placeholder={t('palette.searchPlaceholder')}
+              value={query}
+              onValueChange={setQuery}
+              autoFocus
+            />
+            <kbd className="cmd-palette-esc mono-code">ESC</kbd>
+          </div>
+
+          <Command.List
+            className="cmd-palette-list"
+            aria-label={t('palette.resultsAria')}
+          >
+            <Command.Empty className="cmd-palette-empty">
+              {t('palette.empty')}
+            </Command.Empty>
+
+            {groupedItems.map((group) => (
+              <Command.Group key={group.key} heading={group.label}>
+                {group.items.map((item) => (
+                  <Command.Item
+                    key={item.id}
+                    value={`${item.label} ${item.id}`}
+                    keywords={item.keywords.split(/\s+/).filter(Boolean)}
+                    data-command-id={item.id}
+                    className="cmd-palette-item"
+                    onSelect={item.onSelect}
+                  >
+                    <span className="cmd-palette-item-left">
+                      <NavIcon name={item.icon} />
+                      <span className="cmd-palette-item-label">{item.label}</span>
+                    </span>
+                    <span className="cmd-palette-item-right">
+                      {item.isCurrent && (
+                        <span className="cmd-palette-current">
+                          {t('palette.activeBadge')}
+                        </span>
+                      )}
+                      {item.hint && (
+                        <span className="cmd-palette-hint">{item.hint}</span>
+                      )}
+                      {item.categoryKey !== 'modules' && (
+                        <span className="cmd-palette-cat">{item.categoryLabel}</span>
+                      )}
+                    </span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            ))}
+          </Command.List>
+
+          {footer}
+        </Command>
+      </div>
+    );
   }
 
   return (
@@ -228,20 +367,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="cmd-palette-search">
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <circle cx="7.25" cy="7.25" r="4.75" />
-            <path d="m13.75 13.75-3.1-3.1" />
-          </svg>
+          {searchIcon}
           <input
             ref={inputRef}
             type="text"
@@ -276,7 +402,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                     <span className="cmd-palette-item-label">{item.label}</span>
                   </span>
                   <span className="cmd-palette-item-right">
-                    {item.isCurrent && <span className="cmd-palette-current">{t('palette.activeBadge')}</span>}
+                    {item.isCurrent && (
+                      <span className="cmd-palette-current">{t('palette.activeBadge')}</span>
+                    )}
                     {item.hint && <span className="cmd-palette-hint">{item.hint}</span>}
                     {item.categoryKey !== 'modules' && (
                       <span className="cmd-palette-cat">{item.categoryLabel}</span>
@@ -288,17 +416,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           )}
         </div>
 
-        <div className="cmd-palette-footer">
-          <span>
-            <kbd className="mono-code">↑↓</kbd> {t('palette.footerNavigate')}
-          </span>
-          <span>
-            <kbd className="mono-code">↵</kbd> {t('palette.footerSelect')}
-          </span>
-          <span>
-            <kbd className="mono-code">ESC</kbd> {t('palette.footerClose')}
-          </span>
-        </div>
+        {footer}
       </div>
     </div>
   );

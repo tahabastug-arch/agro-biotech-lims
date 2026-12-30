@@ -247,10 +247,10 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
 
   if (!canManage) {
     return (
-      <div className="ui-subcard" data-testid="integrations-forbidden">
-        <p className="muted-text" style={{ margin: 0 }}>
+      <div className="panel" data-testid="integrations-forbidden">
+        <p className="muted-text integrations-text-reset">
           {t('integrations.forbiddenPrefix')}
-          <code>lab_admin</code>
+          <code className="mono-code">lab_admin</code>
           {t('integrations.forbiddenSuffix')}
         </p>
       </div>
@@ -258,55 +258,48 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
   }
 
   return (
-    <div style={{ display: 'grid', gap: '1.1rem', minWidth: 0 }} data-testid="integrations-panel">
+    <div className="integrations-panel" data-testid="integrations-panel">
       {error && <div className="error-banner">{error}</div>}
       {notice && <div className="ui-notice-success">{notice}</div>}
 
       {createdWebhookSecret && (
         <div className="ui-subcard" data-testid="webhook-secret-banner">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+          <div className="integrations-between-row">
             <strong>{t('integrations.secretBanner.title')}</strong>
             <button type="button" className="btn-secondary" onClick={() => setCreatedWebhookSecret(null)}>
               {t('integrations.secretBanner.close')}
             </button>
           </div>
-          <code style={{ display: 'block', marginTop: '0.4rem', wordBreak: 'break-all' }}>
+          <code className="mono-code integrations-secret-code">
             {createdWebhookSecret}
           </code>
         </div>
       )}
 
       {/* Outgoing Webhooks Card */}
-      <div className="ui-subcard" style={{ minWidth: 0 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            flexWrap: 'wrap',
-            gap: '0.75rem',
-            marginBottom: '0.75rem',
-          }}
-        >
+      <div className="panel integrations-card">
+        <div className="integrations-card-header">
           <div>
-            <h3 style={{ margin: 0 }}>{t('integrations.webhooks.title')}</h3>
-            <p className="muted-text" style={{ margin: '0.2rem 0 0' }}>
+            <h3 className="integrations-card-title">{t('integrations.webhooks.title')}</h3>
+            <p className="section-desc">
               {t('integrations.webhooks.subtitlePrefix')}{' '}
-              <code>X-AgroLIMS-Signature: sha256=...</code>{' '}
+              <code className="mono-code">X-AgroLIMS-Signature: sha256=...</code>{' '}
               {t('integrations.webhooks.subtitleSuffix')}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn-primary"
-            data-testid="open-create-webhook-drawer-btn"
-            onClick={() => {
-              setError(null);
-              setDrawerOpen(true);
-            }}
-          >
-            {t('integrations.webhooks.newBtn')}
-          </button>
+          <div className="section-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              data-testid="open-create-webhook-drawer-btn"
+              onClick={() => {
+                setError(null);
+                setDrawerOpen(true);
+              }}
+            >
+              {t('integrations.webhooks.newBtn')}
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -316,15 +309,15 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
             {t('integrations.webhooks.empty')}
           </p>
         ) : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>{t('integrations.webhooks.table.nameUrl')}</th>
                   <th>{t('integrations.webhooks.table.events')}</th>
                   <th>{t('integrations.webhooks.table.status')}</th>
-                  <th>{t('integrations.webhooks.table.lastTriggered')}</th>
-                  <th>{t('integrations.webhooks.table.actions')}</th>
+                  <th className="col-numeric">{t('integrations.webhooks.table.lastTriggered')}</th>
+                  <th className="col-actions">{t('integrations.webhooks.table.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -332,14 +325,14 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
                   <tr key={wh.id} data-testid={`webhook-row-${wh.id}`}>
                     <td>
                       <strong>{wh.name}</strong>
-                      <div className="muted-text" style={{ wordBreak: 'break-all' }}>
+                      <div className="muted-text mono-code integrations-url-cell">
                         {wh.targetUrl}
                       </div>
                     </td>
                     <td>
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                      <div className="integrations-badge-list">
                         {wh.eventTypes.map((ev) => (
-                          <span key={ev} className="badge">
+                          <span key={ev} className="badge mono-code">
                             {ev}
                           </span>
                         ))}
@@ -350,13 +343,13 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
                         {wh.isActive ? t('integrations.status.active') : t('integrations.status.inactive')}
                       </span>
                     </td>
-                    <td>
+                    <td className="col-numeric">
                       {wh.lastTriggeredAt
                         ? `${formatDate(wh.lastTriggeredAt, DATE_TIME_OPTIONS)}${wh.lastStatusCode ? ` (HTTP ${wh.lastStatusCode})` : ''}`
                         : t('integrations.webhooks.neverTriggered')}
                     </td>
-                    <td>
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                    <td className="col-actions">
+                      <div className="integrations-row-actions">
                         <button
                           type="button"
                           className="btn-secondary"
@@ -399,21 +392,21 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
         )}
 
         {selectedWebhookId && (
-          <div style={{ marginTop: '0.9rem' }} data-testid="webhook-deliveries-section">
-            <h4 style={{ margin: '0 0 0.45rem' }}>{t('integrations.deliveries.title')}</h4>
+          <div className="integrations-deliveries" data-testid="webhook-deliveries-section">
+            <h4 className="integrations-subheading">{t('integrations.deliveries.title')}</h4>
             {deliveries.length === 0 ? (
               <p className="muted-text">{t('integrations.deliveries.empty')}</p>
             ) : (
-              <div style={{ overflowX: 'auto' }}>
+              <div className="table-wrap">
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>{t('integrations.deliveries.table.event')}</th>
                       <th>{t('integrations.deliveries.table.status')}</th>
-                      <th>{t('integrations.deliveries.table.http')}</th>
-                      <th>{t('integrations.deliveries.table.attempts')}</th>
+                      <th className="col-numeric">{t('integrations.deliveries.table.http')}</th>
+                      <th className="col-numeric">{t('integrations.deliveries.table.attempts')}</th>
                       <th>{t('integrations.deliveries.table.summaryError')}</th>
-                      <th>{t('integrations.deliveries.table.time')}</th>
+                      <th className="col-numeric">{t('integrations.deliveries.table.time')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -421,7 +414,7 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
                       const statusKey = DELIVERY_STATUS_KEYS[d.status];
                       return (
                         <tr key={d.id}>
-                          <td><code>{d.eventType}</code></td>
+                          <td><code className="mono-code">{d.eventType}</code></td>
                           <td>
                             <span
                               className={`badge ${
@@ -435,10 +428,10 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
                               {statusKey ? t(statusKey) : d.status}
                             </span>
                           </td>
-                          <td>{d.httpStatus ?? '—'}</td>
-                          <td>{d.attemptCount}</td>
+                          <td className="col-numeric">{d.httpStatus ?? '—'}</td>
+                          <td className="col-numeric">{d.attemptCount}</td>
                           <td>{d.errorMessage ?? d.responseExcerpt ?? '—'}</td>
-                          <td>{formatDate(d.createdAt, DATE_TIME_OPTIONS)}</td>
+                          <td className="col-numeric">{formatDate(d.createdAt, DATE_TIME_OPTIONS)}</td>
                         </tr>
                       );
                     })}
@@ -451,20 +444,11 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
       </div>
 
       {/* Optional SMTP Settings Card */}
-      <div className="ui-subcard" data-testid="smtp-settings-card" style={{ minWidth: 0 }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            flexWrap: 'wrap',
-            gap: '0.75rem',
-            marginBottom: '0.75rem',
-          }}
-        >
+      <div className="panel integrations-card" data-testid="smtp-settings-card">
+        <div className="integrations-card-header">
           <div>
-            <h3 style={{ margin: 0 }}>{t('integrations.smtp.title')}</h3>
-            <p className="muted-text" style={{ margin: '0.2rem 0 0' }}>
+            <h3 className="integrations-card-title">{t('integrations.smtp.title')}</h3>
+            <p className="section-desc">
               {t('integrations.smtp.subtitlePrefix')}{' '}
               <strong>{t('integrations.smtp.subtitleDisabledStrong')}</strong>
               {t('integrations.smtp.subtitleSuffix')}
@@ -475,8 +459,8 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
           </span>
         </div>
 
-        <form onSubmit={(e) => void handleSaveSmtp(e)} style={{ display: 'grid', gap: '0.75rem' }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <form onSubmit={(e) => void handleSaveSmtp(e)} className="integrations-form">
+          <label className="integrations-check-label">
             <input
               type="checkbox"
               data-testid="smtp-enabled-toggle"
@@ -486,13 +470,7 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
             <span>{t('integrations.smtp.enableLabel')}</span>
           </label>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
-              gap: '0.75rem',
-            }}
-          >
+          <div className="integrations-smtp-grid">
             <label>
               {t('integrations.smtp.hostLabel')}
               <input
@@ -555,7 +533,7 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
             </label>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <label className="integrations-check-label">
             <input
               type="checkbox"
               checked={smtpSecure}
@@ -575,7 +553,7 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
             />
           </label>
 
-          <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="integrations-form-actions">
             <button
               type="submit"
               className="btn-primary"
@@ -620,7 +598,7 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
           </>
         }
       >
-        <form onSubmit={(e) => void handleCreateWebhook(e)} style={{ display: 'grid', gap: '0.85rem' }}>
+        <form onSubmit={(e) => void handleCreateWebhook(e)} className="integrations-drawer-form">
           <label>
             {t('integrations.drawer.nameLabel')}
             <input
@@ -656,12 +634,12 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
           </label>
 
           <div>
-            <div style={{ fontWeight: 600, marginBottom: '0.35rem' }}>
+            <div className="integrations-field-label">
               {t('integrations.drawer.eventsLabel')}
             </div>
-            <div style={{ display: 'grid', gap: '0.35rem' }}>
+            <div className="integrations-events-list">
               {availableEvents.map((ev) => (
-                <label key={ev.key} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <label key={ev.key} className="integrations-check-label">
                   <input
                     type="checkbox"
                     data-testid={`webhook-event-${ev.key}`}
@@ -672,14 +650,14 @@ export const IntegrationsPanel: React.FC<IntegrationsPanelProps> = ({ labId, can
                       )
                     }
                   />
-                  <code>{ev.key}</code>
+                  <code className="mono-code">{ev.key}</code>
                   <span className="muted-text">— {ev.label}</span>
                 </label>
               ))}
             </div>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <label className="integrations-check-label">
             <input
               type="checkbox"
               checked={whActive}

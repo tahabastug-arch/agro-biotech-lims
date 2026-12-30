@@ -610,6 +610,57 @@ export async function updateAuthorizedSpatialLayout(
   );
 }
 
+export async function deleteAuthorizedSpatialLayout(
+  pool: DbPool,
+  actor: SpatialLayoutActor,
+  experimentId: string,
+  layoutId: string
+): Promise<{ deletedId: string; code: string }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_SPATIAL_LAYOUT_DELETE',
+      'Parsel/tezgâh haritasını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withAuthenticatedDbContext(
+    pool,
+    { userId: actor.userId, labId: actor.labId, sessionTokenHash: actor.sessionTokenHash },
+    async (client) => {
+      try {
+        const layout = await fetchLayoutSummaryByIdWithClient(client, actor.labId, experimentId, layoutId);
+        if (!layout) {
+          throw new AppError(404, 'SPATIAL_LAYOUT_NOT_FOUND', 'Parsel/tezgâh haritası bulunamadı.');
+        }
+
+        await client.query(
+          `DELETE FROM public.experiment_spatial_cells WHERE layout_id = $1 AND lab_id = $2`,
+          [layoutId, actor.labId]
+        );
+        await client.query(
+          `DELETE FROM public.experiment_spatial_layouts WHERE id = $1 AND experiment_id = $2 AND lab_id = $3`,
+          [layoutId, experimentId, actor.labId]
+        );
+
+        await recordAuditEvent(client, {
+          labId: actor.labId,
+          actorUserId: actor.userId,
+          eventType: 'experiment_spatial_layout.deleted',
+          entityType: 'experiment_spatial_layout',
+          entityId: layoutId,
+          ipAddress: actor.ipAddress,
+          metadata: { experimentId, code: layout.code, name: layout.name },
+        });
+
+        return { deletedId: layoutId, code: layout.code };
+      } catch (err) {
+        mapSpatialPgError(err);
+      }
+    }
+  );
+}
+
 export async function upsertAuthorizedSpatialCells(
   pool: DbPool,
   actor: SpatialLayoutActor,

@@ -163,7 +163,7 @@ export const ModuleManagementPanel: React.FC<ModuleManagementPanelProps> = ({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div className="modules-panel">
       {error && (
         <div className="error-banner" role="alert">
           {error}
@@ -178,48 +178,37 @@ export const ModuleManagementPanel: React.FC<ModuleManagementPanelProps> = ({
       {!registry.canManageModules && (
         <div className="context-banner" role="note">
           <strong>{t('admin.modules.readOnlyBannerTitle')}</strong>{' '}
-          {t('admin.modules.readOnlyBannerPrefix')} <code>lab_admin</code>{' '}
+          {t('admin.modules.readOnlyBannerPrefix')} <code className="mono-code">lab_admin</code>{' '}
           {t('admin.modules.readOnlyBannerSuffix')}
         </div>
       )}
 
-      <section className="card">
-        <div className="section-header" style={{ marginBottom: '0.75rem' }}>
+      <section className="panel modules-panel-section">
+        <div className="section-header modules-panel-header">
           <div>
-            <h4>{t('admin.modules.disciplinesTitle')}</h4>
+            <h3 className="modules-panel-title">{t('admin.modules.disciplinesTitle')}</h3>
             <p className="section-subtitle">{t('admin.modules.disciplinesSubtitle')}</p>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '0.75rem' }}>
+        <div className="modules-panel-disc-grid">
           {registry.disciplines.map((d) => (
-            <div
-              key={d.disciplineKey}
-              style={{
-                border: '1px solid var(--border-color)',
-                borderRadius: '8px',
-                padding: '0.75rem',
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                gap: '0.5rem',
-              }}
-            >
+            <div key={d.disciplineKey} className="modules-panel-disc-card">
               <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                <div className="modules-panel-disc-head">
                   <strong>
                     {locale !== 'tr' && DISCIPLINE_LABEL_KEYS[d.disciplineKey]
                       ? t(DISCIPLINE_LABEL_KEYS[d.disciplineKey]!.name)
                       : d.displayName}
                   </strong>
-                  <span className="badge">
+                  <span className={`badge ${d.isActiveInLab ? 'badge-success' : ''}`}>
                     {d.isActiveInLab ? t('admin.modules.statusActive') : t('admin.modules.statusInactive')}
                   </span>
                 </div>
-                <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '0.25rem' }}>
-                  <code>{d.disciplineKey}</code> • {d.category}
+                <div className="modules-panel-meta">
+                  <code className="mono-code">{d.disciplineKey}</code> • {d.category}
                 </div>
-                <p style={{ fontSize: '0.85rem', marginTop: '0.35rem' }}>
+                <p className="modules-panel-desc">
                   {formatScientificText(
                     locale !== 'tr' && DISCIPLINE_LABEL_KEYS[d.disciplineKey]
                       ? t(DISCIPLINE_LABEL_KEYS[d.disciplineKey]!.desc)
@@ -244,50 +233,40 @@ export const ModuleManagementPanel: React.FC<ModuleManagementPanelProps> = ({
         </div>
       </section>
 
-      <section className="card">
-        <div className="section-header" style={{ marginBottom: '0.75rem' }}>
+      <section className="panel modules-panel-section">
+        <div className="section-header modules-panel-header">
           <div>
-            <h4>{t('admin.modules.modulesTitle')}</h4>
+            <h3 className="modules-panel-title">{t('admin.modules.modulesTitle')}</h3>
             <p className="section-subtitle">{t('admin.modules.modulesSubtitle')}</p>
           </div>
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+        <div className="modules-panel-list">
           {registry.modules.map((m) => {
             const isEnabled = m.lifecycleStatus === 'enabled';
             return (
-              <div
-                key={m.moduleKey}
-                style={{
-                  border: '1px solid var(--border-color)',
-                  borderRadius: '8px',
-                  padding: '0.9rem',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  gap: '1rem',
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ flex: '1 1 420px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div key={m.moduleKey} className="modules-panel-row">
+                <div className="modules-panel-row-body">
+                  <div className="modules-panel-row-head">
                     <strong>
                       {locale !== 'tr' && MODULE_LABEL_KEYS[m.moduleKey]
                         ? t(MODULE_LABEL_KEYS[m.moduleKey]!.name)
                         : m.displayName}
                     </strong>
-                    <code>{m.moduleKey}</code>
+                    <code className="mono-code">{m.moduleKey}</code>
                     <span className="badge">
                       {m.isCore
                         ? t('admin.modules.coreModuleBadge')
                         : t('admin.modules.disciplineModuleBadge')}
                     </span>
-                    <span className="badge">{t(LIFECYCLE_LABEL_KEYS[m.lifecycleStatus])}</span>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                    <span className={`badge ${isEnabled ? 'badge-success' : ''}`}>
+                      {t(LIFECYCLE_LABEL_KEYS[m.lifecycleStatus])}
+                    </span>
+                    <span className="modules-panel-version">
                       v{m.installedVersion ?? m.currentVersion}
                     </span>
                   </div>
-                  <p style={{ fontSize: '0.88rem', marginTop: '0.35rem' }}>
+                  <p className="modules-panel-desc">
                     {formatScientificText(
                       locale !== 'tr' && MODULE_LABEL_KEYS[m.moduleKey]
                         ? t(MODULE_LABEL_KEYS[m.moduleKey]!.desc)
@@ -296,7 +275,7 @@ export const ModuleManagementPanel: React.FC<ModuleManagementPanelProps> = ({
                   </p>
 
                   {m.dependencies.length > 0 && (
-                    <div style={{ fontSize: '0.82rem', marginTop: '0.35rem', color: 'var(--text-secondary)' }}>
+                    <div className="modules-panel-meta">
                       {t('admin.modules.dependenciesLabel')}{' '}
                       {m.dependencies
                         .map(
@@ -308,7 +287,7 @@ export const ModuleManagementPanel: React.FC<ModuleManagementPanelProps> = ({
                   )}
 
                   {m.compatibleDisciplines.length > 0 && (
-                    <div style={{ fontSize: '0.82rem', marginTop: '0.25rem', color: 'var(--text-secondary)' }}>
+                    <div className="modules-panel-meta">
                       {t('admin.modules.compatibleDisciplinesLabel')}{' '}
                       {m.compatibleDisciplines
                         .map((c) => {
@@ -339,7 +318,7 @@ export const ModuleManagementPanel: React.FC<ModuleManagementPanelProps> = ({
                   )}
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div className="modules-panel-row-actions">
                   {m.isCore ? (
                     <span className="badge">{t('admin.modules.cannotDisableBadge')}</span>
                   ) : registry.canManageModules ? (

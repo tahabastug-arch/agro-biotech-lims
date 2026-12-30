@@ -205,7 +205,7 @@ export const enElnWorkflows: Record<keyof typeof trElnWorkflows, string> = {
   'eln.versionDrawer.activateLabel': 'Set protocol status to active',
 
   // Workflows — Header & Tabs
-  'workflows.heading': 'End-to-End Scientific Workflows & Provenance (Y14)',
+  'workflows.heading': 'End-to-End Scientific Workflows & Provenance',
   'workflows.subtitle':
     'Full traceability from genetic material through in vitro culture, experimental observations, scientific datasets, data summaries, and PDF/DOCX reporting.',
   'workflows.tabs.workflows': 'Workflows ({count})',

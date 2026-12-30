@@ -10,16 +10,32 @@
   /* Surfaces */
   --bg-canvas: #f6f8fa;
   --bg-page: var(--bg-canvas);
+  --bg-sidebar: #f5f5f7;
+  --bg-sidebar-hover: rgba(11, 31, 42, 0.055);
+  --bg-sidebar-active: rgba(15, 110, 86, 0.11);
+  --bg-control: #eef1f4;
+  --bg-control-hover: #e5eaef;
   --bg-subtle: #eff3f6;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
   --bg-hover: #f0f4f7;
   --bg-backdrop: rgba(11, 31, 42, 0.46);
+  --bg-glass: rgba(255, 255, 255, 0.8);
+  --bg-glass-strong: rgba(255, 255, 255, 0.92);
+  --blur-sm: 12px;
+  --blur-md: 20px;
+
+  /* Browser Surface Parity */
+  --selection-bg: rgba(15, 110, 86, 0.18);
+  --selection-text: var(--text-primary);
+  --scrollbar-thumb: rgba(78, 98, 112, 0.24);
+  --scrollbar-thumb-hover: rgba(78, 98, 112, 0.42);
 
   /* Borders & Dividers */
   --border-default: #d8e1e8;
   --border-color: var(--border-default);
   --border-subtle: #e6ecf1;
+  --border-sidebar: #e2e6eb;
   --border-strong: #bac7d2;
 
   /* Typography Ink */
@@ -28,12 +44,13 @@
   --text-muted: #738594;
   --text-inverse: #ffffff;
 
-  /* Primary Accent */
+  /* Primary Accent (Shared Brand Core: Biotech Emerald) */
   --accent: #0f6e56;
   --accent-primary: var(--accent);
   --accent-hover: #0b5643;
   --accent-primary-hover: var(--accent-hover);
   --accent-tint: #e6f4ef;
+  --accent-soft: var(--accent-tint);
   --focus-ring: rgba(15, 110, 86, 0.24);
 
   /* Semantic Status — Success / Valid */
@@ -47,6 +64,7 @@
   --status-warning-border: #f6d299;
 
   /* Semantic Status — Danger / Error */
+  --status-danger: #b42318;
   --status-danger-text: #b42318;
   --status-danger-bg: #feeceb;
   --status-danger-border: #f5b7b1;
@@ -101,6 +119,11 @@
   --text-xl: 1.25rem;    /* 20px */
   --text-2xl: 1.5rem;    /* 24px */
 
+  /* Line Heights */
+  --leading-tight: 1.25;
+  --leading-normal: 1.45;
+  --leading-relaxed: 1.6;
+
   /* Spacing Scale (4px base) */
   --space-1: 4px;
   --space-2: 8px;
@@ -110,28 +133,47 @@
   --space-6: 24px;
   --space-8: 32px;
   --space-10: 40px;
+  --space-12: 48px;
+
+  /* Layout & Breakpoints (Reference Contract: sm=640px, md=768px, lg=1024px, xl=1280px) */
+  --content-max-w: 1440px;
 
   /* Radii */
   --radius-xs: 4px;
   --radius-sm: 6px;
+  --radius-nav: 7px;
   --radius-md: 8px;
   --radius-lg: 10px;
+  --radius-xl: 12px;
   --radius-full: 999px;
+
+  /* Motion */
+  --duration-fast: 120ms;
+  --duration-normal: 180ms;
+  --duration-slow: 260ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
 
   /* Z-Index Layers */
   --z-base: 1;
   --z-sticky: 20;
   --z-header: 40;
+  --z-popover: 600;
   --z-drawer: 900;
   --z-modal: 1000;
   --z-toast: 1100;
 
-  /* Subtle Shadows */
+  /* Subtle Shadows, Depth & Focus Ring */
+  --shadow-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.78);
   --shadow-xs: 0 1px 2px rgba(11, 31, 42, 0.05);
   --shadow-sm: 0 2px 6px rgba(11, 31, 42, 0.06);
   --shadow-md: 0 8px 24px rgba(11, 31, 42, 0.08);
   --shadow-lg: 0 18px 42px rgba(11, 31, 42, 0.16);
-  --shadow-drawer: -8px 0 28px rgba(11, 31, 42, 0.12);
+  --shadow-floating: 0 1px 2px rgba(11, 31, 42, 0.05), 0 8px 20px -4px rgba(11, 31, 42, 0.09);
+  --shadow-popover: 0 1px 2px rgba(11, 31, 42, 0.06), 0 12px 30px -6px rgba(11, 31, 42, 0.14), 0 0 0 1px rgba(11, 31, 42, 0.04);
+  --shadow-command: 0 2px 6px rgba(11, 31, 42, 0.08), 0 24px 60px -12px rgba(11, 31, 42, 0.24), 0 0 0 1px rgba(11, 31, 42, 0.05);
+  --shadow-drawer: -8px 0 30px rgba(11, 31, 42, 0.12);
+  --shadow-focus: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--focus-ring);
 }
 
 [data-theme='dark'] {
@@ -140,16 +182,32 @@
   /* Surfaces */
   --bg-canvas: #0b0d0e;
   --bg-page: var(--bg-canvas);
+  --bg-sidebar: #141619;
+  --bg-sidebar-hover: rgba(242, 245, 247, 0.06);
+  --bg-sidebar-active: rgba(34, 197, 139, 0.15);
+  --bg-control: #1a1f24;
+  --bg-control-hover: #21272d;
   --bg-subtle: #111416;
   --bg-surface: #161a1d;
   --bg-elevated: #1c2125;
   --bg-hover: #1d2328;
   --bg-backdrop: rgba(4, 6, 7, 0.68);
+  --bg-glass: rgba(22, 26, 29, 0.78);
+  --bg-glass-strong: rgba(28, 33, 37, 0.9);
+  --blur-sm: 12px;
+  --blur-md: 20px;
+
+  /* Browser Surface Parity */
+  --selection-bg: rgba(34, 197, 139, 0.26);
+  --selection-text: var(--text-primary);
+  --scrollbar-thumb: rgba(141, 152, 160, 0.24);
+  --scrollbar-thumb-hover: rgba(141, 152, 160, 0.42);
 
   /* Borders & Dividers */
   --border-default: #262c30;
   --border-color: var(--border-default);
   --border-subtle: #1e2428;
+  --border-sidebar: #22272c;
   --border-strong: #374147;
 
   /* Typography Ink */
@@ -158,12 +216,13 @@
   --text-muted: #636e76;
   --text-inverse: #0b0d0e;
 
-  /* Primary Accent */
+  /* Primary Accent (Shared Brand Core: Biotech Emerald) */
   --accent: #22c58b;
   --accent-primary: var(--accent);
   --accent-hover: #19ad78;
   --accent-primary-hover: var(--accent-hover);
   --accent-tint: rgba(34, 197, 139, 0.14);
+  --accent-soft: var(--accent-tint);
   --focus-ring: rgba(34, 197, 139, 0.28);
 
   /* Semantic Status — Success / Valid */
@@ -177,6 +236,7 @@
   --status-warning-border: rgba(251, 191, 36, 0.3);
 
   /* Semantic Status — Danger / Error */
+  --status-danger: #f87171;
   --status-danger-text: #f87171;
   --status-danger-bg: rgba(248, 113, 113, 0.12);
   --status-danger-border: rgba(248, 113, 113, 0.32);
@@ -217,10 +277,36 @@
   --chart-series-7: #818cf8;
   --chart-series-8: #22d3ee;
 
-  /* Subtle Shadows */
+  /* Subtle Shadows, Depth & Focus Ring */
+  --shadow-inset-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
   --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.36);
   --shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
   --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.56);
-  --shadow-drawer: -10px 0 32px rgba(0, 0, 0, 0.5);
+  --shadow-floating: 0 1px 2px rgba(0, 0, 0, 0.34), 0 8px 20px -4px rgba(0, 0, 0, 0.44), var(--shadow-inset-highlight);
+  --shadow-popover: 0 2px 4px rgba(0, 0, 0, 0.4), 0 14px 36px -6px rgba(0, 0, 0, 0.62), var(--shadow-inset-highlight);
+  --shadow-command: 0 4px 10px rgba(0, 0, 0, 0.48), 0 28px 72px -12px rgba(0, 0, 0, 0.78), var(--shadow-inset-highlight);
+  --shadow-drawer: -10px 0 36px rgba(0, 0, 0, 0.54), var(--shadow-inset-highlight);
+  --shadow-focus: 0 0 0 2px var(--bg-surface), 0 0 0 4px var(--focus-ring);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root,
+  [data-theme='light'],
+  [data-theme='dark'] {
+    --bg-glass: var(--bg-surface);
+    --bg-glass-strong: var(--bg-elevated);
+    --blur-sm: 0px;
+    --blur-md: 0px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  [data-theme='light'],
+  [data-theme='dark'] {
+    --duration-fast: 80ms;
+    --duration-normal: 100ms;
+    --duration-slow: 120ms;
+  }
 }

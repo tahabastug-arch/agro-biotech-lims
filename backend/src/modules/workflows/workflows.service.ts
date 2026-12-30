@@ -396,12 +396,23 @@ export async function updateWorkflowStatus(
       throw new AppError(404, 'WORKFLOW_NOT_FOUND', 'Araştırma iş akışı bulunamadı.');
     }
     const previousStatus = curRes.rows[0]!.status;
+    const isReopening =
+      (previousStatus === 'completed' || previousStatus === 'cancelled') &&
+      input.status !== previousStatus;
+
+    if (isReopening && actor.role !== 'lab_admin') {
+      throw new AppError(
+        403,
+        'FORBIDDEN_WORKFLOW_REOPEN',
+        'Tamamlanmış veya iptal edilmiş iş akışını yalnızca laboratuvar yöneticisi (lab_admin) yeniden açabilir.'
+      );
+    }
 
     await client.query(
       `UPDATE public.research_workflows
        SET status = $1,
            started_at = CASE WHEN $1 = 'active' AND started_at IS NULL THEN now() ELSE started_at END,
-           completed_at = CASE WHEN $1 = 'completed' THEN now() ELSE completed_at END,
+           completed_at = CASE WHEN $1 = 'completed' THEN now() WHEN $1 IN ('draft', 'active', 'on_hold') THEN NULL ELSE completed_at END,
            version = version + 1,
            updated_at = now()
        WHERE id = $2 AND lab_id = $3`,
@@ -420,12 +431,266 @@ export async function updateWorkflowStatus(
       actorUserId: actor.userId,
       entityType: 'research_workflow',
       entityId: workflowId,
-      eventType: 'research_workflow.status_changed',
+      eventType: isReopening ? 'research_workflow.reopened' : 'research_workflow.status_changed',
       metadata: { beforeStatus: previousStatus, afterStatus: input.status },
     });
 
     const detail = await getWorkflowDetailInTx(client, actor.labId, workflowId);
     return detail.workflow;
+  });
+}
+
+export async function updateWorkflow(
+  pool: DbPool,
+  actor: WorkflowActor,
+  workflowId: string,
+  input: {
+    title?: string | undefined;
+    description?: string | null | undefined;
+    targetEndDate?: string | null | undefined;
+    leadUserId?: string | undefined;
+    enforceStageOrder?: boolean | undefined;
+    notes?: string | null | undefined;
+    status?: WorkflowStatus | undefined;
+  }
+): Promise<ResearchWorkflow> {
+  assertCanWrite(actor, 'iş akışı düzenleme');
+
+  return withWorkflowDb(pool, actor, async (client) => {
+    const curRes = await client.query<{
+      id: string;
+      status: WorkflowStatus;
+      title: string;
+    }>(
+      `SELECT id, status, title FROM public.research_workflows WHERE id = $1 AND lab_id = $2 FOR UPDATE`,
+      [workflowId, actor.labId]
+    );
+    const cur = curRes.rows[0];
+    if (!cur) {
+      throw new AppError(404, 'WORKFLOW_NOT_FOUND', 'Araştırma iş akışı bulunamadı.');
+    }
+
+    const isReopening =
+      (cur.status === 'completed' || cur.status === 'cancelled') &&
+      input.status !== undefined &&
+      input.status !== cur.status;
+
+    if (isReopening && actor.role !== 'lab_admin') {
+      throw new AppError(
+        403,
+        'FORBIDDEN_WORKFLOW_REOPEN',
+        'Tamamlanmış veya iptal edilmiş iş akışını yalnızca laboratuvar yöneticisi (lab_admin) yeniden açabilir.'
+      );
+    }
+
+    const setClauses: string[] = [];
+    const values: unknown[] = [];
+
+    if (input.title !== undefined) {
+      values.push(input.title.trim());
+      setClauses.push(`title = $${values.length}`);
+    }
+    if (input.description !== undefined) {
+      values.push(input.description?.trim() ? input.description.trim() : null);
+      setClauses.push(`description = $${values.length}`);
+    }
+    if (input.targetEndDate !== undefined) {
+      values.push(input.targetEndDate?.trim() ? input.targetEndDate.trim() : null);
+      setClauses.push(`target_end_date = $${values.length}::date`);
+    }
+    if (input.leadUserId !== undefined) {
+      values.push(input.leadUserId);
+      setClauses.push(`lead_user_id = $${values.length}`);
+    }
+    if (input.enforceStageOrder !== undefined) {
+      values.push(input.enforceStageOrder);
+      setClauses.push(`enforce_stage_order = $${values.length}`);
+    }
+    if (input.notes !== undefined) {
+      values.push(input.notes?.trim() ? input.notes.trim() : null);
+      setClauses.push(`notes = $${values.length}`);
+    }
+    if (input.status !== undefined) {
+      values.push(input.status);
+      setClauses.push(`status = $${values.length}`);
+      if (input.status === 'active') {
+        setClauses.push(`started_at = COALESCE(started_at, now())`);
+        setClauses.push(`completed_at = NULL`);
+      } else if (input.status === 'completed') {
+        setClauses.push(`completed_at = now()`);
+      } else if (input.status === 'draft' || input.status === 'on_hold') {
+        setClauses.push(`completed_at = NULL`);
+      }
+    }
+
+    if (setClauses.length > 0) {
+      setClauses.push('version = version + 1', 'updated_at = now()');
+      values.push(workflowId, actor.labId);
+      await client.query(
+        `UPDATE public.research_workflows
+         SET ${setClauses.join(', ')}
+         WHERE id = $${values.length - 1} AND lab_id = $${values.length}`,
+        values
+      );
+
+      await recordAuditEvent(client, {
+        labId: actor.labId,
+        actorUserId: actor.userId,
+        entityType: 'research_workflow',
+        entityId: workflowId,
+        eventType: isReopening ? 'research_workflow.reopened' : 'research_workflow.updated',
+        metadata: {
+          previousStatus: cur.status,
+          newStatus: input.status ?? cur.status,
+          updatedFields: Object.keys(input).filter(
+            (k) => input[k as keyof typeof input] !== undefined
+          ),
+        },
+      });
+    }
+
+    const detail = await getWorkflowDetailInTx(client, actor.labId, workflowId);
+    return detail.workflow;
+  });
+}
+
+export async function deleteWorkflow(
+  pool: DbPool,
+  actor: WorkflowActor,
+  workflowId: string,
+  options?: { force?: boolean }
+): Promise<{ deletedId: string; workflowCode: string; cleanedDependencies: Record<string, number> }> {
+  if (actor.role !== 'lab_admin') {
+    throw new AppError(
+      403,
+      'FORBIDDEN_WORKFLOW_DELETE',
+      'Araştırma iş akışını kalıcı olarak yalnızca laboratuvar yöneticisi (lab_admin) silebilir.'
+    );
+  }
+
+  return withWorkflowDb(pool, actor, async (client) => {
+    const curRes = await client.query<{
+      id: string;
+      workflow_code: string;
+      title: string;
+      status: WorkflowStatus;
+    }>(
+      `SELECT id, workflow_code, title, status
+       FROM public.research_workflows
+       WHERE id = $1 AND lab_id = $2
+       FOR UPDATE`,
+      [workflowId, actor.labId]
+    );
+    const cur = curRes.rows[0];
+    if (!cur) {
+      throw new AppError(404, 'WORKFLOW_NOT_FOUND', 'Silinecek araştırma iş akışı bulunamadı.');
+    }
+
+    const depRes = await client.query<{
+      links: number;
+      observations: number;
+      reports: number;
+      completed_stages: number;
+    }>(
+      `SELECT
+         (SELECT COUNT(*)::int FROM public.research_workflow_links WHERE workflow_id = $1 AND lab_id = $2) AS links,
+         (SELECT COUNT(*)::int FROM public.experiment_observations WHERE workflow_id = $1 AND lab_id = $2) AS observations,
+         (SELECT COUNT(*)::int FROM public.scientific_reports WHERE workflow_id = $1 AND lab_id = $2) AS reports,
+         (SELECT COUNT(*)::int FROM public.research_workflow_stages WHERE workflow_id = $1 AND lab_id = $2 AND status = 'completed') AS completed_stages`,
+      [workflowId, actor.labId]
+    );
+
+    const counts = depRes.rows[0] ?? {
+      links: 0,
+      observations: 0,
+      reports: 0,
+      completed_stages: 0,
+    };
+    const dependencies: Record<string, number> = {};
+    if (counts.links > 0) dependencies.links = counts.links;
+    if (counts.observations > 0) dependencies.observations = counts.observations;
+    if (counts.reports > 0) dependencies.reports = counts.reports;
+    if (counts.completed_stages > 0) dependencies.completedStages = counts.completed_stages;
+
+    const totalDependencies = Object.values(dependencies).reduce((sum, n) => sum + n, 0);
+
+    if (totalDependencies > 0 && !options?.force) {
+      throw new AppError(
+        409,
+        'WORKFLOW_HAS_DEPENDENCIES',
+        `Bu iş akışına bağlı ${totalDependencies} kayıt/tamamlanmış aşama bulunuyor (${Object.entries(dependencies)
+          .map(([k, v]) => `${k}: ${v}`)
+          .join(', ')}). Kalıcı silmek için zorunlu silmeyi (force=true) onaylayın veya iş akışını arşivleyin.`,
+        {
+          totalDependencies,
+          dependencies,
+          canForceDelete: true,
+          canArchive: cur.status !== 'cancelled',
+        }
+      );
+    }
+
+    try {
+      await client.query(
+        `UPDATE public.experiment_observations SET workflow_id = NULL WHERE workflow_id = $1 AND lab_id = $2`,
+        [workflowId, actor.labId]
+      );
+      await client.query(
+        `UPDATE public.scientific_reports SET workflow_id = NULL WHERE workflow_id = $1 AND lab_id = $2`,
+        [workflowId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.research_workflow_links WHERE workflow_id = $1 AND lab_id = $2`,
+        [workflowId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.research_workflow_history WHERE workflow_id = $1 AND lab_id = $2`,
+        [workflowId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.research_workflow_stages WHERE workflow_id = $1 AND lab_id = $2`,
+        [workflowId, actor.labId]
+      );
+      await client.query(
+        `DELETE FROM public.research_workflows WHERE id = $1 AND lab_id = $2`,
+        [workflowId, actor.labId]
+      );
+    } catch (err) {
+      const pgErr = err as { code?: string };
+      if (pgErr?.code === '23503') {
+        throw new AppError(
+          409,
+          'WORKFLOW_HAS_PROTECTED_DEPENDENCIES',
+          'Bu iş akışına bağlı korumalı kayıtlar bulunduğu için kalıcı olarak silinemez. Bunun yerine iş akışını arşivleyin.',
+          {
+            canForceDelete: false,
+            canArchive: cur.status !== 'cancelled',
+          }
+        );
+      }
+      throw err;
+    }
+
+    await recordAuditEvent(client, {
+      labId: actor.labId,
+      actorUserId: actor.userId,
+      entityType: 'research_workflow',
+      entityId: workflowId,
+      eventType: 'research_workflow.deleted',
+      metadata: {
+        workflowCode: cur.workflow_code,
+        title: cur.title,
+        previousStatus: cur.status,
+        force: Boolean(options?.force),
+        cleanedDependencies: dependencies,
+      },
+    });
+
+    return {
+      deletedId: workflowId,
+      workflowCode: cur.workflow_code,
+      cleanedDependencies: dependencies,
+    };
   });
 }
 

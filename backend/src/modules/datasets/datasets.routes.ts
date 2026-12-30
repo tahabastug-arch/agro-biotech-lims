@@ -16,6 +16,7 @@ import {
   createAuthorizedObservation,
   createAuthorizedRevision,
   createAuthorizedVariable,
+  deleteAuthorizedDataset,
   exportAuthorizedDataDictionaryCsv,
   exportAuthorizedDatasetCsv,
   finalizeAuthorizedDataset,
@@ -23,6 +24,7 @@ import {
   listAuthorizedDatasets,
   listAuthorizedObservations,
   previewAuthorizedCsvImport,
+  reopenAuthorizedDataset,
   softArchiveAuthorizedObservation,
   softDeleteAuthorizedMeasurement,
   updateAuthorizedDataset,
@@ -355,6 +357,42 @@ export async function registerDatasetRoutes(
       id
     );
     return { dataset };
+  });
+
+  app.post('/datasets/:id/reopen', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const dataset = await reopenAuthorizedDataset(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+      },
+      id
+    );
+    return { dataset };
+  });
+
+  app.delete('/datasets/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedDataset(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+      },
+      id,
+      { force }
+    );
   });
 
   app.post('/datasets/:id/validate', { preHandler: [requireAuth] }, async (request) => {

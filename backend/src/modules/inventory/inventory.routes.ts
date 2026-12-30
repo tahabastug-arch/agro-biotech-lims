@@ -9,6 +9,7 @@ import {
   createAuthorizedInventoryItem,
   createAuthorizedInventoryLot,
   createAuthorizedStorageLocation,
+  deleteAuthorizedInventoryItem,
   getAuthorizedInventoryAlerts,
   getAuthorizedInventoryItemById,
   getAuthorizedInventoryLotById,
@@ -25,6 +26,7 @@ import {
 import {
   assignAuthorizedStorageSlot,
   createAuthorizedStorageContainer,
+  deleteAuthorizedStorageContainer,
   getAuthorizedStorageContainerById,
   listAuthorizedStorageContainers,
   moveAuthorizedStorageSlot,
@@ -491,6 +493,23 @@ export async function registerInventoryRoutes(
     return { item };
   });
 
+  app.delete('/inventory/items/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    return deleteAuthorizedInventoryItem(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? 'unknown',
+      },
+      id
+    );
+  });
+
   // Lots
   app.post('/inventory/lots', { preHandler: [requireAuth] }, async (request, reply) => {
     const auth = request.sessionContext!;
@@ -849,4 +868,24 @@ export async function registerInventoryRoutes(
     { preHandler: [requireAuth] },
     handleRemoveSlot
   );
+
+  app.delete('/inventory/containers/:id', { preHandler: [requireAuth] }, async (request) => {
+    const auth = request.sessionContext!;
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedStorageContainer(
+      deps.pool,
+      {
+        sessionTokenHash: auth.tokenHash,
+        userId: auth.user.id,
+        labId: auth.activeLab.id,
+        role: auth.activeLab.role,
+        ipAddress: request.ip,
+        userAgent: request.headers['user-agent'] ?? 'unknown',
+      },
+      id,
+      { force }
+    );
+  });
 }

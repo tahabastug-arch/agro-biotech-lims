@@ -6,6 +6,8 @@ import {
   createRecurringEquipmentReservationApi,
   createRecurringResourceReservationApi,
   createResourceReservationApi,
+  deleteBookableResourceApi,
+  deleteResourceReservationApi,
   downloadReservationsCalendarIcsApi,
   listBookableResourcesApi,
   listResourceReservationsApi,
@@ -24,6 +26,7 @@ import type {
   ResourceReservationItem,
   StorageLocationItem,
 } from '../types/api.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import { Drawer } from './ui/Drawer.js';
 import { useI18n, type TranslationKey } from '../i18n/index.js';
 
@@ -251,7 +254,7 @@ export const RecurringReservationDrawer: React.FC<RecurringReservationDrawerProp
         {conflicts.length > 0 && (
           <div className="ui-subcard small-text" data-testid="recurring-conflicts-list">
             <strong>{t('resources.recurring.conflictsTitle', { count: conflicts.length })}</strong>
-            <ul style={{ margin: '0.35rem 0 0 1.1rem', padding: 0 }}>
+            <ul className="reservations-conflicts-list">
               {conflicts.map((c) => (
                 <li key={`${c.date}-${c.conflictingReservationId}`}>
                   <span className="mono-code">{c.date}</span> — {c.conflictingTitle}
@@ -322,7 +325,7 @@ export const RecurringReservationDrawer: React.FC<RecurringReservationDrawerProp
         {(recurrenceRule === 'weekly' || recurrenceRule === 'biweekly') && (
           <div className="form-field">
             <span>{t('resources.recurring.weekdaysLabel')}</span>
-            <div className="ui-action-row" style={{ flexWrap: 'wrap' }}>
+            <div className="reservations-weekdays-row">
               {WEEKDAY_OPTIONS.map((d) => {
                 const active = daysOfWeek.includes(d.value);
                 return (
@@ -330,7 +333,7 @@ export const RecurringReservationDrawer: React.FC<RecurringReservationDrawerProp
                     key={d.value}
                     type="button"
                     onClick={() => toggleDay(d.value)}
-                    className={`ui-tab-pill ${active ? 'active' : ''}`}
+                    className={`tab-btn ${active ? 'active' : ''}`}
                   >
                     {t(d.key)}
                   </button>
@@ -459,6 +462,21 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
 }) => {
   const { t, formatDate } = useI18n();
   const canWrite = activeLab.role !== 'viewer';
+  const isLabAdmin = activeLab.role === 'lab_admin';
+  const [editDrawerOpen, setEditDrawerOpen] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editForm, setEditForm] = useState({
+    name: '',
+    capacity: '',
+    status: 'available' as BookableResourceStatus,
+    bookingNotes: '',
+    isActive: true,
+  });
+  const [deleteTarget, setDeleteTarget] = useState<
+    | { kind: 'resource'; id: string; label: string; isActive: boolean }
+    | { kind: 'reservation'; id: string; label: string }
+    | null
+  >(null);
   const [resources, setResources] = useState<BookableResourceItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -667,17 +685,16 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
   );
 
   return (
-    <div className="section-stack" data-testid="resource-reservations-panel">
-      <div className="ui-toolbar-row" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
-        <div className="small-text text-muted">
+    <div className="module-section reservations-panel" data-testid="resource-reservations-panel">
+      <div className="section-header reservations-toolbar">
+        <div className="small-text text-muted tabular-nums">
           {t('resources.summaryPrefix')} <strong>{resources.length}</strong>{' '}
           {t('resources.summarySuffix', { available: availableCount })}
         </div>
-        <div className="ui-action-row" style={{ flexWrap: 'wrap' }}>
+        <div className="section-actions reservations-actions">
           <select
             aria-label={t('resources.icsScopeAria')}
-            className="ui-select ui-input-sm"
-            style={{ width: 'auto' }}
+            className="ui-select ui-input-sm reservations-select-auto"
             value={icsScope}
             onChange={(e) => setIcsScope(e.target.value as 'lab' | 'mine')}
           >
@@ -755,7 +772,7 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
         </select>
       </div>
 
-      <div className="table-responsive">
+      <div className="table-wrap">
         <table className="data-table">
           <thead>
             <tr>
@@ -763,10 +780,10 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
               <th>{t('resources.table.name')}</th>
               <th>{t('resources.table.type')}</th>
               <th>{t('resources.table.locationEquipment')}</th>
-              <th>{t('resources.table.capacity')}</th>
+              <th className="col-numeric">{t('resources.table.capacity')}</th>
               <th>{t('resources.table.status')}</th>
-              <th>{t('resources.table.upcoming')}</th>
-              <th>{t('resources.table.actions')}</th>
+              <th className="col-numeric">{t('resources.table.upcoming')}</th>
+              <th className="col-actions">{t('resources.table.actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -792,14 +809,14 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
                     data-testid={`resource-row-${r.code}`}
                   >
                     <td className="mono-code">{r.code}</td>
-                    <td>
+                    <td className="reservations-cell-text">
                       <strong>{r.name}</strong>
                       {r.bookingNotes && (
                         <div className="small-text text-muted">{r.bookingNotes}</div>
                       )}
                     </td>
                     <td>{t(RESOURCE_TYPE_KEYS[r.resourceType])}</td>
-                    <td className="small-text">
+                    <td className="small-text reservations-cell-text">
                       {r.locationName || '—'}
                       {r.equipmentCode && (
                         <div className="text-muted mono-code">
@@ -807,15 +824,15 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
                         </div>
                       )}
                     </td>
-                    <td>{r.capacity ?? '—'}</td>
+                    <td className="col-numeric">{r.capacity ?? '—'}</td>
                     <td>
                       <span className={`badge ${RESOURCE_STATUS_BADGE[r.status]}`}>
                         {t(RESOURCE_STATUS_KEYS[r.status])}
                       </span>
                     </td>
-                    <td className="mono-code">{r.upcomingReservationCount}</td>
-                    <td>
-                      <div className="ui-action-row">
+                    <td className="col-numeric mono-code">{r.upcomingReservationCount}</td>
+                    <td className="col-actions">
+                      <div className="reservations-row-actions">
                         <button
                           type="button"
                           className="btn-secondary btn-sm"
@@ -835,24 +852,23 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
       </div>
 
       {selectedResource && (
-        <div className="ui-card section-stack" data-testid="selected-resource-detail">
-          <div className="ui-toolbar-row" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div className="panel reservations-detail-card" data-testid="selected-resource-detail">
+          <div className="section-header reservations-detail-header">
             <div>
-              <div className="ui-action-row" style={{ gap: '0.5rem' }}>
+              <div className="reservations-detail-badges">
                 <span className="mono-code small-text text-muted">{selectedResource.code}</span>
                 <span className={`badge ${RESOURCE_STATUS_BADGE[selectedResource.status]}`}>
                   {t(RESOURCE_STATUS_KEYS[selectedResource.status])}
                 </span>
               </div>
-              <h3 style={{ margin: '0.25rem 0 0' }}>{selectedResource.name}</h3>
+              <h3 className="reservations-detail-title">{selectedResource.name}</h3>
             </div>
-            <div className="ui-action-row" style={{ flexWrap: 'wrap' }}>
+            <div className="section-actions reservations-actions">
               {canWrite && (
                 <>
                   <select
                     aria-label={t('resources.detail.statusSelectAria')}
-                    className="ui-select ui-input-sm"
-                    style={{ width: 'auto' }}
+                    className="ui-select ui-input-sm reservations-select-auto"
                     value={selectedResource.status}
                     onChange={(e) =>
                       void handleStatusChange(
@@ -889,6 +905,42 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
                   >
                     {t('resources.detail.recurringReserveBtn')}
                   </button>
+                  {isLabAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        className="secondary-btn"
+                        data-testid="resource-edit-btn"
+                        onClick={() => {
+                          setEditForm({
+                            name: selectedResource.name,
+                            capacity: selectedResource.capacity !== null ? String(selectedResource.capacity) : '',
+                            status: selectedResource.status,
+                            bookingNotes: selectedResource.bookingNotes ?? '',
+                            isActive: selectedResource.isActive,
+                          });
+                          setEditDrawerOpen(true);
+                        }}
+                      >
+                        {t('adminCrud.actions.edit')}
+                      </button>
+                      <button
+                        type="button"
+                        className="ui-btn-danger"
+                        data-testid="resource-delete-btn"
+                        onClick={() =>
+                          setDeleteTarget({
+                            kind: 'resource',
+                            id: selectedResource.id,
+                            label: `${selectedResource.code} — ${selectedResource.name}`,
+                            isActive: selectedResource.isActive,
+                          })
+                        }
+                      >
+                        {t('adminCrud.actions.delete')}
+                      </button>
+                    </>
+                  )}
                 </>
               )}
               <button
@@ -902,16 +954,16 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
             </div>
           </div>
 
-          <div className="table-responsive">
+          <div className="table-wrap">
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>{t('resources.resTable.timeRange')}</th>
+                  <th className="tabular-nums">{t('resources.resTable.timeRange')}</th>
                   <th>{t('resources.resTable.titlePurpose')}</th>
                   <th>{t('resources.resTable.reservedBy')}</th>
                   <th>{t('resources.resTable.series')}</th>
                   <th>{t('resources.resTable.status')}</th>
-                  <th>{t('resources.resTable.actions')}</th>
+                  <th className="col-actions">{t('resources.resTable.actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -930,11 +982,11 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
                 ) : (
                   reservations.map((resItem) => (
                     <tr key={resItem.id}>
-                      <td className="mono-code small-text">
+                      <td className="mono-code tabular-nums small-text">
                         {formatDate(resItem.startsAt, DATE_TIME_OPTIONS)} →{' '}
                         {formatDate(resItem.endsAt, DATE_TIME_OPTIONS)}
                       </td>
-                      <td>
+                      <td className="reservations-cell-text">
                         <strong>{resItem.title}</strong>
                         <div className="small-text text-muted">{resItem.purpose}</div>
                       </td>
@@ -967,16 +1019,34 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
                               : t('resources.bookingStatus.completed')}
                         </span>
                       </td>
-                      <td>
-                        {canWrite && resItem.status === 'confirmed' && (
-                          <button
-                            type="button"
-                            className="btn-secondary btn-sm"
-                            onClick={() => void handleCancelReservation(resItem.id)}
-                          >
-                            {t('resources.resTable.cancelBtn')}
-                          </button>
-                        )}
+                      <td className="col-actions">
+                        <div className="sample-row-actions">
+                          {canWrite && resItem.status === 'confirmed' && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-sm"
+                              onClick={() => void handleCancelReservation(resItem.id)}
+                            >
+                              {t('resources.resTable.cancelBtn')}
+                            </button>
+                          )}
+                          {isLabAdmin && (
+                            <button
+                              type="button"
+                              className="ui-btn-danger"
+                              data-testid={`resource-reservation-delete-${resItem.id}`}
+                              onClick={() =>
+                                setDeleteTarget({
+                                  kind: 'reservation',
+                                  id: resItem.id,
+                                  label: resItem.title,
+                                })
+                              }
+                            >
+                              {t('adminCrud.actions.delete')}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
@@ -1275,6 +1345,125 @@ export const ResourceReservationsPanel: React.FC<ResourceReservationsPanelProps>
           }}
         />
       )}
+      <Drawer
+        open={editDrawerOpen}
+        onClose={() => setEditDrawerOpen(false)}
+        title={t('adminCrud.editDrawer.title')}
+        subtitle={t('adminCrud.editDrawer.subtitle')}
+        footer={
+          <div className="drawer-footer-actions">
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => setEditDrawerOpen(false)}
+              disabled={editSaving}
+            >
+              {t('adminCrud.actions.cancel')}
+            </button>
+            <button
+              type="button"
+              className="primary-btn"
+              data-testid="resource-edit-save-btn"
+              disabled={editSaving || !selectedResource || !editForm.name.trim()}
+              onClick={async () => {
+                if (!selectedResource) return;
+                setEditSaving(true);
+                setError(null);
+                try {
+                  await updateBookableResourceApi(selectedResource.id, {
+                    name: editForm.name.trim(),
+                    capacity: editForm.capacity.trim() ? Number(editForm.capacity) : null,
+                    status: editForm.status,
+                    bookingNotes: editForm.bookingNotes.trim() || null,
+                    isActive: editForm.isActive,
+                  });
+                  setNotice(t('adminCrud.feedback.updated', { label: selectedResource.code }));
+                  setEditDrawerOpen(false);
+                  await loadResources();
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t('api.error.requestFailed'));
+                } finally {
+                  setEditSaving(false);
+                }
+              }}
+            >
+              {editSaving ? t('adminCrud.actions.saving') : t('adminCrud.actions.save')}
+            </button>
+          </div>
+        }
+      >
+        <div className="phase2-drawer-body">
+          <label className="field-label">
+            <span>{t('adminCrud.fields.name')}</span>
+            <input
+              type="text"
+              className="ui-input"
+              value={editForm.name}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, name: e.target.value }))}
+            />
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.status')}</span>
+            <select
+              className="ui-select"
+              value={editForm.status}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, status: e.target.value as BookableResourceStatus }))}
+            >
+              {(Object.entries(RESOURCE_STATUS_KEYS) as Array<[BookableResourceStatus, TranslationKey]>).map(([k, labelKey]) => (
+                <option key={k} value={k}>
+                  {t(labelKey)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="field-label">
+            <span>{t('adminCrud.fields.notes')}</span>
+            <textarea
+              className="ui-textarea"
+              rows={3}
+              value={editForm.bookingNotes}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, bookingNotes: e.target.value }))}
+            />
+          </label>
+          <label className="checkbox-inline">
+            <input
+              type="checkbox"
+              checked={editForm.isActive}
+              onChange={(e) => setEditForm((prev) => ({ ...prev, isActive: e.target.checked }))}
+            />
+            <span>{t('adminCrud.actions.activate')}</span>
+          </label>
+        </div>
+      </Drawer>
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        itemLabel={deleteTarget?.label ?? ''}
+        testIdPrefix="resource"
+        onConfirmDelete={async (force) => {
+          if (!deleteTarget) return;
+          if (deleteTarget.kind === 'resource') {
+            await deleteBookableResourceApi(deleteTarget.id, force);
+            setNotice(t('adminCrud.feedback.deleted', { label: deleteTarget.label }));
+            setSelectedResource(null);
+            await loadResources();
+          } else {
+            await deleteResourceReservationApi(deleteTarget.id);
+            setNotice(t('adminCrud.feedback.deleted', { label: deleteTarget.label }));
+            if (selectedResource) await loadReservations(selectedResource.id);
+          }
+        }}
+        onArchiveInstead={
+          deleteTarget?.kind === 'resource' && deleteTarget.isActive
+            ? async () => {
+                await updateBookableResourceApi(deleteTarget.id, { isActive: false });
+                setNotice(t('adminCrud.feedback.archived', { label: deleteTarget.label }));
+                await loadResources();
+              }
+            : undefined
+        }
+      />
     </div>
   );
 };

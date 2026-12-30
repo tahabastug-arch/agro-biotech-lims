@@ -3,12 +3,14 @@ import { useI18n, type TranslationKey } from '../i18n/index.js';
 import { formatScientificText } from '../utils/formatScientificText.js';
 import { ExperimentSpatialMapPanel } from './ExperimentSpatialMapPanel.js';
 import { TypedFieldsForm } from './TypedFieldsForm.js';
+import { AdminDeleteConfirmDrawer } from './ui/AdminDeleteConfirmDrawer.js';
 import {
   archiveExperiment,
   createElnEntryApi,
   createExperiment,
   createExperimentGroupApi,
   createExperimentReplicateApi,
+  deleteExperimentApi,
   deleteExperimentGroupApi,
   downloadExperimentSummaryPdfApi,
   fetchElnEntries,
@@ -23,6 +25,7 @@ import {
   listStockMovementsApi,
   saveEntityFieldValuesApi,
   triggerBrowserDownload,
+  unarchiveExperimentApi,
   unlinkSampleFromExperimentApi,
   updateExperiment,
   updateExperimentGroupApi,
@@ -258,6 +261,9 @@ export const ExperimentManagementSection: React.FC<
 }) => {
   const { t, formatDate } = useI18n();
   const canWrite = session.activeLab.role !== 'viewer';
+  const isAdmin = session.activeLab.role === 'lab_admin';
+  const [deletingExperiment, setDeletingExperiment] = useState<ExperimentSummaryItem | null>(null);
+  const [unarchivingExpId, setUnarchivingExpId] = useState<string | null>(null);
 
   const formatDateTime = useCallback(
     (iso: string | null): string =>
@@ -958,7 +964,7 @@ export const ExperimentManagementSection: React.FC<
     <section className="samples-section">
       <div className="section-header">
         <div>
-          <h3>{t('experiments.header.title', { count: pagination.totalCount })}</h3>
+          <h2 className="section-title">{t('experiments.header.title', { count: pagination.totalCount })}</h2>
           <p className="section-subtitle">
             {t('experiments.header.subtitlePrefix')}
             <code>{session.activeLab.code}</code>
@@ -1297,6 +1303,50 @@ export const ExperimentManagementSection: React.FC<
                             {t('experiments.action.archive')}
                           </button>
                         )}
+                        {isAdmin && exp.status === 'archived' && (
+                          <button
+                            type="button"
+                            className="table-action-btn"
+                            data-testid={`experiment-unarchive-btn-${exp.id}`}
+                            disabled={unarchivingExpId === exp.id}
+                            onClick={async () => {
+                              setUnarchivingExpId(exp.id);
+                              setErrorMessage(null);
+                              try {
+                                const res = await unarchiveExperimentApi(exp.id, 'planned');
+                                setSuccessMessage(
+                                  t('adminCrud.feedback.unarchived', {
+                                    label: `${exp.experimentCode} — ${exp.title}`,
+                                  })
+                                );
+                                if (detailExperiment?.id === exp.id) {
+                                  setDetailExperiment(res.experiment);
+                                }
+                                await loadExperiments();
+                              } catch (err) {
+                                setErrorMessage(
+                                  err instanceof Error
+                                    ? err.message
+                                    : t('api.error.requestFailed')
+                                );
+                              } finally {
+                                setUnarchivingExpId(null);
+                              }
+                            }}
+                          >
+                            {t('adminCrud.actions.unarchive')}
+                          </button>
+                        )}
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            className="table-action-btn danger-action-btn"
+                            data-testid={`experiment-delete-btn-${exp.id}`}
+                            onClick={() => setDeletingExperiment(exp)}
+                          >
+                            {t('adminCrud.actions.delete')}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -1396,6 +1446,46 @@ export const ExperimentManagementSection: React.FC<
                     onClick={() => handleOpenEditModal(detailExperiment)}
                   >
                     {t('experiments.detail.editBtn')}
+                  </button>
+                )}
+                {isAdmin && detailExperiment.status === 'archived' && (
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    data-testid="experiment-detail-unarchive-btn"
+                    disabled={unarchivingExpId === detailExperiment.id}
+                    onClick={async () => {
+                      setUnarchivingExpId(detailExperiment.id);
+                      setErrorMessage(null);
+                      try {
+                        const res = await unarchiveExperimentApi(detailExperiment.id, 'planned');
+                        setDetailExperiment(res.experiment);
+                        setSuccessMessage(
+                          t('adminCrud.feedback.unarchived', {
+                            label: `${detailExperiment.experimentCode} — ${detailExperiment.title}`,
+                          })
+                        );
+                        await loadExperiments();
+                      } catch (err) {
+                        setErrorMessage(
+                          err instanceof Error ? err.message : t('api.error.requestFailed')
+                        );
+                      } finally {
+                        setUnarchivingExpId(null);
+                      }
+                    }}
+                  >
+                    {t('adminCrud.actions.unarchive')}
+                  </button>
+                )}
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="ui-btn-danger"
+                    data-testid="experiment-detail-delete-btn"
+                    onClick={() => setDeletingExperiment(detailExperiment)}
+                  >
+                    {t('adminCrud.actions.delete')}
                   </button>
                 )}
                 <button
@@ -1895,7 +1985,7 @@ export const ExperimentManagementSection: React.FC<
                     </div>
                   )}
 
-                  <h4 style={{ marginTop: '1.25rem' }}>
+                  <h4 className="exp-analyses-heading">
                     {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
@@ -2151,7 +2241,7 @@ export const ExperimentManagementSection: React.FC<
                     </div>
                   )}
 
-                  <h4 style={{ marginTop: '1.25rem' }}>
+                  <h4 className="exp-analyses-heading">
                     {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
@@ -2658,7 +2748,7 @@ export const ExperimentManagementSection: React.FC<
                     </div>
                   )}
 
-                  <h4 style={{ marginTop: '1.25rem' }}>
+                  <h4 className="exp-analyses-heading">
                     {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
@@ -2750,7 +2840,7 @@ export const ExperimentManagementSection: React.FC<
                     </div>
                   )}
 
-                  <h4 style={{ marginTop: '1.25rem' }}>
+                  <h4 className="exp-analyses-heading">
                     {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
@@ -2841,7 +2931,7 @@ export const ExperimentManagementSection: React.FC<
                     </div>
                   )}
 
-                  <h4 style={{ marginTop: '1.25rem' }}>
+                  <h4 className="exp-analyses-heading">
                     {t('experiments.analyses.heading', { count: expAnalyses.length })}
                   </h4>
                   {expAnalyses.length === 0 ? (
@@ -3434,6 +3524,48 @@ export const ExperimentManagementSection: React.FC<
           </div>
         </div>
       )}
+
+      <AdminDeleteConfirmDrawer
+        open={Boolean(deletingExperiment)}
+        onClose={() => setDeletingExperiment(null)}
+        itemLabel={
+          deletingExperiment
+            ? `${deletingExperiment.experimentCode} — ${deletingExperiment.title}`
+            : ''
+        }
+        testIdPrefix="experiment"
+        onConfirmDelete={async (force) => {
+          if (!deletingExperiment) return;
+          const target = deletingExperiment;
+          await deleteExperimentApi(target.id, { force });
+          setSuccessMessage(
+            t('adminCrud.feedback.deleted', {
+              label: `${target.experimentCode} — ${target.title}`,
+            })
+          );
+          if (detailExperiment?.id === target.id) {
+            setDetailExperiment(null);
+          }
+          await loadExperiments();
+        }}
+        onArchiveInstead={
+          deletingExperiment && deletingExperiment.status !== 'archived'
+            ? async () => {
+                const target = deletingExperiment;
+                const res = await archiveExperiment(target.id);
+                setSuccessMessage(
+                  t('adminCrud.feedback.archived', {
+                    label: `${target.experimentCode} — ${target.title}`,
+                  })
+                );
+                if (detailExperiment?.id === target.id) {
+                  setDetailExperiment(res.experiment);
+                }
+                await loadExperiments();
+              }
+            : undefined
+        }
+      />
     </section>
   );
 };

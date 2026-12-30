@@ -16,6 +16,11 @@ import {
   createAuthorizedQualityEvent,
   createAuthorizedRiskAssessment,
   createAuthorizedRootCauseAnalysis,
+  deleteAuthorizedCapaAction,
+  deleteAuthorizedChangeControl,
+  deleteAuthorizedControlledDocument,
+  deleteAuthorizedInternalAudit,
+  deleteAuthorizedQualityEvent,
   exportAuthorizedQualityEventsCsv,
   getAuthorizedControlledDocumentVersions,
   getAuthorizedQualityDashboard,
@@ -33,6 +38,9 @@ import {
   transitionAuthorizedChangeControlStatus,
   transitionAuthorizedDocumentVersionStatus,
   transitionAuthorizedQualityEventStatus,
+  updateAuthorizedCapaAction,
+  updateAuthorizedControlledDocument,
+  updateAuthorizedQualityEvent,
 } from './quality.service.js';
 import type { QualityActor } from './quality.types.js';
 
@@ -486,5 +494,84 @@ export async function registerQualityRoutes(
       body
     );
     return { version };
+  });
+
+  app.patch('/quality/events/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const body = parseOrThrow(
+      z.object({
+        title: z.string().trim().min(2).max(240).optional(),
+        description: z.string().trim().min(2).max(4000).optional(),
+        severity: z.enum(['low', 'medium', 'high', 'critical']).optional(),
+        priority: z.enum(['low', 'medium', 'high', 'urgent']).optional(),
+        sourceModule: z.string().trim().min(1).max(64).optional(),
+        immediateContainmentAction: z.string().trim().max(4000).nullable().optional(),
+        targetClosureDate: z.string().trim().nullable().optional(),
+      }),
+      request.body
+    );
+    const event = await updateAuthorizedQualityEvent(deps.pool, extractActor(request), id, body);
+    return { event };
+  });
+
+  app.delete('/quality/events/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedQualityEvent(deps.pool, extractActor(request), id, { force });
+  });
+
+  app.patch('/quality/capas/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const body = parseOrThrow(
+      z.object({
+        description: z.string().trim().min(2).max(4000).optional(),
+        targetDueDate: z.string().trim().min(4).optional(),
+        actionType: z.enum(['corrective', 'preventive', 'containment', 'immediate_correction']).optional(),
+      }),
+      request.body
+    );
+    const capa = await updateAuthorizedCapaAction(deps.pool, extractActor(request), id, body);
+    return { capa };
+  });
+
+  app.delete('/quality/capas/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedCapaAction(deps.pool, extractActor(request), id, { force });
+  });
+
+  app.patch('/quality/documents/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const body = parseOrThrow(
+      z.object({
+        title: z.string().trim().min(2).max(240).optional(),
+        documentType: z.enum(['sop', 'work_instruction', 'form', 'policy', 'guideline', 'template', 'other']).optional(),
+        isActive: z.boolean().optional(),
+      }),
+      request.body
+    );
+    const document = await updateAuthorizedControlledDocument(deps.pool, extractActor(request), id, body);
+    return { document };
+  });
+
+  app.delete('/quality/documents/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedControlledDocument(deps.pool, extractActor(request), id, { force });
+  });
+
+  app.delete('/quality/change-controls/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    return deleteAuthorizedChangeControl(deps.pool, extractActor(request), id);
+  });
+
+  app.delete('/quality/audits/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParam, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteAuthorizedInternalAudit(deps.pool, extractActor(request), id, { force });
   });
 }

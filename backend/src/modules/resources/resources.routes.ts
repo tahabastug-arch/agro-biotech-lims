@@ -11,6 +11,8 @@ import {
   createRecurringEquipmentReservations,
   createRecurringResourceReservations,
   createResourceReservation,
+  deleteBookableResource,
+  deleteResourceReservation,
   exportReservationsCalendarIcs,
   listBookableResources,
   listResourceReservations,
@@ -330,4 +332,20 @@ export async function registerResourceRoutes(
       .header('Content-Disposition', `attachment; filename="${exported.fileName}"`)
       .send(exported.icsText);
   });
+
+  app.delete('/resources/:id', { preHandler: [requireAuth] }, async (request) => {
+    const { id } = parseOrThrow(UuidParamSchema, request.params);
+    const forceQuery = z.object({ force: z.enum(['true', 'false']).optional() }).safeParse(request.query);
+    const force = forceQuery.success && forceQuery.data.force === 'true';
+    return deleteBookableResource(deps.pool, actorFrom(request), id, { force });
+  });
+
+  app.delete(
+    '/resources/reservations/:reservationId',
+    { preHandler: [requireAuth] },
+    async (request) => {
+      const { reservationId } = parseOrThrow(ReservationIdParamSchema, request.params);
+      return deleteResourceReservation(deps.pool, actorFrom(request), reservationId);
+    }
+  );
 }
